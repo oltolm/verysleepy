@@ -201,11 +201,12 @@ void SourceView::showFile(std::wstring path, int proclinenum, const std::vector<
 	}
 
 	SetYCaretPolicy(wxSTC_CARET_STRICT|wxSTC_CARET_EVEN, 0);
-	GotoLine(proclinenum);
+	GotoLine(proclinenum > 0 ? proclinenum - 1 : 0);
 	SetYCaretPolicy(wxSTC_CARET_EVEN, 0);
 
 	MarkerDefine(1, wxSTC_MARK_BACKGROUND, wxNullColour, palette::highlight());
-	MarkerAdd(proclinenum-1, 1);
+	if (proclinenum > 0)
+		MarkerAdd(proclinenum - 1, 1);
 }
 void SourceView::reset()
 {
