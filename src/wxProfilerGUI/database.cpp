@@ -153,20 +153,25 @@ void Database::loadFromPath(const std::wstring& _profilepath, bool collapseOSCal
 	}
 
 	// Process the entries in order.
+	auto openRequiredEntry = [&](const wxString& name, const char* error) {
+		auto entry = entries.find(name);
+		enforce(entry != entries.end(), error);
+		enforce(zip.OpenEntry(*entry->second), error);
+	};
 	{
-		enforce(zip.OpenEntry(*entries["Symbols.txt"]), ".sleepy file is missing symbol data");
+		openRequiredEntry("Symbols.txt", ".sleepy file is missing symbol data");
 		loadSymbols(zip);
 	}
 	{
-		enforce(zip.OpenEntry(*entries["Callstacks.txt"]), ".sleepy file is missing callstack data");
+		openRequiredEntry("Callstacks.txt", ".sleepy file is missing callstack data");
 		loadCallstacks(zip,collapseOSCalls);
 	}
 	{
-		enforce(zip.OpenEntry(*entries["Threads.txt"]), ".sleepy file is missing thread data");
+		openRequiredEntry("Threads.txt", ".sleepy file is missing thread data");
 		loadThreads(zip);
 	}
 	{
-		enforce(zip.OpenEntry(*entries["Stats.txt"]), ".sleepy file is missing capture metadata");
+		openRequiredEntry("Stats.txt", ".sleepy file is missing capture metadata");
 		loadStats(zip);
 	}
 	{
