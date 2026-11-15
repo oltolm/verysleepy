@@ -815,7 +815,15 @@ bool ProfilerGUI::OnCmdLineParsed(wxCmdLineParser& parser)
 		cmdline_save = param;
 	if (!parser.Found("d", &cmdline_delay))
 		cmdline_delay = 0;
-	if (!parser.Found("t", &cmdline_timeout))
+	if (parser.Found("t", &cmdline_timeout))
+	{
+		if (cmdline_timeout < 1)
+		{
+			wxLogError("Capture time must be at least 1 second.");
+			return false;
+		}
+	}
+	else
 		cmdline_timeout = -1;
 	if (parser.Found("r", &param))
 		cmdline_run = param;
