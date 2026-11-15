@@ -110,6 +110,7 @@ void LateSymbolInfo::loadMinidump(const std::wstring& dumppath, bool delete_when
 	prefs.AdjustSymbolPath(sympath, true);
 
 	comenforce(debugSymbols3->SetSymbolPathWide(sympath.c_str()), "IDebugSymbols::SetSymbolPathWide");
+	comenforce(debugClient5->OpenDumpFileWide(dumppath.c_str(), 0), "IDebugClient5::OpenDumpFileWide");
 	comenforce(debugControl4->WaitForEvent(0, INFINITE), "IDebugControl::WaitForEvent");
 
 	// Since we can't just enumerate all symbols in all modules referenced by the minidump,
