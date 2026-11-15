@@ -528,10 +528,11 @@ void ProfilerGUI::TryLoadSymbols(AttachInfo* output)
 
 void ProfilerGUI::LoadProfileData(const std::wstring &filename)
 {
-	Database *database = new Database();
+	auto database = std::make_unique<Database>();
 	database->loadFromPath(filename, config.Read("MainWinCollapseOS", 1) != 0, false);
 
-	MainWin *frame = new MainWin(wxString::Format("%s - %s", APPNAME, filename), filename, database);
+	MainWin *frame = new MainWin(wxString::Format("%s - %s", APPNAME, filename), filename, database.get());
+	database.release(); // MainWin owns the database after construction.
 	frame->Show(TRUE);
 	frame->Update();
 	frame->Raise();
