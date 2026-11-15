@@ -473,8 +473,24 @@ std::unique_ptr<AttachInfo> ProfilerGUI::AttachToProcess(const std::wstring& pro
 	ProcessInfo process_info = ProcessInfo::FindProcessById(processId_dw);
 	auto attach_info = std::make_unique<AttachInfo>();
 	attach_info->process_id = process_info.getID();
-	attach_info->thread_ids = getThreadsByAttachMode(process_info);
-	attach_info->attach_all_threads = getAttachToAllThreads();
+	if (!cmdline_thread_ids.empty())
+	{
+		for (DWORD tid : cmdline_thread_ids)
+		{
+			auto thread = std::find_if(process_info.threads.begin(), process_info.threads.end(),
+				[tid](const ThreadInfo& candidate) { return candidate.getID() == tid; });
+			if (thread == process_info.threads.end())
+				throw SleepyException(wxString::Format(L"Thread %lu does not belong to process %lu.", tid, processId_dw).wc_string());
+			if (std::find(attach_info->thread_ids.begin(), attach_info->thread_ids.end(), tid) == attach_info->thread_ids.end())
+				attach_info->thread_ids.push_back(tid);
+		}
+		attach_info->attach_all_threads = false;
+	}
+	else
+	{
+		attach_info->thread_ids = getThreadsByAttachMode(process_info);
+		attach_info->attach_all_threads = getAttachToAllThreads();
+	}
 	attach_info->sym_info = std::make_unique<SymbolInfo>();
 
 	TryLoadSymbols(attach_info.get());
@@ -737,18 +753,6 @@ bool ProfilerGUI::Run()
 	else if (!cmdline_attach.empty())
 	{
 		std::unique_ptr<AttachInfo> info(AttachToProcess(cmdline_attach));
-		if (!cmdline_thread_ids.empty())
-		{
-			auto isNotCmdLineParam = [&](DWORD dwThreadId) -> bool {
-				return std::find(cmdline_thread_ids.begin(), cmdline_thread_ids.end(),
-								 dwThreadId) == cmdline_thread_ids.end();
-			};
-			info->thread_ids.erase(
-				std::remove_if(info->thread_ids.begin(), info->thread_ids.end(), isNotCmdLineParam),
-				info->thread_ids.end());
-			// Do not attach to any new threads created after this point in time.
-			info->attach_all_threads = false;
-		}
 		filename = LaunchProfiler(std::move(info));
 	}
 	else if (!cmdline_load.empty())
