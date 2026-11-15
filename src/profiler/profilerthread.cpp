@@ -37,6 +37,7 @@ http://www.gnu.org/copyleft/gpl.html
 #include <wx/zipstrm.h>
 
 #include "../utils/osutils.h"
+#include "../utils/except.h"
 #include "../utils/stringutils.h"
 #include <cassert>
 #include <algorithm>
@@ -180,8 +181,16 @@ void ProfilerThread::sampleLoop()
 		{
 			minidump_saved = true;
 			setStatus(L"Saving minidump");
-			minidump = sym_info->saveMinidump();
+			try
+			{
+				minidump = sym_info->saveMinidump();
+			}
+			catch (const SleepyException& e)
+			{
+				wxLogWarning("Could not save minidump: %ls", e.wwhat());
+			}
 			setStatus(L"");
+			QueryPerformanceCounter(&prev);
 			continue;
 		}
 

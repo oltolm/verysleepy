@@ -400,11 +400,20 @@ std::wstring SymbolInfo::saveMinidump()
 
 	wxFile f;
 	std::wstring dumppath = wxFileName::CreateTempFileName(wxEmptyString, &f).wc_string();
-	wenforce(dbgHelp->Loaded && dbgHelp->MiniDumpWriteDump(
-								   process_handle.get(), GetProcessId(process_handle.get()),
-								   (HANDLE)_get_osfhandle(f.fd()), MiniDumpNormal, NULL, NULL,
-								   NULL),
-			 "MiniDumpWriteDump");
+	try
+	{
+		wenforce(dbgHelp->Loaded && dbgHelp->MiniDumpWriteDump(
+									   process_handle.get(), GetProcessId(process_handle.get()),
+									   (HANDLE)_get_osfhandle(f.fd()), MiniDumpNormal, NULL, NULL,
+									   NULL),
+				 "MiniDumpWriteDump");
+	}
+	catch (...)
+	{
+		f.Close();
+		wxRemoveFile(dumppath);
+		throw;
+	}
 	f.Close();
 	return dumppath;
 }
