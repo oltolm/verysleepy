@@ -842,7 +842,8 @@ void MainWin::OnExportAsSpeedscope(wxCommandEvent& WXUNUSED(event))
 		txt << pad(indent) << "\"samples\": [\n";
 		indent++;
 		bool firstCstk = true;
-		for (auto& callstack : database->callstacks)
+		auto includedCallstacks = database->getIncludedCallstacks();
+		for (const auto *callstack : includedCallstacks)
 		{
 			if (firstCstk)
 				firstCstk = false;
@@ -853,13 +854,13 @@ void MainWin::OnExportAsSpeedscope(wxCommandEvent& WXUNUSED(event))
 			bool firstSym = true;
 			// Speedscope orders a sample from the root to the leaf, whereas
 			// callstack.symbols starts at the leaf.
-			for (size_t i = callstack.symbols.size(); i-- > 0;)
+			for (size_t i = callstack->symbols.size(); i-- > 0;)
 			{
 				if (firstSym)
 					firstSym = false;
 				else
 					txt << ",\n";
-				txt << pad(indent) << callstack.symbols[i]->id;
+				txt << pad(indent) << callstack->symbols[i]->id;
 			}
 			txt << "\n";
 			indent--;
@@ -871,13 +872,13 @@ void MainWin::OnExportAsSpeedscope(wxCommandEvent& WXUNUSED(event))
 		txt << pad(indent) << "\"weights\": [\n";
 		indent++;
 		firstCstk = true;
-		for (auto& callstack : database->callstacks)
+		for (const auto *callstack : includedCallstacks)
 		{
 			if (firstCstk)
 				firstCstk = false;
 			else
 				txt << ",\n";
-			txt << pad(indent) << database->getFilteredSampleCount(callstack.samples);
+			txt << pad(indent) << database->getFilteredSampleCount(callstack->samples);
 		}
 		txt << "\n";
 		indent--;
@@ -914,19 +915,19 @@ void MainWin::OnExportAsFlamegraph(wxCommandEvent& WXUNUSED(event))
 		// weight.  A sample count is a duration in seconds, written here in
 		// milliseconds: the sampler cannot resolve anything shorter than one
 		// interval anyway, and the Firefox Profiler creates a sample per unit.
-		for (const auto& callstack : database->callstacks)
+		for (const auto *callstack : database->getIncludedCallstacks())
 		{
-			double count = database->getFilteredSampleCount(callstack.samples);
-			if (count <= 0.0 || callstack.symbols.empty())
+			double count = database->getFilteredSampleCount(callstack->samples);
+			if (count <= 0.0 || callstack->symbols.empty())
 				continue;
 
 			std::wstring folded;
-			for (size_t i = callstack.symbols.size(); i-- > 0;)
+			for (size_t i = callstack->symbols.size(); i-- > 0;)
 			{
 				if (!folded.empty())
 					folded += L';';
 
-				std::wstring name = callstack.symbols[i]->procname;
+				std::wstring name = callstack->symbols[i]->procname;
 				for (auto& c : name)
 				{
 					if (c == L';')

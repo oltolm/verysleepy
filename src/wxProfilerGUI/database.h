@@ -154,6 +154,7 @@ public:
 	List getCallees(const Symbol *symbol) const;
 	SymbolSamples getSymbolSamples(const Symbol *symbol) const;
 	std::vector<const CallStack*> getCallstacksContaining(const Symbol *symbol) const;
+	std::vector<const CallStack*> getIncludedCallstacks() const;
 	std::vector<double> getLineCounts(FileID sourcefile);
 
 	std::vector<std::wstring> stats;

@@ -604,6 +604,15 @@ std::vector<const Database::CallStack*> Database::getCallstacksContaining(const 
 	return ret;
 }
 
+std::vector<const Database::CallStack*> Database::getIncludedCallstacks() const
+{
+	std::vector<const CallStack*> included;
+	for (const auto& callstack : callstacks)
+		if (includeCallstack(callstack))
+			included.push_back(&callstack);
+	return included;
+}
+
 Database::List Database::getCallers(const Database::Symbol *symbol) const
 {
 	List list;
