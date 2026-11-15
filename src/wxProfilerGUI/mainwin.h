@@ -107,7 +107,7 @@ public:
 	/// Reload the database.
 	/// Needed to apply any settings that are applied during
 	/// database loading, such as collapsing OS calls.
-	/// Does not refresh().
+	/// Rebuilds the views after replacing database objects.
 	void reload(bool loadMinidump=false);
 
 	void clear();

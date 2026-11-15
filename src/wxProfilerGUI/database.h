@@ -78,9 +78,10 @@ public:
 	/// Represents one address we encountered during profiling
 	struct AddrInfo
 	{
-		AddrInfo() : symbol(NULL), sourceline(0) {}
+		AddrInfo() : address(0), symbol(NULL), sourceline(0) {}
 
 		// Symbol info
+		Address address;
 		const Symbol *symbol;
 		unsigned      sourceline;
 
@@ -139,6 +140,11 @@ public:
 	ModuleID getModuleCount() const { return modules.size(); }
 
 	const AddrInfo *getAddrInfo(Address addr) { return &addrinfo.at(addr); }
+	const AddrInfo *findAddrInfo(Address addr) const
+	{
+		auto it = addrinfo.find(addr);
+		return it == addrinfo.end() ? nullptr : &it->second;
+	}
 
 	void setRoot(const Symbol *root);
 	const Symbol *getRoot() const { return currentRoot; }

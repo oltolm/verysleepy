@@ -242,6 +242,7 @@ void Database::loadSymbols(wxInputStream &file)
 
 		bool inserted;
 		AddrInfo &info = map_emplace(addrinfo, addr, &inserted);
+		info.address = addr;
 		::readQuote(stream, modulename);
 		::readQuote(stream, procname);
 		::readQuote(stream, sourcefilename);

@@ -24,6 +24,7 @@ http://www.gnu.org/copyleft/gpl.html
 #include "palette.h"
 #include "mainwin.h"
 #include "persistentlistctrl.h"
+#include <algorithm>
 #include <wx/types.h>
 
 BEGIN_EVENT_TABLE(ThreadsView, wxListCtrl)
@@ -114,8 +115,17 @@ void ThreadsView::OnSort(wxListEvent& event)
 
 void ThreadsView::updateList()
 {
+	auto selected = getSelectedThreads();
+	selectionTimer.Stop();
 	getThreadsFromDatabase();
 	fillList();
+	for (long i = 0; i < GetItemCount(); ++i)
+	{
+		auto thread = (ThreadRow *)GetItemData(i);
+		if (std::find(selected.begin(), selected.end(), thread->tid) != selected.end())
+			Select(i);
+	}
+	selectionTimer.Stop();
 	SortItems(ThreadComparator, (wxIntPtr)this);
 }
 

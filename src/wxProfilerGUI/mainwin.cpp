@@ -28,6 +28,7 @@ http://www.gnu.org/copyleft/gpl.html
 #include "../utils/stringutils.h"
 #include "CallstackView.h"
 #include <algorithm>
+#include <optional>
 #include <wx/aui/auibook.h>
 #include <wx/aui/framemanager.h>
 #include <wx/gdicmn.h>
@@ -966,10 +967,6 @@ void MainWin::OnLoadMinidumpSymbols(wxCommandEvent& WXUNUSED(event))
 	// Thus, we need to call reload with loadMinidump==true only once
 	// (as opposed to remembering whether we want to see minidump symbols).
 	reload(true);
-	updateThreads();
-
-	symbolsChanged();
-	refresh();
 }
 
 void MainWin::OnBack(wxCommandEvent& WXUNUSED(event))
@@ -1015,8 +1012,6 @@ void MainWin::OnResetFilters(wxCommandEvent& WXUNUSED(event))
 void MainWin::OnCollapseOS(wxCommandEvent& WXUNUSED(event))
 {
 	reload();
-	updateThreads();
-	refresh();
 }
 
 void MainWin::OnStats(wxCommandEvent& WXUNUSED(event))
@@ -1083,6 +1078,27 @@ void MainWin::clear()
 
 void MainWin::reload(bool loadMinidump/*=false*/)
 {
+	std::optional<Database::Address> focusedAddress;
+	if (const auto *focused = proclist->getFocusedSymbol())
+		focusedAddress = focused->address;
+	std::optional<Database::Address> rootAddress;
+	if (const auto *root = database->getRoot())
+		rootAddress = root->address;
+	std::vector<Database::Address> historyAddresses;
+	for (const auto *entry : history)
+		historyAddresses.push_back(entry->address);
+	const size_t previousHistoryPos = historyPos;
+
+	// The rows and history point into the database being replaced.
+	proclist->DeleteAllItems();
+	callers->DeleteAllItems();
+	callees->DeleteAllItems();
+	threadSamples->reset();
+	callStack->reset();
+	sourceview->reset();
+	history.clear();
+	historyPos = 0;
+
 	try
 	{
 		database->reload(collapseOSCalls->IsChecked(), loadMinidump);
@@ -1091,7 +1107,34 @@ void MainWin::reload(bool loadMinidump/*=false*/)
 	{
 		wxLogError("%ls\n", e.wwhat());
 		clear();
+		updateThreads();
+		reset();
+		return;
 	}
+
+	if (rootAddress)
+		if (const auto *root = database->findAddrInfo(*rootAddress))
+			database->setRoot(root->symbol);
+	updateThreads();
+	database->setFilterThreads(threads->getSelectedThreads());
+	symbolsChanged();
+	for (size_t i = 0; i < historyAddresses.size(); ++i)
+	{
+		if (const auto *entry = database->findAddrInfo(historyAddresses[i]))
+		{
+			if (i <= previousHistoryPos)
+				historyPos = history.size();
+			history.push_back(entry);
+		}
+	}
+	const Database::AddrInfo *focused = focusedAddress ? database->findAddrInfo(*focusedAddress) : nullptr;
+	if (!focused && !history.empty())
+		focused = history[historyPos];
+	proclist->showList(database->getMainList());
+	if (focused)
+		inspectSymbol(focused, false);
+	else
+		refresh();
 }
 
 void MainWin::showSource( const Database::AddrInfo *addrinfo )
