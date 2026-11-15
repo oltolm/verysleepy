@@ -28,6 +28,8 @@ http://www.gnu.org/copyleft/gpl.html
 #include "../utils/mythread.h"
 #include "profiler.h"
 #include "symbolinfo.h"
+#include <atomic>
+#include <mutex>
 
 // DE: 20090325 Profiler thread now has a vector of threads to profile
 #include <vector>
@@ -65,13 +67,13 @@ public:
 	//call this to start profiling.
 	void run() override;
 
-	int getNumThreadsRunning() const { return numThreadsRunning; }
-	bool getDone() const { return done; }
-	bool getFailed() const { return failed; }
-	std::wstring getStatus() const { return status; }
-	SAMPLE_TYPE getDuration() const { return duration; }
-	int getSampleProgress() const { return numsamplessofar; }
-	void getSymbolsProgress(int *permille, std::wstring *stage) const { *permille = symbolsPermille; *stage = symbolsStage; }
+	int getNumThreadsRunning() const { return numThreadsRunning.load(); }
+	bool getDone() const { return done.load(); }
+	bool getFailed() const { return failed.load(); }
+	std::wstring getStatus() const { std::lock_guard<std::mutex> lock(progressMutex); return status; }
+	SAMPLE_TYPE getDuration() const { return duration.load(); }
+	int getSampleProgress() const { return numsamplessofar.load(); }
+	void getSymbolsProgress(int *permille, std::wstring *stage) const { std::lock_guard<std::mutex> lock(progressMutex); *permille = symbolsPermille; *stage = symbolsStage; }
 	const std::wstring &getFilename() const { return filename; }
 	void setPaused(bool paused_) { paused = paused_; }
 	void cancel() { cancelled = true; }
@@ -86,6 +88,8 @@ private:
 
 	std::wstring symbolsStage;
 	int symbolsPermille, symbolsDone, symbolsTotal;
+	mutable std::mutex progressMutex;
+	void setStatus(std::wstring value);
 	void beginProgress(std::wstring stage, int total=0);
 	bool updateProgress();
 
@@ -95,16 +99,16 @@ private:
 	// DE: 20090325 one Profiler instance per thread to profile
 	std::vector<Profiler> profilers;
 	Debugger *debugger;
-	SAMPLE_TYPE duration;
+	std::atomic<SAMPLE_TYPE> duration;
 	//int numsamples;
 	std::wstring status;
-	int numsamplessofar;
-	int numThreadsRunning;
-	bool done;
-	bool paused;
-	bool failed;
-	bool cancelled;
-	bool commit_suicide;
+	std::atomic<int> numsamplessofar;
+	std::atomic<int> numThreadsRunning;
+	std::atomic<bool> done;
+	std::atomic<bool> paused;
+	std::atomic<bool> failed;
+	std::atomic<bool> cancelled;
+	std::atomic<bool> commit_suicide;
 	DWORD target_process_id;
 	std::map<DWORD, std::wstring> thread_names;
 	std::wstring filename;

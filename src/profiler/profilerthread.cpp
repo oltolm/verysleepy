@@ -40,6 +40,7 @@ http://www.gnu.org/copyleft/gpl.html
 #include "../utils/stringutils.h"
 #include <cassert>
 #include <algorithm>
+#include <utility>
 #include <Psapi.h>
 #include <timeapi.h>
 #include "appinfo.h"
@@ -95,7 +96,7 @@ ProfilerThread::ProfilerThread(DWORD target_process_id_, const std::vector<DWORD
 	symbolsPermille = 0;
 	duration = 0;
 	numThreadsRunning = (int)target_threads.size();
-	status = L"Initializing";
+	setStatus(L"Initializing");
 
 	filename = wxFileName::CreateTempFileName(wxEmptyString);
 }
@@ -115,7 +116,7 @@ void ProfilerThread::sample(const SAMPLE_TYPE timeSpent)
 	//      This starves the other N-1 threads. For lack of a better option, using a shuffle
 	//      at least re-schedules them evenly.
 
-	duration += timeSpent;
+	duration.store(duration.load() + timeSpent);
 
 	const size_t count = profilers.size();
 	if ( count == 0)
@@ -178,9 +179,9 @@ void ProfilerThread::sampleLoop()
 		if (!minidump_saved && prefs.saveMinidump.GetValue()>=0 && elapsed >= prefs.saveMinidump.GetValue() * freq.QuadPart)
 		{
 			minidump_saved = true;
-			status = L"Saving minidump";
+			setStatus(L"Saving minidump");
 			minidump = sym_info->saveMinidump();
-			status = L"";
+			setStatus(L"");
 			continue;
 		}
 
@@ -342,7 +343,7 @@ void ProfilerThread::run()
 			thread_names[notification.threadId] = getThreadDescriptorName(notification.threadHandle);
 		});
 
-	status = L"";
+	setStatus(L"");
 	try
 	{
 		sampleLoop();
@@ -360,7 +361,7 @@ void ProfilerThread::run()
 		numThreadsRunning = 0;
 	}
 
-	status = L"Exiting";
+	setStatus(L"Exiting");
 
 	if (debugger)
 		debugger->detach();
@@ -385,6 +386,7 @@ void ProfilerThread::error(const std::wstring& what)
 
 void ProfilerThread::beginProgress(std::wstring stage, int total)
 {
+	std::lock_guard<std::mutex> lock(progressMutex);
 	symbolsStage = stage;
 	symbolsDone = 0;
 	symbolsTotal = total;
@@ -394,11 +396,20 @@ void ProfilerThread::beginProgress(std::wstring stage, int total)
 bool ProfilerThread::updateProgress()
 {
 	symbolsDone++;
-	symbolsPermille = MulDiv(symbolsDone, 1000, symbolsTotal);
+	{
+		std::lock_guard<std::mutex> lock(progressMutex);
+		symbolsPermille = MulDiv(symbolsDone, 1000, symbolsTotal);
+	}
 	if (cancelled)
 	{
 		failed = true;
 		return true;
 	}
 	return false;
+}
+
+void ProfilerThread::setStatus(std::wstring value)
+{
+	std::lock_guard<std::mutex> lock(progressMutex);
+	status = std::move(value);
 }
