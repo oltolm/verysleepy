@@ -101,9 +101,13 @@ void CallstackView::setupColumn(ColumnType index, int width, const wxString &nam
 
 void CallstackView::showCallStack(const Database::Symbol *symbol)
 {
-	updateTools();
+	if (!symbol)
+	{
+		reset();
+		return;
+	}
 
-	if(currSymbol == symbol || symbol == NULL)
+	if(currSymbol == symbol)
 		return;
 
 	currSymbol = symbol;
@@ -145,6 +149,7 @@ void CallstackView::reset()
 	callstackStats.clear();
 	currSymbol = NULL;
 	listCtrl->DeleteAllItems();
+	updateTools();
 }
 
 void CallstackView::updateTools()
