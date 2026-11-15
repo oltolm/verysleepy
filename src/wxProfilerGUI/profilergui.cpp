@@ -178,6 +178,8 @@ std::wstring ProfilerGUI::LaunchProfiler(std::unique_ptr<AttachInfo> info)
 	//------------------------------------------------------------------------
 	bool aborted = false;
 	{
+		if (!captureWin->IsShown())
+			captureWin->BeginSession();
 		captureWin->Show();
 
 		profilerthread->launch(THREAD_PRIORITY_TIME_CRITICAL);
@@ -546,6 +548,7 @@ std::wstring ProfilerGUI::ObtainProfileData()
 		case ThreadPicker::RUN:
 			// Create the window before we create the process,
 			// so we don't steal focus from it.
+			captureWin->BeginSession();
 			captureWin->Show();
 
 			std::unique_ptr<AttachInfo> info;

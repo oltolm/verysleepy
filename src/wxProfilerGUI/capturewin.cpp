@@ -94,6 +94,16 @@ CaptureWin::CaptureWin()
 	Centre();
 }
 
+void CaptureWin::BeginSession()
+{
+	cancelled = stopped = paused = false;
+	pauseButton->SetValue(false);
+	pauseButton->SetBitmapLabel(wxBITMAP_PNG(button_pause));
+	progressText->SetLabel("Waiting...");
+	progressBar->SetValue(0);
+	SetTitle(_T(APPNAME) L" - profiling");
+}
+
 bool CaptureWin::UpdateProgress(std::wstring status, double progress)
 {
 	progressText->SetLabel(status);

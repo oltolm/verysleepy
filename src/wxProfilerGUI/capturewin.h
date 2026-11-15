@@ -31,6 +31,7 @@ class CaptureWin : public wxDialog
 {
 public:
 	CaptureWin();
+	void BeginSession();
 
 	bool UpdateProgress(std::wstring status, double progress);
 
