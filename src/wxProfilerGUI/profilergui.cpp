@@ -425,21 +425,20 @@ std::unique_ptr<AttachInfo> ProfilerGUI::RunProcess(const std::wstring& run_cmd,
 	}
 	else
 	{
+		int total = static_cast<int>(cmdline_delay * 1000);
 		wxProgressDialog progressdlg(APPNAME, "Waiting...",
-			cmdline_delay * 1000, theMainWin,
+			total, theMainWin,
 			wxPD_APP_MODAL|wxPD_AUTO_HIDE|wxPD_CAN_SKIP|wxPD_CAN_ABORT);
-		int start = GetTickCount();
-		int total = cmdline_delay * 1000;
+		DWORD start = GetTickCount();
 
 		while (true)
 		{
 			wxYieldIfNeeded();
-			int now = GetTickCount();
-			int elapsed = now - start;
-			if (elapsed > cmdline_delay * 1000)
+			DWORD elapsed = GetTickCount() - start;
+			if (elapsed >= static_cast<DWORD>(total))
 				break;
-			int remaining = total - elapsed;
-			progressdlg.Update(elapsed);
+			int remaining = total - static_cast<int>(elapsed);
+			progressdlg.Update(static_cast<int>(elapsed));
 			if (progressdlg.WasCancelled())
 				throw SleepyException(L"User abort");
 			if (progressdlg.WasSkipped())
@@ -814,7 +813,16 @@ bool ProfilerGUI::OnCmdLineParsed(wxCmdLineParser& parser)
 		cmdline_load = parser.GetParam(0);
 	if (parser.Found("o", &param))
 		cmdline_save = param;
-	if (!parser.Found("d", &cmdline_delay))
+	if (parser.Found("d", &cmdline_delay))
+	{
+		if (cmdline_delay < 0 || cmdline_delay > std::numeric_limits<int>::max() / 1000)
+		{
+			wxLogError("Delay must be between 0 and %d seconds.",
+				std::numeric_limits<int>::max() / 1000);
+			return false;
+		}
+	}
+	else
 		cmdline_delay = 0;
 	if (parser.Found("t", &cmdline_timeout))
 	{
