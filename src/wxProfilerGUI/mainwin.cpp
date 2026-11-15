@@ -778,6 +778,21 @@ static inline std::string pad(int indent)
 	return std::string(indent * 4, ' ');
 }
 
+static void writeJsonString(wxTextOutputStream& stream, const std::wstring& value)
+{
+	stream << '"';
+	for (wchar_t c : value)
+	{
+		if (c == L'\\' || c == L'"')
+			stream << L'\\' << c;
+		else if (c < 0x20)
+			stream << wxString::Format(L"\\u%04X", static_cast<unsigned>(c));
+		else
+			stream << c;
+	}
+	stream << '"';
+}
+
 void MainWin::OnExportAsSpeedscope(wxCommandEvent& WXUNUSED(event))
 {
 	wxFileDialog dlg(this, "Export File As", wxEmptyString, "capture.json",
@@ -797,7 +812,7 @@ void MainWin::OnExportAsSpeedscope(wxCommandEvent& WXUNUSED(event))
 		txt << pad(indent)
 			<< "\"$schema\": \"https://www.speedscope.app/file-format-schema.json\",\n";
 		txt << pad(indent) << "\"name\": ";
-		writeQuote(txt, database->filename);
+		writeJsonString(txt, database->filename);
 		txt << ",\n";
 		txt << pad(indent) << "\"exporter\": \"" << APPNAME << "@" << VERSION << "\",\n";
 		txt << pad(indent) << "\"shared\": {\n";
@@ -816,10 +831,10 @@ void MainWin::OnExportAsSpeedscope(wxCommandEvent& WXUNUSED(event))
 			txt << pad(indent) << "{\n";
 			indent++;
 			txt << pad(indent) << "\"name\": ";
-			writeQuote(txt, item.symbol->procname, '\\');
+			writeJsonString(txt, item.symbol->procname);
 			txt << ",\n";
 			txt << pad(indent) << "\"file\": ";
-			writeQuote(txt, database->getFileName(item.symbol->sourcefile), '\\');
+			writeJsonString(txt, database->getFileName(item.symbol->sourcefile));
 			txt << ",\n";
 			txt << pad(indent) << "\"line\": " << addrInfo->sourceline << "\n";
 			indent--;
@@ -836,7 +851,7 @@ void MainWin::OnExportAsSpeedscope(wxCommandEvent& WXUNUSED(event))
 		indent++;
 		txt << pad(indent) << "\"type\": \"sampled\",\n";
 		txt << pad(indent) << "\"name\": ";
-		writeQuote(txt, database->filename);
+		writeJsonString(txt, database->filename);
 		txt << ",\n";
 		txt << pad(indent) << "\"unit\": \"seconds\",\n";
 		txt << pad(indent) << "\"startValue\": 0,\n";
