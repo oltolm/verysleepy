@@ -145,13 +145,18 @@ void Debugger::updateFromSnapshot()
 			if (thread.th32OwnerProcessID != processId)
 				continue;
 
-			threads.insert(thread.th32ThreadID);
 			if (knownThreads.find(thread.th32ThreadID) != knownThreads.end())
+			{
+				threads.insert(thread.th32ThreadID);
 				continue;
+			}
 
-			HANDLE threadHandle = OpenThread(THREAD_SAMPLE_ACCESS, FALSE, thread.th32ThreadID);
+			handle_ptr threadHandle(OpenThread(THREAD_SAMPLE_ACCESS, FALSE, thread.th32ThreadID));
 			if (threadHandle)
-				notifyNewThread(thread.th32ThreadID, threadHandle);
+			{
+				notifyNewThread(thread.th32ThreadID, threadHandle.get());
+				threads.insert(thread.th32ThreadID);
+			}
 
 		} while (Thread32Next(snapshot.get(), &thread));
 
