@@ -81,6 +81,7 @@ void RemoveOsModule(wxString mod)
 }
 
 Database::Database()
+	: has_minidump(false), duration(0), currentRoot(nullptr)
 {
 	assert(!theDatabase);
 	theDatabase = this;
@@ -98,8 +99,15 @@ void Database::clear()
 	symbols.clear();
 	files.clear();
 	filemap.clear();
+	modules.clear();
+	modulemap.clear();
 	addrinfo.clear();
+	threadNames.clear();
 	callstacks.clear();
+	stats.clear();
+	filename.clear();
+	duration = 0;
+	currentRoot = nullptr;
 	mainList.items.clear();
 	mainList.totalcount = 0;
 	has_minidump = false;
@@ -112,8 +120,12 @@ void Database::reload(bool collapseOSCalls, bool loadMinidump)
 
 void Database::loadFromPath(const std::wstring& _profilepath, bool collapseOSCalls, bool loadMinidump)
 {
-	if(_profilepath != profilepath)
-		profilepath = _profilepath;
+	if (_profilepath != profilepath)
+	{
+		late_sym_info->unloadMinidump();
+		filterThreads.clear();
+	}
+	profilepath = _profilepath;
 	clear();
 
 	wxFFileInputStream input(profilepath);
