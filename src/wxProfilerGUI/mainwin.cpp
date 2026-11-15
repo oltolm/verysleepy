@@ -560,6 +560,7 @@ void MainWin::open(const wxString& filename)
 	try
 	{
 		database->loadFromPath(filename.wc_string(), collapseOSCalls->IsChecked(), false);
+		profilepath = filename.wc_string();
 
 		SetTitle(wxString::Format("%s - %s", APPNAME, filename));
 	}
@@ -570,6 +571,7 @@ void MainWin::open(const wxString& filename)
 	}
 
 	reset();
+	updateThreads();
 }
 
 void MainWin::OnSaveAs(wxCommandEvent& WXUNUSED(event))
