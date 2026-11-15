@@ -24,6 +24,7 @@ http://www.gnu.org/copyleft/gpl.html
 #pragma once
 
 #include "database.h"
+#include <unordered_map>
 #include <wx/listctrl.h>
 
 /*=====================================================================
@@ -88,7 +89,7 @@ private:
 	void sortList();
 
 	/// Displays our in-memory list. Preserves selection.
-	void displayList();
+	void displayList(const std::unordered_map<Database::Address, int> &item_state);
 
 	DECLARE_EVENT_TABLE()
 };

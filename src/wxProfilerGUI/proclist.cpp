@@ -169,24 +169,21 @@ void ProcList::OnContextMenu(wxContextMenuEvent& WXUNUSED(event))
 
 void ProcList::showList(const Database::List &list_)
 {
-	this->list = list_;
-	displayList();
-	SortItems(ProcComparator, (wxIntPtr)this);
-}
-
-void ProcList::displayList()
-{
-	theMainWin->setProgress(L"Saving list state...");
-	std::unordered_map<const Database::AddrInfo *, int> item_state;
-	// TODO: use GetNextItem?
+	std::unordered_map<Database::Address, int> item_state;
 	for (long i = 0; i < GetItemCount(); i++)
 		if (int state = GetItemState(i, wxLIST_STATE_FOCUSED | wxLIST_STATE_SELECTED))
 		{
-			Database::Item *item = (Database::Item *)GetItemData(i);
-			const Database::AddrInfo *addrinfo = database->getAddrInfo(item->address);
-			item_state[addrinfo] = state;
+			const Database::Item *item = (const Database::Item *)GetItemData(i);
+			item_state[item->address] = state;
 		}
 
+	this->list = list_;
+	displayList(item_state);
+	SortItems(ProcComparator, (wxIntPtr)this);
+}
+
+void ProcList::displayList(const std::unordered_map<Database::Address, int> &item_state)
+{
 	Freeze();
 
 	theMainWin->setProgress(L"Populating list...", list.items.size());
@@ -218,7 +215,7 @@ void ProcList::displayList()
 			SetItemBackgroundColour(c, GetBackgroundColour());
 
 		const Database::AddrInfo *addrinfo = database->getAddrInfo(i.address);
-		int state = map_get(item_state, addrinfo, 0);
+		int state = map_get(item_state, i.address, 0);
 		SetItemPtrData(c, (wxUIntPtr)&i);
 		SetItemState(c, state, wxLIST_STATE_FOCUSED|wxLIST_STATE_SELECTED);
 
