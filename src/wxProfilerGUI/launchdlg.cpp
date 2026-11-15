@@ -103,7 +103,7 @@ void LaunchDlg::OnChooseCmd(wxCommandEvent& WXUNUSED(event) )
 	wxFileDialog dlg(this, "Choose an exectuable to launch", wxEmptyString, wxEmptyString,
 		"Executable files (*.exe)|*.exe|All files (*.*)|*.*");
 	if (dlg.ShowModal() == wxID_OK)
-		SetCmdValue(dlg.GetPath());
+		SetCmdValue(wxString::Format("\"%s\"", dlg.GetPath()));
 }
 
 void LaunchDlg::OnChooseCwd(wxCommandEvent& WXUNUSED(event) )
