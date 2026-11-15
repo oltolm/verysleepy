@@ -102,6 +102,8 @@ bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo)
 		if(result == 0xffffffff)
 			return false;
 		resumer.emplace(target_thread.get());
+		if (result != 0)
+			return false;
 
 		int prev_priority = GetThreadPriority(target_thread.get());
 		SetThreadPriority(target_thread.get(), THREAD_PRIORITY_TIME_CRITICAL);
@@ -124,6 +126,8 @@ bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo)
 		if(result == 0xffffffff)
 			return false;
 		resumer.emplace(target_thread.get());
+		if (result != 0)
+			return false;
 
 		int prev_priority = GetThreadPriority(target_thread.get());
 		SetThreadPriority(target_thread.get(), THREAD_PRIORITY_TIME_CRITICAL);
@@ -188,8 +192,6 @@ bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo)
 			break;
 		}
 	}
-
-	// TODO: Don't count samples for suspended threads
 
 	if (!resumer->release())
 		throw ProfilerExcep(L"ResumeThread failed.");
