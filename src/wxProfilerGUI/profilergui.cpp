@@ -868,9 +868,9 @@ bool ProfilerGUI::OnCmdLineParsed(wxCmdLineParser& parser)
 		prefs.useWineSwitch = true;
 	if (parser.Found("mingw"))
 		prefs.useMingwSwitch = true;
-	if (parser.Found("mt", &param))
+	if (parser.Found("mt"))
 		prefs.attachMode = ATTACH_MAIN_THREAD;
-	if (parser.Found("mbt", &param))
+	if (parser.Found("mbt"))
 		prefs.attachMode = ATTACH_MOST_BUSY_THREAD;
 	if (parser.Found("symsearchpath", &param))
 		prefs.symSearchPath.Override(param);
