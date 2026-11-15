@@ -335,8 +335,8 @@ void ThreadSamplesView::fillList()
 
 		wxString inclusive = wxString::Format("%0.2fs", threads[i].inclusive);
 		wxString exclusive = wxString::Format("%0.2fs", threads[i].exclusive);
-		wxString inclusivepercent = wxString::Format("%0.2f%%", threads[i].inclusive * 100.0f / totalCount);
-		wxString exclusivepercent = wxString::Format("%0.2f%%", threads[i].exclusive * 100.0f / totalCount);
+		wxString inclusivepercent = wxString::Format("%0.2f%%", totalCount > 0 ? threads[i].inclusive * 100.0 / totalCount : 0.0);
+		wxString exclusivepercent = wxString::Format("%0.2f%%", totalCount > 0 ? threads[i].exclusive * 100.0 / totalCount : 0.0);
 
 		SetItem(i, COL_EXCLUSIVE, exclusive);
 		SetItem(i, COL_INCLUSIVE, inclusive);

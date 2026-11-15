@@ -619,8 +619,8 @@ void MainWin::OnExportAsCsv(wxCommandEvent& WXUNUSED(event))
 			writeQuote(txt, item.symbol->procname, '"'); txt << ",";
 			txt << item.exclusive << ",";
 			txt << item.inclusive << ",";
-			txt << (item.exclusive *100.0f/totalCount) << ",";
-			txt << (item.inclusive *100.0f/totalCount) << ",";
+			txt << (totalCount > 0 ? item.exclusive * 100.0 / totalCount : 0.0) << ",";
+			txt << (totalCount > 0 ? item.inclusive * 100.0 / totalCount : 0.0) << ",";
 			writeQuote(txt, database->getModuleName(item.symbol->module), '"'); txt << ",";
 			writeQuote(txt, database->getFileName(item.symbol->sourcefile), '"'); txt << ",";
 			txt << database->getAddrInfo(item.symbol->address)->sourceline << "\n";
@@ -639,7 +639,9 @@ void MainWin::OnExportAsCallgrind(wxCommandEvent& WXUNUSED(event))
 		if (!file.IsOk())
 			{ wxLogSysError("Could not export profile data.\n"); return; }
 
-		wxProgressDialog progressdlg(APPNAME, "Writing callgrind file...", database->getSymbolCount() - 1, theMainWin, wxPD_APP_MODAL|wxPD_AUTO_HIDE);
+		wxProgressDialog progressdlg(APPNAME, "Writing callgrind file...",
+			std::max(1, static_cast<int>(database->getSymbolCount())), theMainWin,
+			wxPD_APP_MODAL|wxPD_AUTO_HIDE);
 
 		// Prepare a set of symbols that are skipped (either due to filtering or collapsing)
 		std::unordered_set<const Database::Symbol*> skippedSymbols;
@@ -745,7 +747,7 @@ void MainWin::OnExportAsCallgrind(wxCommandEvent& WXUNUSED(event))
 					txt << sourceline << " "; // Source code line number
 					txt.Write64(count*1000000.0+0.499999999); // Microseconds Spent Total
 					txt << " ";
-					txt.Write64(count*1000000.0/statsDuration+0.499999999); // Microseconds Spent Per Second
+					txt.Write64(statsDuration > 0 ? count*1000000.0/statsDuration+0.499999999 : 0); // Microseconds Spent Per Second
 					txt << "\n";
 				}
 			};

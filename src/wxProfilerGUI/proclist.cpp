@@ -221,8 +221,8 @@ void ProcList::displayList(const std::unordered_map<Database::Address, int> &ite
 
 		wxString inclusive = wxString::Format("%0.2fs", i.inclusive);
 		wxString exclusive = wxString::Format("%0.2fs", i.exclusive);
-		wxString inclusivepercent = wxString::Format("%0.2f%%", i.inclusive * 100.0f / list.totalcount);
-		wxString exclusivepercent = wxString::Format("%0.2f%%", i.exclusive * 100.0f / list.totalcount);
+		wxString inclusivepercent = wxString::Format("%0.2f%%", list.totalcount > 0 ? i.inclusive * 100.0 / list.totalcount : 0.0);
+		wxString exclusivepercent = wxString::Format("%0.2f%%", list.totalcount > 0 ? i.exclusive * 100.0 / list.totalcount : 0.0);
 
 		setColumnValue(c, COL_EXCLUSIVE,	exclusive);
 		setColumnValue(c, COL_INCLUSIVE,	inclusive);

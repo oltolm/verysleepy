@@ -166,7 +166,8 @@ void CallstackView::updateList()
 		double totalcount = database->getMainList().totalcount;
 		double nowCount = database->getFilteredSampleCount(now->samples);
 		callstackStats = wxString::Format("Call stack %d of %d | Accounted for %0.2fs (%0.2f%%)",
-			(int)(callstackActive+1),(int)callstacks.size(),nowCount,nowCount*100/totalcount);
+			(int)(callstackActive+1),(int)callstacks.size(),nowCount,
+			totalcount > 0 ? nowCount * 100 / totalcount : 0.0);
 	} else {
 		callstackStats = wxString("");
 	}
