@@ -26,6 +26,7 @@ http://www.gnu.org/copyleft/gpl.html
 #include "database.h"
 
 #include <deque>
+#include <optional>
 #include <unordered_set>
 #include <wx/frame.h>
 
@@ -99,9 +100,8 @@ public:
 	/// Initialize anything database-specific here.
 	void reset();
 
-	/// Refresh proc lists.
-	/// Preserves selection.
-	/// Does not reload the database.
+	/// Rebuild every view from the database, viewstate and the focused address.
+	/// Call after any change to them. Does not reload the database.
 	void refresh();
 
 	/// Reload the database.
@@ -115,7 +115,7 @@ public:
 	/// Switch selection to a given symbol.
 	/// Does not repopulate the secondary views.
 	/// Called when clicking on a particular symbol.
-	void focusSymbol(const Database::AddrInfo *addrinfo);
+	void focusSymbol(Database::Address address);
 
 	/// Inspect a given symbol.
 	/// Opens the corresponding symbol properties in all related views.
@@ -177,6 +177,10 @@ private:
 
 	std::deque<Database::Address> history;
 	size_t historyPos = 0;
+
+	// What refresh() rebuilds from, besides the database and viewstate.
+	std::optional<Database::Address> focused;		// inspected symbol
+	std::optional<Database::Address> sourceAddress;	// shown in the source view
 
 	wxGauge *gauge;
 

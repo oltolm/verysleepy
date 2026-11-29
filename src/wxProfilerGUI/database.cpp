@@ -121,10 +121,9 @@ void Database::reload(bool collapseOSCalls, bool loadMinidump)
 void Database::loadFromPath(const std::wstring& _profilepath, bool collapseOSCalls, bool loadMinidump)
 {
 	if (_profilepath != profilepath)
-	{
 		late_sym_info->unloadMinidump();
-		filterThreads.clear();
-	}
+	// Callers re-apply the thread list's selection; reload() keeps it.
+	filterThreads.clear();
 	profilepath = _profilepath;
 	clear();
 

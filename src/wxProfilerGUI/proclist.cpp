@@ -290,12 +290,6 @@ void ProcList::focusSymbol(const Database::Symbol *symbol)
 	updating = false;
 }
 
-const Database::Symbol * ProcList::getFocusedSymbol()
-{
-	long i = GetFocusedItem();
-	return i != wxNOT_FOUND ? ((const Database::Item *)GetItemData(i))->symbol : NULL;
-}
-
 void ProcList::OnSelected(wxListEvent& event)
 {
 	if (IsFrozen() || updating)
@@ -308,7 +302,7 @@ void ProcList::OnSelected(wxListEvent& event)
 	if (isroot)
 		theMainWin->inspectSymbol(item->address);
 	else
-		theMainWin->focusSymbol(database->getAddrInfo(item->address));
+		theMainWin->focusSymbol(item->address);
 
 	updating = false;
 }

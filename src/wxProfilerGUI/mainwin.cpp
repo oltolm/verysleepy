@@ -645,7 +645,7 @@ void MainWin::OnExportAsCallgrind(wxCommandEvent& WXUNUSED(event))
 
 		// Prepare a set of symbols that are skipped (either due to filtering or collapsing)
 		std::unordered_set<const Database::Symbol*> skippedSymbols;
-		const bool skipCollapse = (config.Read("MainWinCollapseOS", 1) != 0), skipFilter = !viewstate.filtered.empty();
+		const bool skipCollapse = collapseOSCalls->IsChecked(), skipFilter = !viewstate.filtered.empty();
 		if (skipCollapse || skipFilter)
 			for (Database::Symbol::ID n=0;n<database->getSymbolCount();n++)
 			{
@@ -1098,9 +1098,6 @@ void MainWin::clear()
 
 void MainWin::reload(bool loadMinidump/*=false*/)
 {
-	std::optional<Database::Address> focusedAddress;
-	if (const auto *focused = proclist->getFocusedSymbol())
-		focusedAddress = focused->address;
 	std::optional<Database::Address> rootAddress;
 	if (const auto *root = database->getRoot())
 		rootAddress = root->address;
@@ -1145,23 +1142,20 @@ void MainWin::reload(bool loadMinidump/*=false*/)
 			history.push_back(previousHistory[i]);
 		}
 	}
-	if (focusedAddress && !database->findAddrInfo(*focusedAddress))
-		focusedAddress.reset();
-	if (!focusedAddress && !history.empty())
-		focusedAddress = history[historyPos];
-	proclist->showList(database->getMainList());
-	if (focusedAddress)
-		inspectSymbol(*focusedAddress, false);
-	else
-		refresh();
+	if (focused && !database->findAddrInfo(*focused))
+		focused.reset();
+	if (!focused && !history.empty())
+		focused = history[historyPos];
+	if (sourceAddress && !database->findAddrInfo(*sourceAddress))
+		sourceAddress = focused;
+	refresh();
+	if (focused)
+		proclist->focusSymbol(database->getAddrInfo(*focused)->symbol);
 }
 
 void MainWin::showSource( const Database::AddrInfo *addrinfo )
 {
-	if (sourceAndLog->GetSelection() != 0)
-		sourceAndLog->SetSelection(0); // Open source tab
-
-	const Database::Symbol *symbol = (addrinfo ? addrinfo->symbol : NULL);
+	const Database::Symbol *symbol = addrinfo->symbol;
 	std::vector<double> linecounts = database->getLineCounts(symbol->sourcefile);
 
 	if (symbol->procname == L"KiFastSystemCallRet")
@@ -1170,19 +1164,28 @@ void MainWin::showSource( const Database::AddrInfo *addrinfo )
 		sourceview->showFile(database->getFileName(symbol->sourcefile), addrinfo->sourceline, linecounts);
 }
 
-void MainWin::focusSymbol(const Database::AddrInfo *addrinfo)
+void MainWin::focusSymbol(Database::Address address)
 {
-	const Database::Symbol *symbol = (addrinfo ? addrinfo->symbol : NULL);
+	const Database::AddrInfo *addrinfo = database->getAddrInfo(address);
+	const Database::Symbol *symbol = addrinfo->symbol;
+	sourceAddress = address;
+	if (sourceAndLog->GetSelection() != 0)
+		sourceAndLog->SetSelection(0); // Open source tab
 	showSource(addrinfo);
 	proclist->focusSymbol(symbol);
 	callers->focusSymbol(symbol);
 	callees->focusSymbol(symbol);
 }
 
+// Updates only the views that depend on the focused symbol; refresh() rebuilds the rest.
 void MainWin::inspectSymbol(Database::Address address, bool addtohistory/*=true*/)
 {
 	const Database::AddrInfo *addrinfo = database->getAddrInfo(address);
 	const Database::Symbol *symbol = addrinfo->symbol;
+	focused = address;
+	sourceAddress = address;
+	if (sourceAndLog->GetSelection() != 0)
+		sourceAndLog->SetSelection(0); // Open source tab
 	showSource(addrinfo);
 	proclist->focusSymbol(symbol);
 	callers->showList(database->getCallers(symbol));
@@ -1217,6 +1220,8 @@ void MainWin::reset()
 	viewstate.filtered.clear();
 	history.clear();
 	historyPos = 0;
+	focused.reset();
+	sourceAddress.reset();
 
 	proclist->DeleteAllItems();
 	callers->DeleteAllItems();
@@ -1238,12 +1243,21 @@ void MainWin::symbolsChanged()
 
 void MainWin::refresh()
 {
-	const Database::Symbol *symbol = proclist->getFocusedSymbol();
+	const Database::AddrInfo *addrinfo = focused ? database->findAddrInfo(*focused) : nullptr;
+	const Database::Symbol *symbol = addrinfo ? addrinfo->symbol : nullptr;
 	proclist->showList(database->getMainList());
 	callers->showList(database->getCallers(symbol));
 	callees->showList(database->getCallees(symbol));
 	threadSamples->showList(database->getSymbolSamples(symbol));
 	callStack->showCallStack(symbol);
+
+	const Database::AddrInfo *source = sourceAddress ? database->findAddrInfo(*sourceAddress) : nullptr;
+	if (source)
+		showSource(source);
+	else
+		sourceview->reset();
+
+	GetMenuBar()->Enable(MainWin_LoadMinidumpSymbols, database->has_minidump);
 }
 
 void MainWin::setSourcePos(const std::wstring& currentfile_, int currentline_)
@@ -1319,7 +1333,6 @@ void MainWin::refreshSelectedThreads()
 	std::vector<Database::ThreadID> newFilterThreads = threads->getSelectedThreads();
 	database->setFilterThreads(newFilterThreads);
 	symbolsChanged();
-	callStack->reset();
 	refresh();
 }
 

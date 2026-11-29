@@ -80,8 +80,7 @@ void CallstackView::OnSelected(wxListEvent& event)
 	long itemSelected = event.GetIndex();
 	if (callstackActive < callstacks.size() && (size_t)itemSelected < callstacks[callstackActive]->symbols.size())
 	{
-		const Database::AddrInfo *addrinfo = database->getAddrInfo(callstacks[callstackActive]->addresses[itemSelected]);
-		theMainWin->focusSymbol(addrinfo);
+		theMainWin->focusSymbol(callstacks[callstackActive]->addresses[itemSelected]);
 	}
 }
 
@@ -107,9 +106,7 @@ void CallstackView::showCallStack(const Database::Symbol *symbol)
 		return;
 	}
 
-	if(currSymbol == symbol)
-		return;
-
+	// No early return for an unchanged symbol: the root or thread filter may have changed.
 	currSymbol = symbol;
 
 	const Database::CallStack *pCallStackSelected;
