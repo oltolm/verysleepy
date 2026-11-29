@@ -169,6 +169,13 @@ void Database::loadFromPath(const std::wstring& _profilepath, bool collapseOSCal
 		enforce(entry != entries.end(), error);
 		enforce(zip.OpenEntry(*entry->second), error);
 	};
+	// The minidump goes first: loadSymbols looks names up in it.
+	if (entries.find("minidump.dmp") != entries.end() && zip.OpenEntry(*entries["minidump.dmp"]))
+	{
+		has_minidump = true;
+		if (loadMinidump)
+			this->loadMinidump(zip);
+	}
 	{
 		openRequiredEntry("Symbols.txt", ".sleepy file is missing symbol data");
 		loadSymbols(zip);
@@ -184,14 +191,6 @@ void Database::loadFromPath(const std::wstring& _profilepath, bool collapseOSCal
 	{
 		openRequiredEntry("Stats.txt", ".sleepy file is missing capture metadata");
 		loadStats(zip);
-	}
-	{
-		if (entries.find("minidump.dmp") != entries.end()) {
-			if (zip.OpenEntry(*entries["minidump.dmp"])) {
-				has_minidump = true;
-				if (loadMinidump) this->loadMinidump(zip);
-			}
-		}
 	}
 	zip.CloseEntry();
 
@@ -362,6 +361,7 @@ void Database::loadCallstacks(wxInputStream &file,bool collapseKernelCalls)
 			streamAddr >> std::hex >> addr >> std::dec;
 			if (!streamAddr)
 				break;
+			enforce(addrinfo.count(addr) != 0, "Malformed capture: a call stack uses an address that has no symbol.");
 
 			if (depth == 0)
 			{
@@ -375,6 +375,7 @@ void Database::loadCallstacks(wxInputStream &file,bool collapseKernelCalls)
 			callstack.addresses.push_back(addr);
 			++depth;
 		}
+		enforce(depth > 0, "Malformed capture: a call stack has no addresses.");
 
 		std::wistringstream streamSamples(lineSamples.wc_string());
 		while (true)
@@ -622,7 +623,7 @@ Database::List Database::getCallers(const Database::Symbol *symbol) const
 			continue;
 
 		// Only include callstacks that have our symbol in.
-		for (size_t n = 0; n < callstack.symbols.size() - 1; n++)
+		for (size_t n = 0; n + 1 < callstack.symbols.size(); n++)
 		{
 			const Symbol *s = callstack.symbols[n];
 			if (s == currentRoot) break;       // Stop handling the call stack if we encounter the root
@@ -738,6 +739,9 @@ void Database::loadMinidump(wxInputStream &file)
 	catch (SleepyException &e)
 	{
 		wxLogError("%ls\n", e.wwhat());
+		// The copy is only deleted with a session that opened; close what did, then delete it.
+		late_sym_info->unloadMinidump();
+		wxRemoveFile(dumppath);
 		// Continue loading database
 	}
 }
