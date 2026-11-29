@@ -169,7 +169,17 @@ void ProfilerThread::sampleLoop()
 		}
 
 		if (debugger)
-			debugger->update();
+		{
+			for (DWORD thread_id : debugger->takeNewThreads())
+			{
+				Profiler profiler(target_process_id, thread_id, callstacks);
+				if (!profiler.isAttached())
+					continue;
+				profilers.push_back(std::move(profiler));
+				handle_ptr target_thread(OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, thread_id));
+				thread_names[thread_id] = getThreadDescriptorName(target_thread.get());
+			}
+		}
 
 		QueryPerformanceCounter(&now);
 
@@ -342,15 +352,7 @@ void ProfilerThread::run()
 	wxLog::EnableLogging();
 
 	if (debugger)
-		debugger->attach([this](Debugger::NotifyData const &notification) {
-			if (notification.eventType != Debugger::NOTIFY_NEW_THREAD)
-				return;
-			Profiler profiler(target_process_id, notification.threadId, callstacks);
-			if (!profiler.isAttached())
-				return;
-			profilers.push_back(std::move(profiler));
-			thread_names[notification.threadId] = getThreadDescriptorName(notification.threadHandle);
-		});
+		debugger->attach();
 
 	setStatus(L"");
 	try

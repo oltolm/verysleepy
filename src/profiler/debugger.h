@@ -23,46 +23,47 @@ http://www.gnu.org/copyleft/gpl.html
 #pragma once
 
 #include <windows.h>
-#include <functional>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
 #include <set>
+#include <thread>
+#include <vector>
 
+/// Tracks the target's threads from a thread of its own: as the target's debugger
+/// while that works, otherwise by polling Toolhelp snapshots. A debuggee stops at
+/// every debug event until it is continued, so events are serviced as they arrive,
+/// independently of sampling.
 class Debugger
 {
 public:
-	enum NotifyEvent
-	{
-		NOTIFY_NEW_THREAD,
-	};
-
-	struct NotifyData
-	{
-		NotifyEvent eventType;
-		HANDLE threadHandle;
-		DWORD threadId;
-	};
-
 	Debugger(DWORD processId);
 	~Debugger();
 
-	bool attach(std::function<void(NotifyData const &notification)> notifyFunc);
+	/// Starts tracking. Returns once the threads that exist now have been reported,
+	/// the target has exited, or a few seconds have passed.
+	void attach();
+	/// Stops tracking and lets the target go.
 	void detach();
 
-	void update();
-protected:
+	/// Threads seen since the last call.
+	std::vector<DWORD> takeNewThreads();
+
+private:
 	DWORD processId;
-	HANDLE processHandle;
-	std::function<void(NotifyData const &notification)> notifyFunc;
-	std::set<DWORD> knownThreads;
-	bool debuggingActive;
+	std::thread thread;
+	std::atomic<bool> stopping;
+
+	std::mutex mutex;
+	std::condition_variable attachedChanged;
 	bool attached;
+	std::vector<DWORD> newThreads;
 
-	void notifyNewThread(DWORD threadId, HANDLE threadHandle);
+	// Used by the tracking thread only.
+	std::set<DWORD> knownThreads;
 
+	void run();
+	void reportThread(DWORD threadId);
 	void finishAttaching();
-
 	void updateFromSnapshot();
-	void updateDebugging();
-
-	void deactivateDebugging();
-
 };

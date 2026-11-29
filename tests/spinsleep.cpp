@@ -10,6 +10,12 @@ static DWORD WINAPI spin(void *)
 		sink = sink + 1;
 }
 
+static DWORD WINAPI spinUnnamed(void *)
+{
+	for (;;)
+		sink = sink + 1;
+}
+
 // Runs about half the time: 20 ms of work, then 20 ms of sleep.
 static DWORD WINAPI half(void *)
 {
@@ -46,5 +52,12 @@ int main()
 	CreateThread(NULL, 0, half, NULL, 0, NULL);
 	CreateThread(NULL, 0, sleep1, NULL, 0, NULL);
 	CreateThread(NULL, 0, blocked, NULL, 0, NULL);
+
+	// A busy thread started during the capture, named before it first runs.
+	Sleep(1000);
+	HANDLE late = CreateThread(NULL, 0, spinUnnamed, NULL, CREATE_SUSPENDED, NULL);
+	SetThreadDescription(late, L"late");
+	ResumeThread(late);
+
 	Sleep(INFINITE);
 }

@@ -22,15 +22,15 @@ foreach(mode run attach)
   add_test(NAME ${mode}_all_threads COMMAND ${CAPTURE_TEST} --mode ${mode}
     --out ${mode}_all_threads.sleepy
     --share spin=0.8..1.1 --share half=0.8..1.1 --share sleep1=0.8..1.1
-    --share blocked=0.8..1.1 --share main=0.8..1.1
-    --frame spin=spin --frame half=half)
+    --share blocked=0.8..1.1 --share main=0.8..1.1 --share late=0.4..1.1
+    --frame spin=spin --frame half=half --frame late=spinUnnamed)
 
   # With /cpuonly a thread counts only while it runs. How much the busy threads get
   # depends on the machine's load, so compare them with spin rather than the duration.
   add_test(NAME ${mode}_cpuonly COMMAND ${CAPTURE_TEST} --mode ${mode} --arg /cpuonly
     --out ${mode}_cpuonly.sleepy
     --share spin=0.3..1.1 --ratio half/spin=0.3..0.8 --ratio sleep1/spin=0..0.05
-    --ratio blocked/spin=0..0.05 --ratio main/spin=0..0.05)
+    --ratio blocked/spin=0..0.05 --ratio main/spin=0..0.05 --ratio late/spin=0.3..1.1)
 endforeach()
 
 add_test(NAME run_main_thread COMMAND ${CAPTURE_TEST} --mode run --arg /mt

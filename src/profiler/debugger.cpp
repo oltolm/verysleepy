@@ -21,113 +21,136 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 #include "debugger.h"
-#include <cassert>
+#include <chrono>
 #include <tlhelp32.h>
-#include <set>
 #include "../utils/osutils.h"
 
 Debugger::Debugger(DWORD processId_)
 	: processId(processId_)
-	, processHandle(NULL)
-	, debuggingActive(true)
+	, stopping(false)
 	, attached(false)
 {
 }
 
 Debugger::~Debugger()
 {
-	if (processHandle)
-		detach();
+	detach();
 }
 
-void Debugger::notifyNewThread(DWORD threadId, HANDLE threadHandle)
+void Debugger::attach()
 {
-	NotifyData data;
-	data.eventType = NOTIFY_NEW_THREAD;
-	data.threadHandle = threadHandle;
-	data.threadId = threadId;
-	notifyFunc(data);
-}
+	thread = std::thread(&Debugger::run, this);
 
-bool Debugger::attach(std::function<void(NotifyData const &notification)> notifyFunc_)
-{
-	assert(!processHandle);
-	assert(!notifyFunc);
-	assert(notifyFunc_);
-	assert(knownThreads.empty());
-
-	notifyFunc = notifyFunc_;
-
-	if (debuggingActive && DebugActiveProcess(processId))
-	{
-		DebugSetProcessKillOnExit(FALSE);
-	}
-	else
-	{
-		finishAttaching();
-		assert(!debuggingActive);
-	}
-
-	while (!attached)
-	{
-		update();
-	}
-
-	return true;
+	// A frozen target never reaches the attach breakpoint; go on with what we have.
+	std::unique_lock<std::mutex> lock(mutex);
+	attachedChanged.wait_for(lock, std::chrono::seconds(5), [this] { return attached; });
 }
 
 void Debugger::detach()
 {
-	assert( processHandle );
-
-	if (debuggingActive)
-		deactivateDebugging();
-
-	notifyFunc = nullptr;
-
-	processHandle = NULL;
+	stopping = true;
+	if (thread.joinable())
+		thread.join();
 }
 
-void Debugger::update()
+std::vector<DWORD> Debugger::takeNewThreads()
 {
-	if (debuggingActive)
-	{
-		// While debugger is attached, update it to detect new threads
-		updateDebugging();
-	}
-	else
-	{
-		// If debugging can't attach (e.g., if the target is already being debugged)
-		// or fails after that, fall back to polling a Toolhelp snapshot to detect threads
-		updateFromSnapshot();
-	}
+	std::lock_guard<std::mutex> lock(mutex);
+	std::vector<DWORD> threads;
+	threads.swap(newThreads);
+	return threads;
 }
 
-void Debugger::deactivateDebugging()
+void Debugger::reportThread(DWORD threadId)
 {
-	assert(debuggingActive);
-	debuggingActive = false;
-	DebugActiveProcessStop(processId);
+	knownThreads.insert(threadId);
+	std::lock_guard<std::mutex> lock(mutex);
+	newThreads.push_back(threadId);
 }
 
 void Debugger::finishAttaching()
 {
-	if (attached)
-		return;
-
-	if (!processHandle)
 	{
-		processHandle = OpenProcess(PROCESS_ALL_ACCESS, FALSE, processId);
+		std::lock_guard<std::mutex> lock(mutex);
+		attached = true;
+	}
+	attachedChanged.notify_all();
+}
 
-		if (debuggingActive)
-			deactivateDebugging();
+void Debugger::run()
+{
+	// The thread that attaches is the only one that receives the debug events.
+	bool debugging = DebugActiveProcess(processId) != FALSE;
+	bool exited = false;
+
+	if (debugging)
+	{
+		DebugSetProcessKillOnExit(FALSE);
+
+		// Attaching reports CREATE_PROCESS_DEBUG_EVENT with the main thread, then
+		// CREATE_THREAD_DEBUG_EVENT for every other thread, then the DLLs, and stops
+		// at EXCEPTION_BREAKPOINT once all of them are known.
+		while (!stopping && !exited)
+		{
+			DEBUG_EVENT dbgEvent;
+			if (!WaitForDebugEvent(&dbgEvent, 50))
+			{
+				if (GetLastError() == ERROR_SEM_TIMEOUT)
+					continue;
+				break; // debugging failed; fall back to snapshots
+			}
+
+			switch (dbgEvent.dwDebugEventCode)
+			{
+			case CREATE_PROCESS_DEBUG_EVENT:
+				reportThread(dbgEvent.dwThreadId);
+				CloseHandle(dbgEvent.u.CreateProcessInfo.hFile);
+				break;
+
+			case CREATE_THREAD_DEBUG_EVENT:
+				reportThread(dbgEvent.dwThreadId);
+				break;
+
+			case EXIT_THREAD_DEBUG_EVENT:
+				knownThreads.erase(dbgEvent.dwThreadId);
+				break;
+
+			case LOAD_DLL_DEBUG_EVENT:
+				CloseHandle(dbgEvent.u.LoadDll.hFile);
+				break;
+
+			case EXCEPTION_DEBUG_EVENT:
+				if (dbgEvent.u.Exception.ExceptionRecord.ExceptionCode == EXCEPTION_BREAKPOINT)
+					finishAttaching();
+				break;
+
+			case EXIT_PROCESS_DEBUG_EVENT:
+				exited = true;
+				break;
+			}
+
+			ContinueDebugEvent(dbgEvent.dwProcessId, dbgEvent.dwThreadId, DBG_EXCEPTION_NOT_HANDLED);
+
+			if (dbgEvent.dwDebugEventCode == RIP_EVENT)
+				break;
+		}
+
+		DebugActiveProcessStop(processId);
 	}
 
-	// make sure notifications for existing threads have fired at this point
-	if (!debuggingActive)
+	// Not debugging: the target may already have a debugger, or debugging failed.
+	if (!stopping && !exited)
+	{
 		updateFromSnapshot();
+		finishAttaching();
+		while (!stopping)
+		{
+			Sleep(50);
+			updateFromSnapshot();
+		}
+	}
 
-	attached = true;
+	finishAttaching();
 }
 
 void Debugger::updateFromSnapshot()
@@ -145,101 +168,12 @@ void Debugger::updateFromSnapshot()
 			if (thread.th32OwnerProcessID != processId)
 				continue;
 
-			if (knownThreads.find(thread.th32ThreadID) != knownThreads.end())
-			{
-				threads.insert(thread.th32ThreadID);
-				continue;
-			}
-
-			handle_ptr threadHandle(OpenThread(THREAD_SAMPLE_ACCESS, FALSE, thread.th32ThreadID));
-			if (threadHandle)
-			{
-				notifyNewThread(thread.th32ThreadID, threadHandle.get());
-				threads.insert(thread.th32ThreadID);
-			}
+			threads.insert(thread.th32ThreadID);
+			if (knownThreads.find(thread.th32ThreadID) == knownThreads.end())
+				reportThread(thread.th32ThreadID);
 
 		} while (Thread32Next(snapshot.get(), &thread));
 
 		knownThreads = std::move(threads);
 	}
 }
-
-void Debugger::updateDebugging()
-{
-	assert(debuggingActive);
-
-	for (;;)
-	{
-		DEBUG_EVENT dbgEvent;
-		if (!WaitForDebugEvent(&dbgEvent, 0))
-		{
-			DWORD err = GetLastError();
-			if (err != ERROR_SEM_TIMEOUT)
-			{
-				deactivateDebugging();
-				finishAttaching();
-			}
-			return;
-		}
-		ContinueDebugEvent(dbgEvent.dwProcessId, dbgEvent.dwThreadId, DBG_EXCEPTION_NOT_HANDLED);
-
-		switch (dbgEvent.dwDebugEventCode)
-		{
-			case EXCEPTION_DEBUG_EVENT:
-				switch (dbgEvent.u.Exception.ExceptionRecord.ExceptionCode)
-				{
-					case EXCEPTION_BREAKPOINT:
-						// Debugger attach flow follows the sequence
-						// CREATE_PROCESS_DEBUG_EVENT, where we get the process handle and the main thread,
-						// CREATE_THREAD_DEBUG_EVENT for every other thread in existence
-						// LOAD_DLL_DEBUG_EVENT for every loaded DLL
-						// finally, EXCEPTION_DEBUG_EVENT with code EXCEPTION_BREAKPOINT as the app is stopped by the OS
-						finishAttaching();
-						break;
-				}
-				break;
-
-			case RIP_EVENT:
-				// Debugging error
-				deactivateDebugging();
-				finishAttaching();
-				break;
-
-			case CREATE_PROCESS_DEBUG_EVENT:
-				assert(!processHandle);
-				processHandle = dbgEvent.u.CreateProcessInfo.hProcess;
-				notifyNewThread(dbgEvent.dwThreadId, dbgEvent.u.CreateProcessInfo.hThread);
-				knownThreads.insert(dbgEvent.dwThreadId);
-				// We're not using the image file, close the handle
-				CloseHandle(dbgEvent.u.CreateProcessInfo.hFile);
-				break;
-
-			case EXIT_PROCESS_DEBUG_EVENT:
-				// Display the process's exit code.
-				break;
-
-			case CREATE_THREAD_DEBUG_EVENT:
-				knownThreads.insert(dbgEvent.dwThreadId);
-				notifyNewThread(dbgEvent.dwThreadId, dbgEvent.u.CreateThread.hThread);
-				break;
-
-			case EXIT_THREAD_DEBUG_EVENT:
-				knownThreads.erase(dbgEvent.dwThreadId);
-				break;
-
-			case LOAD_DLL_DEBUG_EVENT:
-				// We're not using the dll file, close the handle
-				CloseHandle(dbgEvent.u.LoadDll.hFile);
-				break;
-
-			case UNLOAD_DLL_DEBUG_EVENT:
-				// Display a message that the DLL has been unloaded.
-				break;
-
-			case OUTPUT_DEBUG_STRING_EVENT:
-				// Display the output debugging string.
-				break;
-		}
-	}
-}
-
