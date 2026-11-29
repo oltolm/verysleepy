@@ -151,8 +151,14 @@ void ProfilerThread::sample(const SAMPLE_TYPE timeSpent)
 		}
 	}
 	profilers.erase(std::remove_if(profilers.begin(), profilers.end(),
-								   [](const Profiler& p) -> bool {
-									   return p.targetExited();
+								   [this](Profiler& p) -> bool {
+									   if (!p.targetExited())
+										   return false;
+									   // Named when found, often before it ran SetThreadDescription.
+									   std::wstring name = getThreadDescriptorName(p.getThreadHandle());
+									   if (name != L"-")
+										   thread_names[p.getTarget()] = name;
+									   return true;
 								   }),
 					profilers.end());
 
@@ -389,6 +395,15 @@ void ProfilerThread::run()
 	}
 
 	setStatus(L"Exiting");
+
+	// Threads found during the capture were named when found, often before they ran
+	// SetThreadDescription; read the names of those still running again.
+	for (auto& profiler : profilers)
+	{
+		std::wstring name = getThreadDescriptorName(profiler.getThreadHandle());
+		if (name != L"-")
+			thread_names[profiler.getTarget()] = name;
+	}
 
 	if (debugger)
 		debugger->detach();

@@ -58,10 +58,13 @@ static NOINLINE void callPlugin(void (*pluginSpin)())
 		pluginSpin();
 }
 
-// Loads spinlib.dll when it starts, which is during the capture.
+// Loads spinlib.dll when it starts, which is during the capture. Names itself only
+// after the profiler has picked it up, as threads that name themselves usually do.
 static DWORD WINAPI plugin(void *)
 {
 	HMODULE lib = LoadLibraryW(L"spinlib.dll");
+	Sleep(50);
+	SetThreadDescription(GetCurrentThread(), L"plugin");
 	auto pluginSpin = lib ? (void (*)())(void *)GetProcAddress(lib, "pluginSpin") : NULL;
 	if (pluginSpin)
 		callPlugin(pluginSpin);
@@ -87,9 +90,7 @@ int main(int argc, char **argv)
 	ResumeThread(late);
 
 	Sleep(1000);
-	HANDLE lib = CreateThread(NULL, 0, plugin, NULL, CREATE_SUSPENDED, NULL);
-	SetThreadDescription(lib, L"plugin");
-	ResumeThread(lib);
+	CreateThread(NULL, 0, plugin, NULL, 0, NULL);
 
 	Sleep(INFINITE);
 }

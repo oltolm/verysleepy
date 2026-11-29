@@ -113,6 +113,7 @@ public:
 	//void saveIPs(std::ostream& stream);//write IP values to a stream
 
 	DWORD getTarget() { return target_thread_id; }
+	HANDLE getThreadHandle() const { return target_thread.get(); }
 
 private:
 	bool bitness_known;
