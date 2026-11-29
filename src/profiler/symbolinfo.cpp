@@ -198,9 +198,17 @@ void SymbolInfo::loadSymbols(DWORD process_id, bool download)
 		// a special Wow64 build, which is compiled as 64-bit code but using 32-bit
 		// definitions. We load that instead.
 		dbgHelp = is64BitProcess ? &dbgHelpWine : &dbgHelpWineWow64;
+		// Chosen in Options after startup, when only the Dr. MinGW build was loaded.
+		if (!dbgHelp->Loaded)
+			dbgHelpInit(true);
 	}
 	else
 		dbgHelp = &dbgHelpDrMingw;
+
+	// Without it nothing is walked or named, and the capture would come out empty.
+	if (!dbgHelp->Loaded)
+		throw SleepyException(std::wstring(dbgHelp->Name ? dbgHelp->Name : L"dbghelp") +
+							  L" could not be loaded, so no call stacks can be recorded.");
 
 	loadModules(sympath);
 

@@ -152,7 +152,7 @@ struct DbgHelp
 
 	LPCWSTR Name;
 	bool Loaded;
-	DbgHelp() : Loaded(false) {}
+	DbgHelp() : Name(nullptr), Loaded(false) {}
 };
 
 extern DbgHelp dbgHelpDrMingw;
