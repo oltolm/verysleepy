@@ -359,8 +359,14 @@ namespace {
 // worth reading: sampled a few milliseconds after CreateProcess it holds little more
 // than the executable and ntdll, so symbols come out missing whole modules and the
 // stack walker has no unwind data for the rest.
-bool waitForLoaderBreakpoint(DEBUG_EVENT& dbgEvent)
+// A 32-bit target stops twice: first in the 64-bit loader, which has mapped only the
+// WoW64 layer, then in the 32-bit one with STATUS_WX86_BREAKPOINT. Only the second
+// means its own imports are in.
+bool waitForLoaderBreakpoint(DEBUG_EVENT& dbgEvent, bool wow64)
 {
+	const DWORD STATUS_WX86_BREAKPOINT_ = 0x4000001F;
+	const DWORD loaderBreakpoint = wow64 ? STATUS_WX86_BREAKPOINT_ : EXCEPTION_BREAKPOINT;
+
 	while (WaitForDebugEvent(&dbgEvent, 30000))
 	{
 		switch (dbgEvent.dwDebugEventCode)
@@ -374,7 +380,7 @@ bool waitForLoaderBreakpoint(DEBUG_EVENT& dbgEvent)
 			break;
 
 		case EXCEPTION_DEBUG_EVENT:
-			if (dbgEvent.u.Exception.ExceptionRecord.ExceptionCode == EXCEPTION_BREAKPOINT)
+			if (dbgEvent.u.Exception.ExceptionRecord.ExceptionCode == loaderBreakpoint)
 				return true; // still stopped, and the loader is done
 			break;
 
@@ -427,7 +433,7 @@ std::unique_ptr<AttachInfo> ProfilerGUI::RunProcess(const std::wstring& run_cmd,
 	wxScopeGuard terminateOnFailure = wxMakeGuard(TerminateProcess, pi.hProcess, 1);
 
 	DEBUG_EVENT loaderEvent = {};
-	if (waitForLoaderBreakpoint(loaderEvent))
+	if (waitForLoaderBreakpoint(loaderEvent, !Is64BitProcess(pi.hProcess)))
 		releaseFromLoaderBreakpoint(loaderEvent, pi.dwProcessId);
 	else
 		DebugActiveProcessStop(pi.dwProcessId);

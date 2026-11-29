@@ -51,6 +51,40 @@ add_test(NAME run_target_exits COMMAND $<TARGET_FILE:capturetest>
   --sleepy $<TARGET_FILE:sleepy_com> --target $<TARGET_FILE:spinsleep> --target-args exit
   --mode run --out run_target_exits.sleepy --exit any --timeout 20)
 
+# 32-bit targets, when a 32-bit MinGW compiler is installed (MSYS2: mingw-w64-i686-gcc).
+# Look beside the 64-bit compiler's MSYS2 environment (<root>/ucrt64/bin -> <root>/mingw32/bin).
+get_filename_component(msys_root "${CMAKE_CXX_COMPILER}" DIRECTORY)
+get_filename_component(msys_root "${msys_root}/../.." ABSOLUTE)
+find_program(VERYSLEEPY_X86_CXX i686-w64-mingw32-g++ HINTS "${msys_root}/mingw32/bin")
+if(VERYSLEEPY_X86_CXX)
+  get_filename_component(x86_bin "${VERYSLEEPY_X86_CXX}" DIRECTORY)
+  set(x86_dir "${CMAKE_CURRENT_BINARY_DIR}/x86")
+  # The compiler needs its own bin directory on PATH; -static keeps the target from
+  # needing it at run time.
+  add_custom_command(
+    OUTPUT "${x86_dir}/spinsleep.exe" "${x86_dir}/spinlib.dll"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${x86_dir}"
+    COMMAND ${CMAKE_COMMAND} -E env "PATH=${x86_bin}" "${VERYSLEEPY_X86_CXX}" -g -O1 -static
+            -o "${x86_dir}/spinsleep.exe" "${CMAKE_CURRENT_SOURCE_DIR}/spinsleep.cpp"
+    COMMAND ${CMAKE_COMMAND} -E env "PATH=${x86_bin}" "${VERYSLEEPY_X86_CXX}" -g -O1 -static -shared
+            -o "${x86_dir}/spinlib.dll" "${CMAKE_CURRENT_SOURCE_DIR}/spinlib.cpp"
+    DEPENDS spinsleep.cpp spinlib.cpp
+    COMMENT "Building the 32-bit test target"
+    VERBATIM)
+  add_custom_target(spinsleep_x86 ALL DEPENDS "${x86_dir}/spinsleep.exe" "${x86_dir}/spinlib.dll")
+
+  # R31: under /r a 32-bit target is held until its own loader has run, so its
+  # modules are all there when symbols load.
+  foreach(mode run attach)
+    add_test(NAME ${mode}_x86 COMMAND $<TARGET_FILE:capturetest>
+      --sleepy $<TARGET_FILE:sleepy_com> --target "${x86_dir}/spinsleep.exe" --arg /t:3
+      --mode ${mode} --out ${mode}_x86.sleepy
+      --share spin=0.8..1.1 --share half=0.8..1.1 --share plugin=0.15..1.1
+      --frame spin=spin --frame sleep1=sleep1 --frame blocked=blocked
+      --chain plugin=pluginSpin/callPlugin --module pluginSpin=spinlib --module callPlugin=spinsleep)
+  endforeach()
+endif()
+
 # R05: a zero time limit is rejected, on stderr rather than in a dialog that would
 # block an unattended run (the short timeout catches the dialog).
 add_test(NAME rejects_zero_time_limit COMMAND $<TARGET_FILE:capturetest>
