@@ -120,8 +120,12 @@ void ProfilerThread::sample(const SAMPLE_TYPE timeSpent)
 	duration.store(duration.load() + timeSpent);
 
 	const size_t count = profilers.size();
-	if ( count == 0)
+	if (count == 0)
+	{
+		// No thread could be attached, or all have exited: the capture is over.
+		numThreadsRunning = 0;
 		return;
+	}
 
 	std::default_random_engine dre;
 	std::shuffle(profilers.begin(), profilers.end(), dre);
