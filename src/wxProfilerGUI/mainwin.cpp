@@ -868,10 +868,19 @@ void MainWin::OnExportAsSpeedscope(wxCommandEvent& WXUNUSED(event))
 				txt << ",\n";
 			txt << pad(indent) << "[\n";
 			indent++;
+			// With a root set, the stack ends at the root, as it does in the views.
+			size_t top = callstack->symbols.size();
+			if (const Database::Symbol *root = database->getRoot())
+				for (size_t i = 0; i < callstack->symbols.size(); ++i)
+					if (callstack->symbols[i] == root)
+					{
+						top = i + 1;
+						break;
+					}
 			bool firstSym = true;
 			// Speedscope orders a sample from the root to the leaf, whereas
 			// callstack.symbols starts at the leaf.
-			for (size_t i = callstack->symbols.size(); i-- > 0;)
+			for (size_t i = top; i-- > 0;)
 			{
 				if (firstSym)
 					firstSym = false;
@@ -930,16 +939,25 @@ void MainWin::OnExportAsFlamegraph(wxCommandEvent& WXUNUSED(event))
 		// root;mid;leaf count
 		// The stack is bottom-to-top, semicolon-separated, with an integer
 		// weight.  A sample count is a duration in seconds, written here in
-		// milliseconds: the sampler cannot resolve anything shorter than one
-		// interval anyway, and the Firefox Profiler creates a sample per unit.
+		// milliseconds, since the Firefox Profiler creates a sample per unit.
 		for (const auto *callstack : database->getIncludedCallstacks())
 		{
 			double count = database->getFilteredSampleCount(callstack->samples);
 			if (count <= 0.0 || callstack->symbols.empty())
 				continue;
 
+			// With a root set, the stack ends at the root, as it does in the views.
+			size_t top = callstack->symbols.size();
+			if (const Database::Symbol *root = database->getRoot())
+				for (size_t i = 0; i < callstack->symbols.size(); ++i)
+					if (callstack->symbols[i] == root)
+					{
+						top = i + 1;
+						break;
+					}
+
 			std::wstring folded;
-			for (size_t i = callstack->symbols.size(); i-- > 0;)
+			for (size_t i = top; i-- > 0;)
 			{
 				if (!folded.empty())
 					folded += L';';
@@ -961,13 +979,21 @@ void MainWin::OnExportAsFlamegraph(wxCommandEvent& WXUNUSED(event))
 			foldedStacks[folded] += count;
 		}
 
-		wxTextOutputStream txt(file);
+		// flamegraph.pl strips only \n, so no CRLF.
+		wxTextOutputStream txt(file, wxEOL_UNIX);
 
+		// Round the running total rather than each stack, so the exported total matches the
+		// views: /cpuonly weights are fractions of a sample, and rounding each stack on its
+		// own lost every one under half a millisecond.
+		double exactTotal = 0;
+		long long exportedTotal = 0;
 		for (const auto& entry : foldedStacks)
 		{
-			long long exportedCount = std::llround(entry.second * 1000.0);
+			exactTotal += entry.second * 1000.0;
+			long long exportedCount = std::llround(exactTotal) - exportedTotal;
 			if (exportedCount <= 0)
 				continue;
+			exportedTotal += exportedCount;
 
 			txt << entry.first << " " << exportedCount << "\n";
 		}
