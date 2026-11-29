@@ -276,7 +276,16 @@ void CallstackView::OnTool(wxCommandEvent &event)
 
 void CallstackView::OnContextMenu(wxContextMenuEvent& WXUNUSED(event))
 {
-	FunctionMenu(listCtrl, database);
+	long focused = listCtrl->GetFocusedItem();
+	if (focused == wxNOT_FOUND)
+		return;
+	const Database::AddrInfo *focusedInfo = (const Database::AddrInfo *)listCtrl->GetItemData(focused);
+
+	std::vector<Database::Address> selection;
+	for (long i = listCtrl->GetFirstSelected(); i != wxNOT_FOUND; i = listCtrl->GetNextSelected(i))
+		selection.push_back(((const Database::AddrInfo *)listCtrl->GetItemData(i))->symbol->address);
+
+	FunctionMenu(listCtrl, database, focusedInfo->symbol, selection);
 }
 
 void CallstackView::updateHighlight(

@@ -164,7 +164,16 @@ void ProcList::OnSort(wxListEvent& event)
 
 void ProcList::OnContextMenu(wxContextMenuEvent& WXUNUSED(event))
 {
-	FunctionMenu(this, database);
+	long focused = GetFocusedItem();
+	if (focused == wxNOT_FOUND)
+		return;
+	const Database::Item *focusedItem = (const Database::Item *)GetItemData(focused);
+
+	std::vector<Database::Address> selection;
+	for (long i = GetFirstSelected(); i != wxNOT_FOUND; i = GetNextSelected(i))
+		selection.push_back(((const Database::Item *)GetItemData(i))->symbol->address);
+
+	FunctionMenu(this, database, focusedItem->symbol, selection);
 }
 
 void ProcList::showList(const Database::List &list_)

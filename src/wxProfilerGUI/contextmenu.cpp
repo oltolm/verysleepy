@@ -113,33 +113,15 @@ private:
 	wxMenu* mMenu;
 };
 
-void FunctionMenu(wxListView *list, Database *database)
+void FunctionMenu(wxListView *list, Database *database, const Database::Symbol *sym,
+				  const std::vector<Database::Address> &selection)
 {
+	if (!sym || selection.empty())
+		return;
+
 	FunctionMenuWindow funcWindow(list);
 	wxMenu *menu = new wxMenu;
-
-	Database::Address addr;
-	const Database::Symbol* sym;
-	std::vector<Database::Address> selection;
-
-	{
-		long i = list->GetFocusedItem();
-		if (i == wxNOT_FOUND)
-			return;
-		const Database::AddrInfo *addrinfo = (const Database::AddrInfo *)list->GetItemData(i);
-		sym = addrinfo->symbol;
-		addr = sym->address;
-	}
-
-	for (long item = list->GetFirstSelected(); item != wxNOT_FOUND;
-		 item = list->GetNextSelected(item))
-	{
-		const Database::AddrInfo *itemaddrinfo = (const Database::AddrInfo *)list->GetItemData(item);
-		selection.push_back(itemaddrinfo->symbol->address);
-	}
-
-	if (selection.size() == 0)
-		return;
+	Database::Address addr = sym->address;
 
 	// Focused symbol properties
 	wxString procname       = sym->procname;

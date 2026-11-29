@@ -1,10 +1,11 @@
 #pragma once
 
-class Database;
+#include "database.h"
+#include <vector>
+
 class wxListView;
 
 /// Show a right-click menu for a given wxListCtrl.
-/// We assume that the selected items are the actionable ones,
-/// and that the list stores Database::Address-es in its
-/// ItemData.
-void FunctionMenu(wxListView *list, Database *database);
+/// sym is the focused row's symbol; selection holds the selected rows' symbol addresses.
+void FunctionMenu(wxListView *list, Database *database, const Database::Symbol *sym,
+				  const std::vector<Database::Address> &selection);
