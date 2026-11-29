@@ -667,6 +667,9 @@ Database::List Database::getCallees(const Database::Symbol *symbol) const
 		// Only include callstacks that have our symbol in.
 		for (size_t n = 1; n < callstack.symbols.size(); n++)
 		{
+			// Frames above the root are outside the profile, even when the root is the leaf.
+			if (callstack.symbols[n - 1] == currentRoot)
+				break;
 			if (callstack.symbols[n] == symbol)
 			{
 				const Symbol *callee = callstack.symbols[n - 1];
@@ -750,15 +753,20 @@ std::vector<double> Database::getLineCounts(FileID sourcefile)
 {
 	std::vector<double> linecounts;
 
-	for (auto &pair : addrinfo)
-		if (pair.second.symbol->sourcefile == sourcefile)
-		{
-			unsigned sourceline = pair.second.sourceline;
-			if (linecounts.size() <= size_t(sourceline))
-				linecounts.resize(size_t(sourceline)+1);
-			double count = getSampleCount(pair.second.samples, filterThreads);
-			linecounts[sourceline] += count;
-		}
+	// From the leaves of the included call stacks, so the root and the thread filter
+	// apply as they do to Exclusive in the lists.
+	for (const auto& callstack : callstacks)
+	{
+		if (callstack.addresses.empty() || !includeCallstack(callstack))
+			continue;
+		const AddrInfo &leaf = addrinfo.at(callstack.addresses[0]);
+		if (leaf.symbol->sourcefile != sourcefile)
+			continue;
+		unsigned sourceline = leaf.sourceline;
+		if (linecounts.size() <= size_t(sourceline))
+			linecounts.resize(size_t(sourceline)+1);
+		linecounts[sourceline] += getFilteredSampleCount(callstack.samples);
+	}
 
 	return linecounts;
 }
