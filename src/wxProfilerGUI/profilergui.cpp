@@ -805,6 +805,10 @@ void ProfilerGUI::OnInitCmdLine(wxCmdLineParser& parser)
 	//parser.DisableLongOptions();
 	parser.SetDesc(g_cmdLineDesc);
 	parser.SetSwitchChars("/-");
+#ifdef SLEEPY_CONSOLE
+	// Command line errors go to stderr, not a dialog.
+	delete wxLog::SetActiveTarget(new CmdlineLog);
+#endif
 }
 
 bool ProfilerGUI::OnCmdLineParsed(wxCmdLineParser& parser)
