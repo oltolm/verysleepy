@@ -130,7 +130,7 @@ void ProfilerThread::sample(const SAMPLE_TYPE timeSpent)
 	{
 		try
 		{
-			if (profiler.sampleTarget(timeSpent, sym_info))
+			if (profiler.sampleTarget(timeSpent, sym_info, prefs.cpuOnly))
 				++numsamplessofar;
 		}
 		catch (const ProfilerExcep& e)

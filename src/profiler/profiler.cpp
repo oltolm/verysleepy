@@ -29,6 +29,7 @@ http://www.gnu.org/copyleft/gpl.html
 #include "symbolinfo.h"
 #include <process.h>
 #include <cassert>
+#include <intrin.h>
 #include <optional>
 #include <winnt.h>
 #include "../utils/dbginterface.h"
@@ -47,7 +48,8 @@ Profiler::Profiler(DWORD target_process_id_, DWORD target_thread_id_,
 	  is64BitProcess(false),
 	  bitness_known(false),
 	  target_thread_id(target_thread_id_),
-	  target_thread(OpenThread(THREAD_SAMPLE_ACCESS | THREAD_SET_INFORMATION, FALSE, target_thread_id_))
+	  target_thread(OpenThread(THREAD_SAMPLE_ACCESS | THREAD_SET_INFORMATION, FALSE, target_thread_id_)),
+	  prev_cycles(0)
 {
 	bitness_known = Is64BitProcess(target_process_id_, is64BitProcess);
 }
@@ -71,7 +73,10 @@ private:
 
 }
 
-bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo)
+// Below this share of the interval, cycles are wakeup noise, not work.
+static const double MIN_CPU_ONLY_SHARE = 0.01;
+
+bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo, bool cpu_only)
 {
 	// DE: 20090325: Moved declaration of stack variables to reduce size of code inside Suspend/Resume thread
 
@@ -142,6 +147,33 @@ bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo)
 		bp = threadcontext32.Ebp;
 	}
 
+	// Under cpu_only, weighted by the share of the interval the thread ran.
+	SAMPLE_TYPE weight = timeSpent;
+
+	// Read only once the thread is off the CPU: a running thread's count is stale.
+	if (cpu_only)
+	{
+		// Thread cycles tick with the time-stamp counter; time its rate against QPC.
+		struct Clock { unsigned long long tsc; LARGE_INTEGER qpc; };
+		static const Clock base = [] { Clock c; QueryPerformanceCounter(&c.qpc); c.tsc = __rdtsc(); return c; }();
+		LARGE_INTEGER now, freq;
+		QueryPerformanceCounter(&now);
+		unsigned long long tsc = __rdtsc();
+		QueryPerformanceFrequency(&freq);
+
+		ULONG64 cycles;
+		if (now.QuadPart > base.qpc.QuadPart && QueryThreadCycleTime(target_thread.get(), &cycles))
+		{
+			double cycles_per_second = double(tsc - base.tsc) * freq.QuadPart / (now.QuadPart - base.qpc.QuadPart);
+			ULONG64 ran = cycles - prev_cycles;
+			prev_cycles = cycles;
+			double share = std::min(1.0, ran / (timeSpent * cycles_per_second));
+			if (share < MIN_CPU_ONLY_SHARE)
+				return false;
+			weight = timeSpent * share;
+		}
+	}
+
 	DbgHelp *dbgHelp = syminfo->getDbgHelp();
 	bool first = true;
 
@@ -200,7 +232,7 @@ bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo)
 	//may hit a lock held by the suspended thread.
 	if (stack.depth > 0)
 	{
-		(*callstacks)[stack]+=timeSpent;
+		(*callstacks)[stack]+=weight;
 	}
 	return true;
 }

@@ -256,7 +256,7 @@ std::wstring ThreadList::getLocation(DWORD thread_id)
 	try {
 		std::map<CallStack, SAMPLE_TYPE> callstacks;
 		Profiler profiler(pid, thread_id, callstacks);
-		bool ok = profiler.sampleTarget(0, syminfo);
+		bool ok = profiler.sampleTarget(0, syminfo, false);
 		if (ok && !profiler.targetExited() && callstacks.size() > 0)
 		{
 			const CallStack &stack = callstacks.begin()->first;

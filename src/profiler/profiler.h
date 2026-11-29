@@ -105,7 +105,8 @@ public:
 	std::map<CallStack, SAMPLE_TYPE> *callstacks;
 	bool is64BitProcess;
 
-	bool sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo);//throws ProfilerExcep
+	// With cpu_only, a sample counts only the share of the interval the thread ran.
+	bool sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo, bool cpu_only);//throws ProfilerExcep
 	bool targetExited() const;
 	bool isAttached() const { return target_thread != nullptr && bitness_known; }
 
@@ -117,4 +118,5 @@ private:
 	bool bitness_known;
 	DWORD target_thread_id;
 	handle_ptr target_thread;
+	ULONG64 prev_cycles;
 };

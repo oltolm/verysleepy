@@ -113,6 +113,7 @@ public:
 		  throttle(100)
 	{
 		useWinePref = useWineSwitch = useMingwSwitch = false;
+		cpuOnly = false;
 		attachMode = ATTACH_ALL_THREAD;
 	}
 
@@ -124,6 +125,7 @@ public:
 	OverridableOption<int> throttle;
 
 	bool useWinePref, useWineSwitch, useMingwSwitch;
+	bool cpuOnly; // Weight samples by the CPU time the thread used, leaving out waits.
 	Theme appearance;
 	AttachMode attachMode;
 
