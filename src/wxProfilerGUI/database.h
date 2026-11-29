@@ -78,10 +78,9 @@ public:
 	/// Represents one address we encountered during profiling
 	struct AddrInfo
 	{
-		AddrInfo() : address(0), symbol(NULL), sourceline(0) {}
+		AddrInfo() : symbol(NULL), sourceline(0) {}
 
 		// Symbol info
-		Address address;
 		const Symbol *symbol;
 		unsigned      sourceline;
 

@@ -121,7 +121,7 @@ public:
 	/// Opens the corresponding symbol properties in all related views.
 	/// Implies focusSymbol(symbol).
 	/// Called when double-clicking on a particular symbol.
-	void inspectSymbol(const Database::AddrInfo *addrinfo, bool addtohistory=true);
+	void inspectSymbol(Database::Address address, bool addtohistory=true);
 
 	void focusThread(Database::ThreadID tid);
 
@@ -175,7 +175,7 @@ private:
 
 	ViewState viewstate;
 
-	std::deque<const Database::AddrInfo*> history;
+	std::deque<Database::Address> history;
 	size_t historyPos = 0;
 
 	wxGauge *gauge;

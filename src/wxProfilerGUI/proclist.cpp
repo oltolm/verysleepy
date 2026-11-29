@@ -296,11 +296,10 @@ void ProcList::OnSelected(wxListEvent& event)
 	assert(GetWindowStyle() & wxLC_REPORT);
 
 	const Database::Item *item = (const Database::Item *)GetItemData(event.GetIndex());
-	auto *addrinfo = database->getAddrInfo(item->address);
 	if (isroot)
-		theMainWin->inspectSymbol(addrinfo);
+		theMainWin->inspectSymbol(item->address);
 	else
-		theMainWin->focusSymbol(addrinfo);
+		theMainWin->focusSymbol(database->getAddrInfo(item->address));
 
 	updating = false;
 }
@@ -310,9 +309,8 @@ void ProcList::OnActivated(wxListEvent& event)
 	assert(GetWindowStyle() & wxLC_REPORT);
 
 	const Database::Item *item = (const Database::Item *)GetItemData(event.GetIndex());
-	const Database::AddrInfo *addrinfo = database->getAddrInfo(item->address);
 	if (!isroot)
-		theMainWin->inspectSymbol(addrinfo);
+		theMainWin->inspectSymbol(item->address);
 }
 
 void ProcList::updateHighlight(const std::vector<Database::Address>& addresses)

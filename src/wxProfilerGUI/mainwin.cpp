@@ -1104,19 +1104,17 @@ void MainWin::reload(bool loadMinidump/*=false*/)
 	std::optional<Database::Address> rootAddress;
 	if (const auto *root = database->getRoot())
 		rootAddress = root->address;
-	std::vector<Database::Address> historyAddresses;
-	for (const auto *entry : history)
-		historyAddresses.push_back(entry->address);
+	std::deque<Database::Address> previousHistory;
+	previousHistory.swap(history);
 	const size_t previousHistoryPos = historyPos;
 
-	// The rows and history point into the database being replaced.
+	// The rows point into the database being replaced.
 	proclist->DeleteAllItems();
 	callers->DeleteAllItems();
 	callees->DeleteAllItems();
 	threadSamples->reset();
 	callStack->reset();
 	sourceview->reset();
-	history.clear();
 	historyPos = 0;
 
 	try
@@ -1138,21 +1136,22 @@ void MainWin::reload(bool loadMinidump/*=false*/)
 	updateThreads();
 	database->setFilterThreads(threads->getSelectedThreads());
 	symbolsChanged();
-	for (size_t i = 0; i < historyAddresses.size(); ++i)
+	for (size_t i = 0; i < previousHistory.size(); ++i)
 	{
-		if (const auto *entry = database->findAddrInfo(historyAddresses[i]))
+		if (database->findAddrInfo(previousHistory[i]))
 		{
 			if (i <= previousHistoryPos)
 				historyPos = history.size();
-			history.push_back(entry);
+			history.push_back(previousHistory[i]);
 		}
 	}
-	const Database::AddrInfo *focused = focusedAddress ? database->findAddrInfo(*focusedAddress) : nullptr;
-	if (!focused && !history.empty())
-		focused = history[historyPos];
+	if (focusedAddress && !database->findAddrInfo(*focusedAddress))
+		focusedAddress.reset();
+	if (!focusedAddress && !history.empty())
+		focusedAddress = history[historyPos];
 	proclist->showList(database->getMainList());
-	if (focused)
-		inspectSymbol(focused, false);
+	if (focusedAddress)
+		inspectSymbol(*focusedAddress, false);
 	else
 		refresh();
 }
@@ -1180,9 +1179,10 @@ void MainWin::focusSymbol(const Database::AddrInfo *addrinfo)
 	callees->focusSymbol(symbol);
 }
 
-void MainWin::inspectSymbol(const Database::AddrInfo *addrinfo, bool addtohistory/*=true*/)
+void MainWin::inspectSymbol(Database::Address address, bool addtohistory/*=true*/)
 {
-	const Database::Symbol *symbol = (addrinfo ? addrinfo->symbol : NULL);
+	const Database::AddrInfo *addrinfo = database->getAddrInfo(address);
+	const Database::Symbol *symbol = addrinfo->symbol;
 	showSource(addrinfo);
 	proclist->focusSymbol(symbol);
 	callers->showList(database->getCallers(symbol));
@@ -1190,15 +1190,15 @@ void MainWin::inspectSymbol(const Database::AddrInfo *addrinfo, bool addtohistor
 	threadSamples->showList(database->getSymbolSamples(symbol));
 	callStack->showCallStack(symbol);
 
-	if (addtohistory && addrinfo)
+	if (addtohistory)
 	{
 		if (history.empty())
-			history.push_back(addrinfo);
+			history.push_back(address);
 		else
-		if (history[historyPos] != addrinfo)
+		if (history[historyPos] != address)
 		{
 			history.resize(historyPos+1);
-			history.push_back(addrinfo);
+			history.push_back(address);
 			historyPos++;
 		}
 		assert(historyPos==history.size()-1);
