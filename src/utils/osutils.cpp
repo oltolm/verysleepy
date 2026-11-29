@@ -48,7 +48,7 @@ int GetCPUCores()
 	return totalCpuCount;
 }
 
-int GetCountFromBitMask(DWORD bitMask){
+int GetCountFromBitMask(DWORD_PTR bitMask){
 	int count = 0;
 	while(bitMask != 0){
 		if((bitMask & 1) != 0){
@@ -67,7 +67,7 @@ int GetCoresForProcess(HANDLE process){
 		return GetCPUCores();
 	}
 	else{
-		return GetCountFromBitMask(DWORD(processAffinityMask));
+		return GetCountFromBitMask(processAffinityMask);
 	}
 }
 

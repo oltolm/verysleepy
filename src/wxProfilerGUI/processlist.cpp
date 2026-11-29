@@ -352,7 +352,7 @@ void ProcessList::updateTimes()
 		process->prevKernelTime = KernelTime;
 		process->prevUserTime = UserTime;
 
-		if (sampleTimeDiff > 0)
+		if (sampleTimeDiff > 0 && coreCount > 0)
 			process->cpuUsage =
 				(((kernel_diff + user_diff) / 10000) * 100 / sampleTimeDiff) / coreCount;
 
