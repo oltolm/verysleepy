@@ -101,6 +101,7 @@ static int ProcComparator(wxIntPtr item1, wxIntPtr item2, wxIntPtr data)
 	auto ascending = ((ProcList *)data)->IsAscendingSortIndicator();
 	auto a = (Database::Item *)item1;
 	auto b = (Database::Item *)item2;
+	Database *database = ((ProcList *)data)->getDatabase();
 	if (!ascending)
 		std::swap(a, b);
 
@@ -124,16 +125,20 @@ static int ProcComparator(wxIntPtr item1, wxIntPtr item2, wxIntPtr data)
 	case ProcList::COL_INCLUSIVEPCT:
 		if (a->inclusive != b->inclusive)
 			return a->inclusive < b->inclusive ? -1 : a->inclusive > b->inclusive ? 1 : 0;
-		return a->exclusive < b->exclusive;
+		return a->exclusive < b->exclusive ? -1 : a->exclusive > b->exclusive ? 1 : 0;
+	// Module and source file IDs are in first-seen order; sort by what the column shows.
 	case ProcList::COL_MODULE:
-		return a->symbol->module < b->symbol->module   ? -1
-			   : a->symbol->module > b->symbol->module ? 1
-													   : 0;
+		return database->getModuleName(a->symbol->module).compare(database->getModuleName(b->symbol->module));
 	case ProcList::COL_SOURCEFILE:
-		return a->symbol->sourcefile < b->symbol->sourcefile   ? -1
-			   : a->symbol->sourcefile > b->symbol->sourcefile ? 1
-															   : 0;
+		return database->getFileName(a->symbol->sourcefile).compare(database->getFileName(b->symbol->sourcefile));
 	case ProcList::COL_SOURCELINE:
+	{
+		unsigned la = database->getAddrInfo(a->address)->sourceline;
+		unsigned lb = database->getAddrInfo(b->address)->sourceline;
+		if (la != lb)
+			return la < lb ? -1 : 1;
+		return a->address < b->address ? -1 : a->address > b->address ? 1 : 0;
+	}
 	case ProcList::COL_ADDRESS:
 		return a->address < b->address ? -1 : a->address > b->address ? 1 : 0;
 	case ProcList::MAX_COLUMNS:
@@ -189,6 +194,10 @@ void ProcList::showList(const Database::List &list_)
 	this->list = list_;
 	displayList(item_state);
 	SortItems(ProcComparator, (wxIntPtr)this);
+	// After sorting: before it, the row index is not where the row ends up.
+	long focused = GetFocusedItem();
+	if (focused != wxNOT_FOUND)
+		EnsureVisible(focused);
 }
 
 void ProcList::displayList(const std::unordered_map<Database::Address, int> &item_state)
@@ -243,9 +252,6 @@ void ProcList::displayList(const std::unordered_map<Database::Address, int> &ite
 		setColumnValue(c, COL_SOURCEFILE,	database->getFileName  (sym->sourcefile));
 		setColumnValue(c, COL_SOURCELINE,	wxString::Format("%u", addrinfo->sourceline));
 		setColumnValue(c, COL_ADDRESS,	    wxString::Format("%#llx", i.address));
-
-		if (state & wxLIST_STATE_FOCUSED)
-			EnsureVisible(c);
 
 		theMainWin->updateProgress(c);
 

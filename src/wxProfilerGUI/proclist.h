@@ -73,6 +73,8 @@ public:
 
 	Column columns[MAX_COLUMNS];
 
+	Database *getDatabase() const { return database; }
+
 private:
 	Database::List list;
 
