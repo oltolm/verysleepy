@@ -23,8 +23,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 #include "profilergui.h"
+#include <wx/checkbox.h>
 #include <wx/cmdline.h>
 #include <wx/image.h>
+#include <wx/textctrl.h>
 #include <wx/mstream.h>
 #include <wx/apptrait.h>
 #include <wx/msgdlg.h>
@@ -597,6 +599,11 @@ std::wstring ProfilerGUI::ObtainProfileData()
 		case ThreadPicker::RUN:
 			const std::wstring run_filename = threadpicker->run_filename;
 			const std::wstring run_cwd = threadpicker->run_cwd;
+			// The picker's "Profile for set time" applies to a launch as it does to an attach.
+			const int run_limit = threadpicker->time_check->IsChecked() &&
+										  threadpicker->time_ctrl->GetValidator()->TransferFromWindow()
+									  ? threadpicker->time_value
+									  : -1;
 			threadpicker.reset();
 
 			// Create the window before we create the process,
@@ -617,6 +624,7 @@ std::wstring ProfilerGUI::ObtainProfileData()
 				continue;
 			}
 
+			info->limit_profile_time = run_limit;
 			handle_ptr process_handle(OpenProcess(PROCESS_ALL_ACCESS, FALSE, info->process_id));
 			wxScopeGuard sgTerm = wxMakeGuard(TerminateProcess, process_handle.get(), 0);
 			wxUnusedVar(sgTerm);

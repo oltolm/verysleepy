@@ -163,7 +163,7 @@ ThreadPicker::ThreadPicker()
 	// RM: 20110614 Set time for profiler to run for
 	time_value = 100;
 	time_check = new wxCheckBox(panel, ProcWin_TimeCheck, "Profile for set time (s)");
-	wxIntegerValidator<int> time_validator(&time_value, 0, INT_MAX);
+	wxIntegerValidator<int> time_validator(&time_value, 1, INT_MAX); // 0 would end at the first tick
 	time_ctrl = new wxTextCtrl(panel, ProcWin_TimeCtrl, "100", wxDefaultPosition,
 							   FromDIP(wxSize(60, 20)), 0, time_validator);
 	time_ctrl->Disable();
