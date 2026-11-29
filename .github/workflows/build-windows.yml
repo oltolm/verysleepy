@@ -61,6 +61,9 @@ jobs:
       - name: Build binaries
         run: cmake --build --preset gcc64 --config Release --parallel
 
+      - name: Run capture tests
+        run: ctest --test-dir build-gcc64 --output-on-failure
+
       - name: Build NSIS package
         run: cmake --build --preset gcc64 --config Release --parallel --target package
 

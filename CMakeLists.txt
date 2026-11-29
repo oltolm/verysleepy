@@ -203,6 +203,10 @@ else()
   message(FATAL_ERROR "The drmingw submodule did not define the mgwhelp target.")
 endif()
 
+# BUILD_TESTING is forced off above for drmingw, so enable CTest directly.
+enable_testing()
+add_subdirectory(tests)
+
 get_filename_component(VERYSLEEPY_MINGW_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
 set(VERYSLEEPY_PACKAGE_FILE_NAME "verysleepy-${VERYSLEEPY_VERSION}-x64")
 

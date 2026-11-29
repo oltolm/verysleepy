@@ -1,0 +1,50 @@
+// Profiling target for the capture tests: one named thread per kind of load.
+#include <windows.h>
+
+static volatile unsigned long long sink;
+
+static DWORD WINAPI spin(void *)
+{
+	SetThreadDescription(GetCurrentThread(), L"spin");
+	for (;;)
+		sink = sink + 1;
+}
+
+// Runs about half the time: 20 ms of work, then 20 ms of sleep.
+static DWORD WINAPI half(void *)
+{
+	SetThreadDescription(GetCurrentThread(), L"half");
+	for (;;)
+	{
+		ULONGLONG start = GetTickCount64();
+		while (GetTickCount64() - start < 20)
+			sink = sink + 1;
+		Sleep(20);
+	}
+}
+
+// Wakes often but does no work.
+static DWORD WINAPI sleep1(void *)
+{
+	SetThreadDescription(GetCurrentThread(), L"sleep1");
+	for (;;)
+		Sleep(1);
+}
+
+static DWORD WINAPI blocked(void *)
+{
+	SetThreadDescription(GetCurrentThread(), L"blocked");
+	HANDLE never = CreateEventW(NULL, TRUE, FALSE, NULL);
+	WaitForSingleObject(never, INFINITE);
+	return 0;
+}
+
+int main()
+{
+	SetThreadDescription(GetCurrentThread(), L"main");
+	CreateThread(NULL, 0, spin, NULL, 0, NULL);
+	CreateThread(NULL, 0, half, NULL, 0, NULL);
+	CreateThread(NULL, 0, sleep1, NULL, 0, NULL);
+	CreateThread(NULL, 0, blocked, NULL, 0, NULL);
+	Sleep(INFINITE);
+}
