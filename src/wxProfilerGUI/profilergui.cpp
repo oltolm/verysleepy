@@ -782,6 +782,8 @@ bool ProfilerGUI::Run()
 	}
 	else if (!cmdline_attach.empty())
 	{
+		// /d: give the target time to warm up before the capture starts.
+		Sleep(static_cast<DWORD>(cmdline_delay) * 1000);
 		std::unique_ptr<AttachInfo> info(AttachToProcess(cmdline_attach));
 		filename = LaunchProfiler(std::move(info));
 	}
@@ -847,6 +849,16 @@ bool ProfilerGUI::OnCmdLineParsed(wxCmdLineParser& parser)
 		parser.Usage();
 		return false;
 	}
+	if (parser.Found("r") && parser.Found("a"))
+	{
+		wxLogError("/r and /a cannot be used together.");
+		return false;
+	}
+	if (parser.Found("thread") && !parser.Found("a"))
+	{
+		wxLogError("/thread needs /a to say which process the threads belong to.");
+		return false;
+	}
 
 	if (parser.Found("i", &param))
 		cmdline_load = param;
@@ -885,17 +897,13 @@ bool ProfilerGUI::OnCmdLineParsed(wxCmdLineParser& parser)
 		for (const auto& tid_str : tids_str)
 		{
 			long tid;
-			if (tid_str.ToLong(&tid))
+			if (!tid_str.ToLong(&tid) || tid <= 0)
 			{
-				cmdline_thread_ids.push_back(tid);
+				// Profiling a different set of threads than asked for would mislead.
+				wxLogError("Malformed thread ID in /thread option: \"%s\"", tid_str);
+				return false;
 			}
-			else
-			{
-				wxMessageBox(
-					wxString::Format(wxT("Ignoring malformed thread ID in /thread option: %s"),
-									 tid_str),
-					APPNAME, wxICON_WARNING);
-			}
+			cmdline_thread_ids.push_back(tid);
 		}
 	}
 	if (parser.Found("minidump",&long_param))

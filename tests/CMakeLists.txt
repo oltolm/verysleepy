@@ -47,8 +47,20 @@ add_test(NAME rejects_zero_time_limit COMMAND $<TARGET_FILE:capturetest>
   --sleepy $<TARGET_FILE:sleepy_com> --mode none --arg /t:0 --out unused.sleepy --exit 255
   --timeout 15)
 
+# R41, R43: options that would profile something other than what was asked for.
+add_test(NAME rejects_malformed_thread COMMAND $<TARGET_FILE:capturetest>
+  --sleepy $<TARGET_FILE:sleepy_com> --mode none --arg /a:1 --arg /thread:1234,
+  --out unused.sleepy --exit 255 --timeout 15)
+add_test(NAME rejects_thread_without_attach COMMAND $<TARGET_FILE:capturetest>
+  --sleepy $<TARGET_FILE:sleepy_com> --target $<TARGET_FILE:spinsleep> --mode run
+  --arg /thread:1234 --out unused.sleepy --exit 255 --timeout 15)
+add_test(NAME rejects_run_with_attach COMMAND $<TARGET_FILE:capturetest>
+  --sleepy $<TARGET_FILE:sleepy_com> --target $<TARGET_FILE:spinsleep> --mode run
+  --arg /a:1 --out unused.sleepy --exit 255 --timeout 15)
+
 # Each test profiles a busy target; running them side by side skews the shares.
 set_tests_properties(
   run_all_threads attach_all_threads run_cpuonly attach_cpuonly run_main_thread
-  run_target_exits rejects_zero_time_limit
+  run_target_exits rejects_zero_time_limit rejects_malformed_thread
+  rejects_thread_without_attach rejects_run_with_attach
   PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
