@@ -269,12 +269,14 @@ std::wstring ProfilerGUI::LaunchProfiler(std::unique_ptr<AttachInfo> info)
 				break;
 			if (!dlg.Update(permille, stage))
 				profilerthread->cancel();
-			profilerthread->waitFor(100);
+			// A cancelled thread ends without setting either flag.
+			if (profilerthread->waitFor(100))
+				break;
 		}
 		profilerthread->join();
 	}
 
-	bool failed = profilerthread->getFailed();
+	bool failed = profilerthread->getFailed() || !profilerthread->getDone();
 	std::wstring output_filename = profilerthread->getFilename();
 
 	if (failed)

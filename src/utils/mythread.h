@@ -39,7 +39,8 @@ public:
 	virtual void run() = 0;
 	HANDLE launch(int priority);
 	bool launched() const { return !!thread_handle; }
-	void waitFor(DWORD dwMilliseconds) { WaitForSingleObject(thread_handle.get(), dwMilliseconds); }
+	/// Returns true once the thread has finished.
+	bool waitFor(DWORD dwMilliseconds) { return WaitForSingleObject(thread_handle.get(), dwMilliseconds) == WAIT_OBJECT_0; }
 	void join() { WaitForSingleObject(thread_handle.get(), INFINITE); }
 	void setPriority(int priority) { SetThreadPriority(thread_handle.get(), priority); }
 
