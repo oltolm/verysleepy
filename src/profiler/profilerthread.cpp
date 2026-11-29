@@ -106,6 +106,12 @@ ProfilerThread::ProfilerThread(DWORD target_process_id_, const std::vector<DWORD
 ProfilerThread::~ProfilerThread()
 {
 	delete debugger;
+
+	// Only a finished capture is handed on; the GUI deletes that one at exit.
+	if (!minidump.empty() && wxFileExists(minidump))
+		wxRemoveFile(minidump);
+	if (!done && wxFileExists(filename))
+		wxRemoveFile(filename);
 }
 
 
@@ -127,7 +133,8 @@ void ProfilerThread::sample(const SAMPLE_TYPE timeSpent)
 		return;
 	}
 
-	std::default_random_engine dre;
+	// Seeded once: a fresh default engine every tick applied the same permutation each time.
+	static std::default_random_engine dre(std::random_device{}());
 	std::shuffle(profilers.begin(), profilers.end(), dre);
 
 	for (auto& profiler : profilers)
@@ -347,8 +354,9 @@ void ProfilerThread::saveData()
 	zip.PutNextEntry(L"Version " _T(FORMAT_VERSION) L" required");
 	txt << FORMAT_VERSION << "\n";
 
-
-	if (!out.IsOk() || !zip.IsOk())
+	// Closing writes the zip's central directory; a failure there (a full disk) leaves
+	// an unreadable capture, so it has to be checked rather than left to the destructors.
+	if (!zip.Close() || !out.Close())
 	{
 		error(L"Error writing to file");
 		return;
