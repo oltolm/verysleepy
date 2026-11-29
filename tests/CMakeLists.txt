@@ -36,6 +36,11 @@ endforeach()
 add_test(NAME run_main_thread COMMAND ${CAPTURE_TEST} --mode run --arg /mt
   --out run_main_thread.sleepy --only main --share main=0.8..1.1)
 
+# A target that is gone before its symbols load fails the run quickly instead of hanging.
+add_test(NAME run_target_exits COMMAND $<TARGET_FILE:capturetest>
+  --sleepy $<TARGET_FILE:sleepy_com> --target $<TARGET_FILE:spinsleep> --target-args exit
+  --mode run --out run_target_exits.sleepy --exit 1 --timeout 20)
+
 # R05: a zero time limit is rejected, on stderr rather than in a dialog that would
 # block an unattended run (the short timeout catches the dialog).
 add_test(NAME rejects_zero_time_limit COMMAND $<TARGET_FILE:capturetest>
@@ -45,5 +50,5 @@ add_test(NAME rejects_zero_time_limit COMMAND $<TARGET_FILE:capturetest>
 # Each test profiles a busy target; running them side by side skews the shares.
 set_tests_properties(
   run_all_threads attach_all_threads run_cpuonly attach_cpuonly run_main_thread
-  rejects_zero_time_limit
+  run_target_exits rejects_zero_time_limit
   PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)

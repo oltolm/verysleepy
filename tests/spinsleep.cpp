@@ -45,8 +45,12 @@ static DWORD WINAPI blocked(void *)
 	return 0;
 }
 
-int main()
+int main(int argc, char **argv)
 {
+	// "exit": quit at once, for captures of a target that is gone before sampling.
+	if (argc > 1 && lstrcmpA(argv[1], "exit") == 0)
+		return 0;
+
 	SetThreadDescription(GetCurrentThread(), L"main");
 	CreateThread(NULL, 0, spin, NULL, 0, NULL);
 	CreateThread(NULL, 0, half, NULL, 0, NULL);

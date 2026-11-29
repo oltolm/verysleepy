@@ -375,6 +375,11 @@ bool waitForLoaderBreakpoint(DEBUG_EVENT& dbgEvent)
 			if (dbgEvent.u.Exception.ExceptionRecord.ExceptionCode == EXCEPTION_BREAKPOINT)
 				return true; // still stopped, and the loader is done
 			break;
+
+		case EXIT_PROCESS_DEBUG_EVENT:
+			// It died during startup (a missing DLL, say); no breakpoint is coming.
+			ContinueDebugEvent(dbgEvent.dwProcessId, dbgEvent.dwThreadId, DBG_CONTINUE);
+			return false;
 		}
 
 		ContinueDebugEvent(dbgEvent.dwProcessId, dbgEvent.dwThreadId, DBG_CONTINUE);
@@ -402,6 +407,11 @@ std::unique_ptr<AttachInfo> ProfilerGUI::RunProcess(const std::wstring& run_cmd,
 
 	std::wstring run_cmd_dup = run_cmd; // CreateProcess lpCommandLine must be mutable
 
+	// A process started under a debugger gets the debug heap for life, which slows it
+	// down and shows up in the profile. The child inherits this; an explicit setting wins.
+	if (!GetEnvironmentVariableW(L"_NO_DEBUG_HEAP", NULL, 0))
+		SetEnvironmentVariableW(L"_NO_DEBUG_HEAP", L"1");
+
 	wenforce(CreateProcess( NULL, &run_cmd_dup[0], NULL, NULL, FALSE, DEBUG_ONLY_THIS_PROCESS, NULL, run_cwd.size() ? run_cwd.c_str() : NULL, &si, &pi ), "CreateProcess");
 
 	// Hold the new process until its imports are mapped, then stop debugging it. Without
@@ -410,6 +420,9 @@ std::unique_ptr<AttachInfo> ProfilerGUI::RunProcess(const std::wstring& run_cmd,
 	// to close. Taking them before the call only ever wrapped the null they start as.
 	handle_ptr process_handle(pi.hProcess);
 	handle_ptr thread_handle(pi.hThread);
+
+	// Until we return it, nothing else will end the target if we fail.
+	wxScopeGuard terminateOnFailure = wxMakeGuard(TerminateProcess, pi.hProcess, 1);
 
 	DEBUG_EVENT loaderEvent = {};
 	if (waitForLoaderBreakpoint(loaderEvent))
@@ -462,6 +475,7 @@ std::unique_ptr<AttachInfo> ProfilerGUI::RunProcess(const std::wstring& run_cmd,
 
 	output->sym_info = std::make_unique<SymbolInfo>();
 	TryLoadSymbols(output.get());
+	terminateOnFailure.Dismiss();
 	return output;
 }
 

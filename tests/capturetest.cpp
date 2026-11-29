@@ -1,6 +1,6 @@
 // Runs sleepy.com against a target and checks the capture it writes.
 //
-// capturetest --sleepy PATH --out FILE [--mode run|attach|none] [--target PATH]
+// capturetest --sleepy PATH --out FILE [--mode run|attach|none] [--target PATH] [--target-args ARGS]
 //             [--arg SLEEPY_ARG]... [--exit CODE] [--timeout SECONDS]
 //             [--share THREAD=MIN..MAX]... [--ratio THREAD/THREAD=MIN..MAX]...
 //             [--frame THREAD=FUNCTION]... [--only THREAD,...]
@@ -77,7 +77,7 @@ int main()
 	int argc;
 	wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 
-	std::wstring sleepy, target, out, mode = L"run";
+	std::wstring sleepy, target, targetArgs, out, mode = L"run";
 	std::vector<std::wstring> sleepyArgs;
 	int expectedExit = 0;
 	int timeoutSeconds = 60;
@@ -93,6 +93,7 @@ int main()
 		std::string v = narrow(val);
 		if (opt == L"--sleepy") sleepy = val;
 		else if (opt == L"--target") target = val;
+		else if (opt == L"--target-args") targetArgs = L" " + val;
 		else if (opt == L"--out") out = val;
 		else if (opt == L"--mode") mode = val;
 		else if (opt == L"--arg") sleepyArgs.push_back(val);
@@ -144,12 +145,12 @@ int main()
 	PROCESS_INFORMATION targetProcess = {};
 	std::wstring cmd = L"\"" + sleepy + L"\"";
 	if (mode == L"run")
-		cmd += L" \"/r:" + target + L"\"";
+		cmd += L" \"/r:" + target + targetArgs + L"\"";
 	else if (mode == L"attach")
 	{
 		STARTUPINFOW si = {};
 		si.cb = sizeof(si);
-		std::wstring targetCmd = L"\"" + target + L"\"";
+		std::wstring targetCmd = L"\"" + target + L"\"" + targetArgs;
 		if (!CreateProcessW(NULL, &targetCmd[0], NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL,
 							&si, &targetProcess))
 			return fail("could not start the target");
@@ -227,7 +228,7 @@ int main()
 	for (const std::string &line : lines(entries["Stats.txt"]))
 		if (line.compare(0, 10, "Duration: ") == 0)
 			duration = std::atof(line.c_str() + 10);
-	if (duration <= 0)
+	if (duration <= 0 && !(shares.empty() && ratios.empty()))
 		return fail("capture has no duration");
 
 	std::map<unsigned long long, std::string> procs;
