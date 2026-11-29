@@ -561,10 +561,18 @@ std::wstring ProfilerGUI::ObtainProfileData()
 
 		case ThreadPicker::ATTACH:
 			{
-			return LaunchProfiler(std::move(threadpicker->attach_info));
+			// The picker's timers sample the target through dbghelp, which must not
+			// run beside the capture, so it goes before the capture starts.
+			std::unique_ptr<AttachInfo> info = std::move(threadpicker->attach_info);
+			threadpicker.reset();
+			return LaunchProfiler(std::move(info));
 			}
 
 		case ThreadPicker::RUN:
+			const std::wstring run_filename = threadpicker->run_filename;
+			const std::wstring run_cwd = threadpicker->run_cwd;
+			threadpicker.reset();
+
 			// Create the window before we create the process,
 			// so we don't steal focus from it.
 			captureWin->BeginSession();
@@ -573,14 +581,13 @@ std::wstring ProfilerGUI::ObtainProfileData()
 			std::unique_ptr<AttachInfo> info;
 			try
 			{
-				info = RunProcess(threadpicker->run_filename, threadpicker->run_cwd);
+				info = RunProcess(run_filename, run_cwd);
 			}
 			catch (SleepyException &e)
 			{
 				captureWin->Hide();
 				wxLogError("%ls\n", e.wwhat());
-				wxMessageBox(L"Error: " + e.wwhat(), L"Profiler Error", wxOK | wxCENTRE,
-							 threadpicker.get());
+				wxMessageBox(L"Error: " + e.wwhat(), L"Profiler Error", wxOK | wxCENTRE);
 				continue;
 			}
 
