@@ -423,8 +423,9 @@ std::unique_ptr<AttachInfo> ProfilerGUI::RunProcess(const std::wstring& run_cmd,
 
 	if (cmdline_delay == 0)
 	{
-		output->thread_ids.push_back(pi.dwThreadId); // Main thread only
-		output->attach_all_threads = false;
+		// Only the main thread exists yet; with all threads, the debugger adds the rest.
+		output->thread_ids.push_back(pi.dwThreadId);
+		output->attach_all_threads = getAttachToAllThreads();
 	}
 	else
 	{
