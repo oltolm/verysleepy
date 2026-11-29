@@ -543,6 +543,8 @@ void Database::scanMainList()
 	Symbol::ID currentRootID = currentRoot ? currentRoot->id : -1;
 
 	int progress = 0;
+	// One buffer, cleared after each stack, rather than a symbol-table-sized one per stack.
+	std::vector<bool> seen(symbols.size());
 	for (const auto& callstack : callstacks)
 	{
 		// Only use call stacks that include the current root
@@ -551,7 +553,6 @@ void Database::scanMainList()
 
 		double iSampleCount = getFilteredSampleCount(callstack.samples);
 		exclusive[callstack.symbols[0]->id] += iSampleCount;
-		std::vector<bool> seen(symbols.size());
 		for (auto symbol : callstack.symbols)
 		{
 			Symbol::ID id = symbol->id;
@@ -565,6 +566,8 @@ void Database::scanMainList()
 			}
 			if (id == currentRootID) break;       // Stop handling the call stack if we encounter the root
 		}
+		for (auto symbol : callstack.symbols)
+			seen[symbol->id] = false;
 		mainList.totalcount += iSampleCount;
 
 		progressdlg.Update(progress++);

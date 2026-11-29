@@ -671,6 +671,24 @@ void MainWin::OnExportAsCallgrind(wxCommandEvent& WXUNUSED(event))
 			if (stat.find(_T("Duration: ")) == 0) std::wistringstream(stat.c_str() + 8+2) >> statsDuration;
 		}
 
+		// The included stacks of each symbol, in one pass: asking for them symbol by symbol
+		// rescanned every stack each time and took a minute on large captures (R64).
+		std::vector<std::vector<const Database::CallStack*>> stacksBySymbol(database->getSymbolCount());
+		{
+			std::vector<bool> seen(database->getSymbolCount());
+			for (const Database::CallStack* callstack : database->getIncludedCallstacks())
+			{
+				for (const Database::Symbol* s : callstack->symbols)
+					if (!seen[s->id])
+					{
+						seen[s->id] = true;
+						stacksBySymbol[s->id].push_back(callstack);
+					}
+				for (const Database::Symbol* s : callstack->symbols)
+					seen[s->id] = false;
+			}
+		}
+
 		typedef std::pair<unsigned, const Database::Symbol*> LineChildPair;
 		std::map<std::wstring, size_t> mapOb, mapFl, mapFn;
 		std::map<unsigned, double> selfCostLines;
@@ -685,8 +703,7 @@ void MainWin::OnExportAsCallgrind(wxCommandEvent& WXUNUSED(event))
 			selfCostLines.clear();
 			childCost_SampleCounts.clear();
 			childCost_CallCounts.clear();
-			auto callstacks = database->getCallstacksContaining(symbol);
-			for (const Database::CallStack* callstack : callstacks)
+			for (const Database::CallStack* callstack : stacksBySymbol[n])
 			{
 				for (size_t i=0, callstackCount=callstack->addresses.size(), callstackTop=callstackCount-1; i<callstackCount; i++)
 				{
