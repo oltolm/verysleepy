@@ -236,6 +236,10 @@ std::wstring ProfilerGUI::LaunchProfiler(std::unique_ptr<AttachInfo> info)
 			if (profilerthread->getNumThreadsRunning() <= 0)
 				break;
 
+			// The worker stops by itself on an error.
+			if (profilerthread->getDone() || profilerthread->getFailed())
+				break;
+
 			WaitMessage(); // in lieu of a wxWaitForEvent
 		}
 		aborted = captureWin->Cancelled();

@@ -389,10 +389,10 @@ void ProfilerThread::run()
 
 void ProfilerThread::error(const std::wstring& what)
 {
+	// No UI from this thread: wxLog queues the message for the main thread, which shows
+	// it on stderr for the command line and in a dialog otherwise.
+	wxLogError(L"%ls", what.c_str());
 	failed = true;
-	std::wcerr << "ProfilerThread Error: " << what << std::endl;
-
-	wxMessageBox(L"Error: " + what, L"Profiler Error");
 }
 
 void ProfilerThread::beginProgress(std::wstring stage, int total)
