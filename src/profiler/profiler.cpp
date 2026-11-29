@@ -110,6 +110,8 @@ bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo, bool cpu
 		if (result != 0)
 			return false;
 
+		// The boost gets the thread suspended quickly. On a saturated machine it starves
+		// the target, but without it the sample rate collapses (R71).
 		int prev_priority = GetThreadPriority(target_thread.get());
 		SetThreadPriority(target_thread.get(), THREAD_PRIORITY_TIME_CRITICAL);
 		result = GetThreadContext(target_thread.get(), &threadcontext64);
