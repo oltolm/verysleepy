@@ -45,6 +45,29 @@ static DWORD WINAPI blocked(void *)
 	return 0;
 }
 
+#ifdef _MSC_VER
+#define NOINLINE __declspec(noinline)
+#else
+#define NOINLINE __attribute__((noinline))
+#endif
+
+// Stays on the stack below pluginSpin, so the tests can see the walk get past the DLL.
+static NOINLINE void callPlugin(void (*pluginSpin)())
+{
+	for (;;)
+		pluginSpin();
+}
+
+// Loads spinlib.dll when it starts, which is during the capture.
+static DWORD WINAPI plugin(void *)
+{
+	HMODULE lib = LoadLibraryW(L"spinlib.dll");
+	auto pluginSpin = lib ? (void (*)())(void *)GetProcAddress(lib, "pluginSpin") : NULL;
+	if (pluginSpin)
+		callPlugin(pluginSpin);
+	return 1;
+}
+
 int main(int argc, char **argv)
 {
 	// "exit": quit at once, for captures of a target that is gone before sampling.
@@ -62,6 +85,11 @@ int main(int argc, char **argv)
 	HANDLE late = CreateThread(NULL, 0, spinUnnamed, NULL, CREATE_SUSPENDED, NULL);
 	SetThreadDescription(late, L"late");
 	ResumeThread(late);
+
+	Sleep(1000);
+	HANDLE lib = CreateThread(NULL, 0, plugin, NULL, CREATE_SUSPENDED, NULL);
+	SetThreadDescription(lib, L"plugin");
+	ResumeThread(lib);
 
 	Sleep(INFINITE);
 }

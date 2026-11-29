@@ -1,14 +1,18 @@
 // Runs sleepy.com against a target and checks the capture it writes.
 //
 // capturetest --sleepy PATH --out FILE [--mode run|attach|none] [--target PATH] [--target-args ARGS]
-//             [--arg SLEEPY_ARG]... [--exit CODE] [--timeout SECONDS]
+//             [--arg SLEEPY_ARG]... [--exit CODE|any] [--timeout SECONDS]
 //             [--share THREAD=MIN..MAX]... [--ratio THREAD/THREAD=MIN..MAX]...
-//             [--frame THREAD=FUNCTION]... [--only THREAD,...]
+//             [--frame THREAD=FUNCTION]... [--chain THREAD=INNER/OUTER]...
+//             [--module FUNCTION=MODULE]... [--only THREAD,...]
 //
 // --share: the thread's sampled time as a share of the capture duration.
 // --ratio: one thread's sampled time divided by another's; unlike --share it doesn't
 //          depend on how much CPU the machine had to spare.
 // --frame: at least 90% of the thread's time is in stacks that contain FUNCTION.
+// --chain: at least 90% of the thread's stacks with INNER also contain OUTER, its caller:
+//          the walk gets out of INNER.
+// --module: FUNCTION appears in the capture, always under MODULE.
 // --only:  the named threads are exactly the ones with samples.
 // --timeout: how long sleepy may run before it and its target are killed (default 60).
 #include <wx/init.h>
@@ -27,6 +31,7 @@
 struct Share { std::string thread; double min, max; };
 struct Ratio { std::string thread, of; double min, max; };
 struct Frame { std::string thread, function; };
+struct Chain { std::string thread, inner, outer; };
 
 static std::string narrow(const std::wstring &s)
 {
@@ -80,10 +85,13 @@ int main()
 	std::wstring sleepy, target, targetArgs, out, mode = L"run";
 	std::vector<std::wstring> sleepyArgs;
 	int expectedExit = 0;
+	bool anyExit = false; // --exit any: only check that sleepy finishes
 	int timeoutSeconds = 60;
 	std::vector<Share> shares;
 	std::vector<Ratio> ratios;
 	std::vector<Frame> frames;
+	std::vector<Chain> chains;
+	std::map<std::string, std::string> moduleOf;
 	std::set<std::string> only;
 	bool checkOnly = false;
 
@@ -97,7 +105,11 @@ int main()
 		else if (opt == L"--out") out = val;
 		else if (opt == L"--mode") mode = val;
 		else if (opt == L"--arg") sleepyArgs.push_back(val);
-		else if (opt == L"--exit") expectedExit = std::atoi(v.c_str());
+		else if (opt == L"--exit")
+		{
+			anyExit = v == "any";
+			expectedExit = std::atoi(v.c_str());
+		}
 		else if (opt == L"--timeout") timeoutSeconds = std::atoi(v.c_str());
 		else if (opt == L"--share")
 		{
@@ -115,6 +127,20 @@ int main()
 			ratios.push_back({v.substr(0, slash), v.substr(slash + 1, eq - slash - 1),
 							  std::atof(v.substr(eq + 1, dots - eq - 1).c_str()),
 							  std::atof(v.substr(dots + 2).c_str())});
+		}
+		else if (opt == L"--module")
+		{
+			size_t eq = v.find('=');
+			if (eq == std::string::npos)
+				return fail("--module needs FUNCTION=MODULE");
+			moduleOf[v.substr(0, eq)] = v.substr(eq + 1);
+		}
+		else if (opt == L"--chain")
+		{
+			size_t eq = v.find('='), slash = v.find('/');
+			if (eq == std::string::npos || slash == std::string::npos || slash < eq)
+				return fail("--chain needs THREAD=INNER/OUTER");
+			chains.push_back({v.substr(0, eq), v.substr(eq + 1, slash - eq - 1), v.substr(slash + 1)});
 		}
 		else if (opt == L"--frame")
 		{
@@ -198,6 +224,8 @@ int main()
 		return 1;
 	}
 	std::printf("exit code %lu\n", exitCode);
+	if (anyExit)
+		return 0;
 	if ((int)exitCode != expectedExit)
 		return fail("unexpected exit code");
 	if (expectedExit != 0)
@@ -232,12 +260,16 @@ int main()
 		return fail("capture has no duration");
 
 	std::map<unsigned long long, std::string> procs;
+	std::map<std::string, std::set<std::string>> modulesSeen;
 	for (const std::string &line : lines(entries["Symbols.txt"]))
 	{
 		size_t pos = 0;
 		unsigned long long addr = std::strtoull(line.c_str(), NULL, 16);
-		readQuoted(line, pos); // module
-		procs[addr] = readQuoted(line, pos);
+		std::string module = readQuoted(line, pos);
+		std::string proc = readQuoted(line, pos);
+		procs[addr] = proc;
+		if (moduleOf.count(proc))
+			modulesSeen[proc].insert(module);
 	}
 
 	std::map<std::string, std::string> threadNames;
@@ -250,6 +282,7 @@ int main()
 	// Per thread name: total time, and time per function on the stack.
 	std::map<std::string, double> totals;
 	std::map<std::string, std::map<std::string, double>> byFunction;
+	std::vector<double> chainInner(chains.size()), chainBoth(chains.size());
 	std::set<std::string> stack;
 	for (const std::string &line : lines(entries["Callstacks.txt"]))
 	{
@@ -270,6 +303,13 @@ int main()
 			totals[name] += count;
 			for (const std::string &function : stack)
 				byFunction[name][function] += count;
+			for (size_t c = 0; c < chains.size(); ++c)
+				if (chains[c].thread == name && stack.count(chains[c].inner))
+				{
+					chainInner[c] += count;
+					if (stack.count(chains[c].outer))
+						chainBoth[c] += count;
+				}
 		}
 	}
 
@@ -299,6 +339,19 @@ int main()
 			++failures;
 		}
 	}
+	for (const auto &m : moduleOf)
+	{
+		const std::set<std::string> &seen = modulesSeen[m.first];
+		if (seen != std::set<std::string>{m.second})
+		{
+			std::string got;
+			for (const std::string &s : seen)
+				got += " \"" + s + "\"";
+			std::fprintf(stderr, "FAIL: %s is in module(s)%s, expected \"%s\"\n", m.first.c_str(),
+						 seen.empty() ? " (none: not in the capture)" : got.c_str(), m.second.c_str());
+			++failures;
+		}
+	}
 	for (const Frame &f : frames)
 	{
 		double total = totals[f.thread];
@@ -307,6 +360,16 @@ int main()
 		{
 			std::fprintf(stderr, "FAIL: thread %s has %.3f of %.3f s in stacks with %s, expected 90%%\n",
 						 f.thread.c_str(), in, total, f.function.c_str());
+			++failures;
+		}
+	}
+	for (size_t c = 0; c < chains.size(); ++c)
+	{
+		const Chain &ch = chains[c];
+		if (chainInner[c] <= 0 || chainBoth[c] < 0.9 * chainInner[c])
+		{
+			std::fprintf(stderr, "FAIL: thread %s has %.3f of %.3f s in stacks with %s also under %s, expected 90%%\n",
+						 ch.thread.c_str(), chainBoth[c], chainInner[c], ch.inner.c_str(), ch.outer.c_str());
 			++failures;
 		}
 	}

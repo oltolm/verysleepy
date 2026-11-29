@@ -248,29 +248,49 @@ SymbolInfo::~SymbolInfo()
 
 Module *SymbolInfo::getModuleForAddr(PROFILER_ADDR addr)
 {
-	if(modules.empty())
+	Module *mod = NULL;
+	if (!modules.empty() && addr >= modules[0].base_addr)
+	{
+		mod = &modules.back();
+		for(unsigned int i=1; i<modules.size(); ++i)
+			if(addr < modules[i].base_addr)
+			{
+				mod = &modules[i-1];
+				break;
+			}
+
+		// An address past the end of the module nearest below it belongs to something we
+		// never enumerated. Modules whose size we could not learn keep the old behaviour
+		// of claiming everything above them.
+		if(mod->size && addr >= mod->base_addr + mod->size)
+			mod = NULL;
+	}
+	if (mod)
+		return mod;
+
+	// A module loaded after we enumerated them, such as a plugin DLL. Ask the target
+	// which image the address is in, and keep the answer.
+	MEMORY_BASIC_INFORMATION region;
+	if (!VirtualQueryEx(process_handle.get(), (LPCVOID)addr, &region, sizeof(region)) ||
+		region.Type != MEM_IMAGE)
 		return NULL;
-
-	if(addr < modules[0].base_addr)
+	wchar_t path[MAX_PATH];
+	if (!GetModuleFileNameExW(process_handle.get(), (HMODULE)region.AllocationBase, path, MAX_PATH))
 		return NULL;
+	PathRemoveExtensionW(path);
 
-	Module *mod = &modules.back();
-	for(unsigned int i=1; i<modules.size(); ++i)
-		if(addr < modules[i].base_addr)
-		{
-			mod = &modules[i-1];
-			break;
-		}
-
-	// An address past the end of the module nearest below it belongs to something we
-	// never enumerated. Naming it after that module is worse than admitting we do not
-	// know: callers fall back to asking dbghelp directly, which may well know the module
-	// even when our list does not. Modules whose size we could not learn keep the old
-	// behaviour of claiming everything above them.
-	if(mod->size && addr >= mod->base_addr + mod->size)
-		return NULL;
-
-	return mod;
+	const PROFILER_ADDR base = (PROFILER_ADDR)region.AllocationBase;
+	Module added(base, PathFindFileNameW(path));
+	MODULEINFO module_info;
+	if (GetModuleInformation(process_handle.get(), (HMODULE)region.AllocationBase, &module_info,
+							 sizeof(module_info)))
+		added.size = module_info.SizeOfImage;
+	addModule(added);
+	sortModules();
+	for (auto& m : modules)
+		if (m.base_addr == base)
+			return &m;
+	return NULL;
 }
 
 const std::wstring SymbolInfo::getModuleNameForAddr(PROFILER_ADDR addr)

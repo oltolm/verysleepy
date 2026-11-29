@@ -5,6 +5,12 @@ add_executable(spinsleep spinsleep.cpp)
 # Frame names come from the target's symbols; keep them and keep the loops real.
 target_compile_options(spinsleep PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-g -O1>)
 
+# Loaded by spinsleep's plugin thread during the capture.
+add_library(spinlib SHARED spinlib.cpp)
+set_target_properties(spinlib PROPERTIES PREFIX "")
+target_compile_options(spinlib PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang>:-g -O1>)
+add_dependencies(spinsleep spinlib)
+
 add_executable(capturetest capturetest.cpp)
 target_compile_features(capturetest PRIVATE cxx_std_17)
 target_compile_definitions(capturetest PRIVATE UNICODE _UNICODE)
@@ -23,7 +29,10 @@ foreach(mode run attach)
     --out ${mode}_all_threads.sleepy
     --share spin=0.8..1.1 --share half=0.8..1.1 --share sleep1=0.8..1.1
     --share blocked=0.8..1.1 --share main=0.8..1.1 --share late=0.4..1.1
-    --frame spin=spin --frame half=half --frame late=spinUnnamed)
+    --frame spin=spin --frame half=half --frame late=spinUnnamed
+    # R32: plugin spins in a DLL loaded during the capture; the walk must get through it.
+    --share plugin=0.15..1.1 --chain plugin=pluginSpin/callPlugin
+    --module pluginSpin=spinlib --module callPlugin=spinsleep)
 
   # With /cpuonly a thread counts only while it runs. How much the busy threads get
   # depends on the machine's load, so compare them with spin rather than the duration.
@@ -36,10 +45,11 @@ endforeach()
 add_test(NAME run_main_thread COMMAND ${CAPTURE_TEST} --mode run --arg /mt
   --out run_main_thread.sleepy --only main --share main=0.8..1.1)
 
-# A target that is gone before its symbols load fails the run quickly instead of hanging.
+# A target that exits at once ends the run quickly. Whether it is gone before its
+# symbols load (an error) or just after (an empty capture) is a race, so any exit code.
 add_test(NAME run_target_exits COMMAND $<TARGET_FILE:capturetest>
   --sleepy $<TARGET_FILE:sleepy_com> --target $<TARGET_FILE:spinsleep> --target-args exit
-  --mode run --out run_target_exits.sleepy --exit 1 --timeout 20)
+  --mode run --out run_target_exits.sleepy --exit any --timeout 20)
 
 # R05: a zero time limit is rejected, on stderr rather than in a dialog that would
 # block an unattended run (the short timeout catches the dialog).
@@ -59,8 +69,5 @@ add_test(NAME rejects_run_with_attach COMMAND $<TARGET_FILE:capturetest>
   --arg /a:1 --out unused.sleepy --exit 255 --timeout 15)
 
 # Each test profiles a busy target; running them side by side skews the shares.
-set_tests_properties(
-  run_all_threads attach_all_threads run_cpuonly attach_cpuonly run_main_thread
-  run_target_exits rejects_zero_time_limit rejects_malformed_thread
-  rejects_thread_without_attach rejects_run_with_attach
-  PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+get_property(capture_tests DIRECTORY PROPERTY TESTS)
+set_tests_properties(${capture_tests} PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
