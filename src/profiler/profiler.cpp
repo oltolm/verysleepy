@@ -162,8 +162,14 @@ bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo, bool cpu
 		QueryPerformanceFrequency(&freq);
 
 		ULONG64 cycles;
-		if (now.QuadPart > base.qpc.QuadPart && QueryThreadCycleTime(target_thread.get(), &cycles))
+		if (QueryThreadCycleTime(target_thread.get(), &cycles))
 		{
+			// The first sample has no interval to measure; its count is the thread's lifetime.
+			if (prev_cycles == 0 || now.QuadPart <= base.qpc.QuadPart)
+			{
+				prev_cycles = cycles;
+				return false;
+			}
 			double cycles_per_second = double(tsc - base.tsc) * freq.QuadPart / (now.QuadPart - base.qpc.QuadPart);
 			ULONG64 ran = cycles - prev_cycles;
 			prev_cycles = cycles;
