@@ -120,7 +120,7 @@ void FunctionMenu(wxListView *list, Database *database, const Database::Symbol *
 		return;
 
 	FunctionMenuWindow funcWindow(list);
-	wxMenu *menu = new wxMenu;
+	wxMenu menu; // PopupMenu does not take ownership
 	Database::Address addr = sym->address;
 
 	// Focused symbol properties
@@ -128,47 +128,47 @@ void FunctionMenu(wxListView *list, Database *database, const Database::Symbol *
 	wxString sourcefilename = database->getFileName  (sym->sourcefile);
 	wxString modulename     = database->getModuleName(sym->module    );
 
-	menu->Append(ID_COPY, "&Copy");
-	menu->AppendSeparator();
+	menu.Append(ID_COPY, "&Copy");
+	menu.AppendSeparator();
 
 	if (selection.size() == 1)
 	{
 		wxString modUpper = modulename;
 		modUpper.UpperCase();
 
-		menu->AppendCheckItem(ID_COLLAPSE_FUNC,
+		menu.AppendCheckItem(ID_COLLAPSE_FUNC,
 			"Collapse child calls",
 			"Present all CPU time in functions called by this function as if inside this function")
 			->Check(IsOsFunction(procname));
-		menu->AppendCheckItem(ID_COLLAPSE_MOD,
+		menu.AppendCheckItem(ID_COLLAPSE_MOD,
 			wxString::Format("Collapse all %s calls", modUpper),
 			"Present all CPU time in functions called by functions in this module as if inside functions in this module")
 			->Check(IsOsModule(modUpper));
-		menu->AppendCheckItem(ID_SET_ROOT,
+		menu.AppendCheckItem(ID_SET_ROOT,
 			wxString::Format("Set root to %s", procname),
 			"Ignore all CPU samples except for functions called by this function");
 
-		menu->AppendSeparator();
+		menu.AppendSeparator();
 
-		menu->AppendCheckItem(ID_FILTER_FUNC,
+		menu.AppendCheckItem(ID_FILTER_FUNC,
 			wxString::Format("Filter functions to %s", procname),
 			"Ignore all CPU samples except inside this function");
-		menu->AppendCheckItem(ID_FILTER_MODULE,
+		menu.AppendCheckItem(ID_FILTER_MODULE,
 			wxString::Format("Filter modules to %s", modulename),
 			"Ignore all CPU samples except inside this module");
-		menu->AppendCheckItem(ID_FILTER_SOURCE,
+		menu.AppendCheckItem(ID_FILTER_SOURCE,
 			wxString::Format("Filter source files to %s", sourcefilename),
 			"Ignore all CPU samples except inside this source file");
-		menu->AppendSeparator();
+		menu.AppendSeparator();
 	}
 
 	wxString highlightTarget = selection.size()==1 ? sym->procname : L"selected";
 	if (set_get(theMainWin->getViewState()->highlighted, addr))
-		menu->AppendCheckItem(ID_UNHIGHLIGHT, wxString::Format("Unhighlight %s", highlightTarget));
+		menu.AppendCheckItem(ID_UNHIGHLIGHT, wxString::Format("Unhighlight %s", highlightTarget));
 	else
-		menu->AppendCheckItem(ID_HIGHLIGHT  , wxString::Format("Highlight %s"  , highlightTarget));
+		menu.AppendCheckItem(ID_HIGHLIGHT  , wxString::Format("Highlight %s"  , highlightTarget));
 
-	funcWindow.PopupMenu(menu);
+	funcWindow.PopupMenu(&menu);
 	switch(funcWindow.option)
 	{
 	case ID_COPY:

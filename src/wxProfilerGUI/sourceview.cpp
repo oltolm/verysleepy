@@ -73,6 +73,9 @@ SourceView::SourceView(wxWindow *parent)
 void SourceView::updateText(const wxString& text)
 {
 	SetEditable(true);
+	// Scintilla keeps markers and margin text across SetText, on whatever lines remain.
+	MarkerDeleteAll(-1);
+	MarginTextClearAll();
 	SetText(text);
 	SetEditable(false);
 }

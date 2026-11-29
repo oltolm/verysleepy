@@ -295,7 +295,9 @@ void ThreadSamplesView::showList(Database::SymbolSamples const &symbolSamples)
 		ThreadRow row;
 
 		row.tid = incSample.first;
-		row.name = database->getThreadNames().at(row.tid);
+		// Older captures could lose names to line breaks in them.
+		auto name = database->getThreadNames().find(row.tid);
+		row.name = name != database->getThreadNames().end() ? name->second : L"-";
 		row.inclusive = incSample.second;
 
 		auto exSample = symbolSamples.exclusive.find(row.tid);

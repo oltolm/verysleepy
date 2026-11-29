@@ -330,8 +330,12 @@ void ProfilerThread::saveData()
 
 	for (auto tid : used_thread_ids)
 	{
+		// One name per line: a line break inside one would shift every pair after it.
+		std::wstring name = thread_names[tid];
+		std::replace(name.begin(), name.end(), L'\n', L' ');
+		std::replace(name.begin(), name.end(), L'\r', L' ');
 		txt << (unsigned)tid << "\n";
-		txt << thread_names[tid] << "\n";
+		txt << name << "\n";
 
 		if (updateProgress())
 			return;
