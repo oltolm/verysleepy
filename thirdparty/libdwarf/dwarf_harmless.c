@@ -66,7 +66,6 @@
 #include "dwarf_safe_strcpy.h"
 #include "dwarf_opaque.h"
 #include "dwarf_util.h"
-#include "dwarf_frame.h"
 #include "dwarf_harmless.h"
 
 /*  Not user configurable. */

@@ -418,34 +418,3 @@ _dwarf_dealloc_loclists_context(Dwarf_Debug dbg)
     dbg->de_loclists_context_count = 0;
 }
 
-
-static void
-_dwarf_free_loclists_limited_head_content(Dwarf_Loc_Head_c head)
-{
-    if (head->ll_first) {
-        /* partially built head. */
-        /*  ASSERT: ll_loclists is NULL */
-        Dwarf_Locdesc_c cur = head->ll_first;
-        Dwarf_Locdesc_c next = 0;
-
-        for ( ; cur ; cur = next) {
-            next = cur->ld_next;
-            cur->ld_next = 0;
-            cur->ld_magic = 0;
-            free(cur);
-        }
-        head->ll_first = 0;
-        head->ll_last = 0;
-        head->ll_locdesc_count = 0;
-    }
-}
-
-/*  dwarf_alloc calls this on dealloc. head is freed there
-    after this returns. */
-void
-_dwarf_loclists_head_destructor(void *head)
-{
-    Dwarf_Loc_Head_c h = head;
-
-    _dwarf_free_loclists_limited_head_content(h);
-}

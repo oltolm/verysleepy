@@ -164,8 +164,6 @@ struct Dwarf_Locdesc_c_s {
     Dwarf_Locdesc_c  ld_next; /*helps building the locdescs*/
 };
 
-int _dwarf_locdesc_c_constructor(Dwarf_Debug dbg, void *locd);
-
 /*  A 'header' to the loclist and  the
     location description(s)  attached to an attribute.
     This struct is opaque. The contents not visible to
@@ -233,8 +231,6 @@ int _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
     Dwarf_Loclists_Context  buildhere,
     Dwarf_Unsigned *next_offset,
     Dwarf_Error *error);
-
-void _dwarf_loclists_head_destructor(void *l);
 
 #ifdef __cplusplus
 }

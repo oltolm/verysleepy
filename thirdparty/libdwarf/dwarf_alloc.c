@@ -55,17 +55,11 @@
 #include "dwarf_abbrev.h"
 #include "dwarf_debugaddr.h"
 #include "dwarf_die_deliv.h"
-#include "dwarf_frame.h"
-#include "dwarf_loc.h"
 #include "dwarf_harmless.h"
 #include "dwarf_tsearch.h"
 #include "dwarf_gdbindex.h"
-#include "dwarf_gnu_index.h"
 #include "dwarf_xu_index.h"
-#include "dwarf_macro5.h"
-#include "dwarf_debugnames.h"
 #include "dwarf_rnglists.h"
-#include "dwarf_dsc.h"
 #include "dwarf_string.h"
 #include "dwarf_str_offsets.h"
 
@@ -105,240 +99,27 @@ struct Dwarf_Error_s _dwarf_failsafe_error = {
     1
 };
 
+/*  The types made here; dwarf_dealloc() leaves the rest alone. */
 static const
 struct ial_s alloc_instance_basics[ALLOC_AREA_INDEX_TABLE_MAX] = {
-    /* 0  none */
-    { 1,MULTIPLY_NO, 0, 0},
-
-    /* 0x1 x1 DW_DLA_STRING */
-    { 1,MULTIPLY_CT, 0, 0},
-
-    /* 0x2 DW_DLA_LOC */
-    {1/* sizeof(Dwarf_Loc)*/,MULTIPLY_NO, 0, 0} ,
-
-    /* x3 DW_DLA_LOCDESC */
-    {1/* sizeof(Dwarf_Locdesc)*/,MULTIPLY_NO, 0, 0},
-
-    /* 0x4 DW_DLA_ELLIST */ /* not used */
-    { 1,MULTIPLY_NO, 0, 0},
-
-    /* 0x5 DW_DLA_BOUNDS */ /* not used */
-    { 1,MULTIPLY_NO, 0, 0},
-
-    /* 0x6 DW_DLA_BLOCK */
-    { sizeof(Dwarf_Block),MULTIPLY_NO,  0, 0},
-
-    /* x7 DW_DLA_DEBUG */
-    /* the actual dwarf_debug structure */
-    { 1,MULTIPLY_NO, 0, 0} ,
-
-    /* x8 DW_DLA_DIE */
-    {sizeof(struct Dwarf_Die_s),MULTIPLY_NO, 0, 0},
-
-    /* x9 DW_DLA_LINE */
-    {sizeof(struct Dwarf_Line_s),MULTIPLY_NO, 0, 0},
-
-    /* 0xa  10 DW_DLA_ATTR */
-    {sizeof(struct Dwarf_Attribute_s),MULTIPLY_NO,  0, 0},
-
-    /* 0xb DW_DLA_TYPE *//* not used */
-    {1,MULTIPLY_NO,  0, 0},
-
-    /* 0xc DW_DLA_SUBSCR *//* not used */
-    {1,MULTIPLY_NO,  0, 0},
-
-    /* 0xd 13 DW_DLA_GLOBAL */
-    {sizeof(struct Dwarf_Global_s),MULTIPLY_NO,  0, 0},
-
-    /* 0xe 14 DW_DLA_ERROR */
-    {sizeof(struct Dwarf_Error_s),MULTIPLY_NO,  0,
+    [DW_DLA_STRING] = {1, MULTIPLY_CT, 0, 0},
+    [DW_DLA_DIE] = {sizeof(struct Dwarf_Die_s), MULTIPLY_NO, 0, 0},
+    [DW_DLA_LINE] = {sizeof(struct Dwarf_Line_s), MULTIPLY_NO, 0, 0},
+    [DW_DLA_ATTR] = {sizeof(struct Dwarf_Attribute_s), MULTIPLY_NO, 0, 0},
+    [DW_DLA_ERROR] = {sizeof(struct Dwarf_Error_s), MULTIPLY_NO, 0,
         _dwarf_error_destructor},
-
-    /* 0xf DW_DLA_LIST */
-    {sizeof(Dwarf_Ptr),MULTIPLY_CT, 0, 0},
-
-    /* 0x10 DW_DLA_LINEBUF */ /* not used */
-    {1,MULTIPLY_NO, 0, 0},
-
-    /* 0x11 17 DW_DLA_ARANGE */
-    {sizeof(struct Dwarf_Arange_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x12 18 DW_DLA_ABBREV Used by dwarf_get_abbrev() */
-    {sizeof(struct Dwarf_Abbrev_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x13 19 DW_DLA_FRAME_INSTR_HEAD */
-    {sizeof(struct Dwarf_Frame_Instr_Head_s),MULTIPLY_NO,  0,
-        _dwarf_frame_instr_destructor} ,
-
-    /* 0x14  20 DW_DLA_CIE */
-    {sizeof(struct Dwarf_Cie_s),MULTIPLY_NO,  0,
-        _dwarf_cie_destructor},
-
-    /* 0x15 DW_DLA_FDE */
-    {sizeof(struct Dwarf_Fde_s),MULTIPLY_NO,  0,
-        _dwarf_fde_destructor},
-
-    /* 0x16 DW_DLA_LOC_BLOCK */
-    {1 /*sizeof(Dwarf_Loc)*/,MULTIPLY_CT, 0, 0},
-
-    /* 0x17 DW_DLA_FRAME_OP  UNUSED  */
-    {sizeof(int),MULTIPLY_NO, 0, 0},
-
-    /* 0x18 DW_DLA_FUNC UNUSED */
-    {sizeof(struct Dwarf_Global_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x19 DW_DLA_UARRAY */
-    {sizeof(Dwarf_Off),MULTIPLY_CT,  0, 0},
-
-    /* 0x1a DW_DLA_VAR UNUSED  */
-    {sizeof(struct Dwarf_Global_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x1b DW_DLA_WEAK UNUSED */
-    {sizeof(struct Dwarf_Global_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x1c DW_DLA_ADDR */
-    {1,MULTIPLY_SP, 0, 0},
-
-    /* 0x1d DW_DLA_RANGES */
-    {sizeof(Dwarf_Ranges),MULTIPLY_CT, 0,0 },
-
-    /*  The following DW_DLA data types
-        are known only inside libdwarf.  */
-
-    /* 0x1e DW_DLA_ABBREV_LIST No longer alloc'd,
-        just plain calloc instead.
-        Found in each CU_Context  These
-        form a singly-linked list. */
-    { sizeof(struct Dwarf_Abbrev_List_s),MULTIPLY_NO, 0,0},
-
-    /* 0x1f DW_DLA_CHAIN */
-    {sizeof(struct Dwarf_Chain_s),MULTIPLY_NO, 0, 0},
-
-    /* 0x20 DW_DLA_CU_CONTEXT */
-    {sizeof(struct Dwarf_CU_Context_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x21 DW_DLA_FRAME */
-    {sizeof(struct Dwarf_Frame_s),MULTIPLY_NO,
-        _dwarf_frame_constructor,
-        _dwarf_frame_destructor},
-
-    /* 0x22 DW_DLA_GLOBAL_CONTEXT */
-    {sizeof(struct Dwarf_Global_Context_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x23 DW_DLA_FILE_ENTRY */
-    {sizeof(struct Dwarf_File_Entry_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x24 DW_DLA_LINE_CONTEXT */
-    {sizeof(struct Dwarf_Line_Context_s),MULTIPLY_NO,
-        _dwarf_line_context_constructor,
+    [DW_DLA_LIST] = {sizeof(Dwarf_Ptr), MULTIPLY_CT, 0, 0},
+    [DW_DLA_RANGES] = {sizeof(Dwarf_Ranges), MULTIPLY_CT, 0, 0},
+    [DW_DLA_CHAIN] = {sizeof(struct Dwarf_Chain_s), MULTIPLY_NO, 0, 0},
+    [DW_DLA_CU_CONTEXT] = {sizeof(struct Dwarf_CU_Context_s),
+        MULTIPLY_NO, 0, 0},
+    [DW_DLA_LINE_CONTEXT] = {sizeof(struct Dwarf_Line_Context_s),
+        MULTIPLY_NO, _dwarf_line_context_constructor,
         _dwarf_line_context_destructor},
-
-    /* 0x25 DW_DLA_LOC_CHAIN */
-    {sizeof(struct Dwarf_Loc_Chain_s),MULTIPLY_NO,  0, 0},
-
-    /*  0x26 0x26 DW_DLA_HASH_TABLE No longer used
-        as dealloc or dwarf_get_alloc */
-    {sizeof(int),MULTIPLY_NO,  0, 0},
-
-    /*  The following really use Global struct: used to be
-    unique struct per type, but now merged (11/99).  The
-    opaque types are visible in the interface.
-    The types  for
-    DW_DLA_FUNC, DW_DLA_TYPENAME, DW_DLA_VAR, DW_DLA_WEAK
-    also use the global types.  */
-
-    /* 0x27 DW_DLA_FUNC_CONTEXT */
-    {sizeof(struct Dwarf_Global_Context_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x28 40 DW_DLA_TYPENAME_CONTEXT */
-    {sizeof(struct Dwarf_Global_Context_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x29 41 DW_DLA_VAR_CONTEXT */
-    {sizeof(struct Dwarf_Global_Context_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x2a 42 DW_DLA_WEAK_CONTEXT */
-    {sizeof(struct Dwarf_Global_Context_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x2b 43 DW_DLA_PUBTYPES_CONTEXT DWARF3 */
-    {sizeof(struct Dwarf_Global_Context_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x2c 44 DW_DLA_HASH_TABLE_ENTRY. No longer used. */
-    {sizeof(int),MULTIPLY_NO,  0, 0},
-
-    /* 0x2d - 0x34 reserved */
-    {sizeof(int),MULTIPLY_NO,  0, 0},
-
-    /* 0x2e 46 reserved for future use  */
-    {sizeof(int),MULTIPLY_NO,  0, 0},
-
-    /* 0x2f 47  reserved for future use  */
-    {sizeof(int),MULTIPLY_NO,  0, 0},
-
-    /* 0x30 reserved for future internal use */
-    {sizeof(int),MULTIPLY_NO,  0, 0},
-
-    /* 0x31 reserved for future internal use */
-    {sizeof(int),MULTIPLY_NO,  0, 0},
-
-    /* 0x32 50 reserved for future internal use */
-    {sizeof(int),MULTIPLY_NO,  0, 0},
-
-    /* 0x33 51 reserved for future internal use */
-    {sizeof(int),MULTIPLY_NO,  0, 0},
-
-    /* 0x34 52 reserved for future internal use */
-    {sizeof(int),MULTIPLY_NO,  0, 0},
-
-    /* 0x35 53 Used starting July 2020 DW_DLA_GNU_INDEX_HEAD */
-    {sizeof(struct Dwarf_Gnu_Index_Head_s),MULTIPLY_NO,  0,
-        _dwarf_gnu_index_head_destructor},
-
-    /* 0x36 54 Used starting May 2020  DW_DLA_RNGLISTS_HEAD */
-    {sizeof(struct Dwarf_Rnglists_Head_s),MULTIPLY_NO,  0,
-        _dwarf_rnglists_head_destructor},
-
-    /*  now,  we have types that are public. */
-    /* 0x37 55.  New in June 2014. Gdb. */
-    {sizeof(struct Dwarf_Gdbindex_s),MULTIPLY_NO,  0, 0},
-
-    /* 0x38 56.  New in July 2014. */
-    /* DWARF5 DebugFission dwp file sections
-        .debug_cu_index and .debug_tu_index . */
-    {sizeof(struct Dwarf_Xu_Index_Header_s),MULTIPLY_NO,  0, 0},
-
-    /*  These required by new features in DWARF5. Also usable
-        for DWARF2,3,4. */
-    /* 0x39 57 DW_DLA_LOC_BLOCK_C DWARF5 */
-    {sizeof(struct Dwarf_Loc_Expr_Op_s),MULTIPLY_CT, 0, 0},
-
-    /* 0x3a 58  DW_DLA_LOCDESC_C */
-    {sizeof(struct Dwarf_Locdesc_c_s),MULTIPLY_CT,
-        _dwarf_locdesc_c_constructor, 0},
-
-    /* 0x3b 59 DW_DLA_LOC_HEAD_C  */
-    {sizeof(struct Dwarf_Loc_Head_c_s),MULTIPLY_NO, 0,
-        _dwarf_loclists_head_destructor},
-
-    /* 0x3c 60 DW_DLA_MACRO_CONTEXT */
-    {sizeof(struct Dwarf_Macro_Context_s),MULTIPLY_NO,
-        _dwarf_macro_constructor,0},
-
-    /* 0x3d 61 DW_DLA_CHAIN_2 */
-    {sizeof(struct Dwarf_Chain_o),MULTIPLY_NO, 0, 0},
-
-    /* 0x3e 62 DW_DLA_DSC_HEAD */
-    {sizeof(struct Dwarf_Dsc_Head_s),MULTIPLY_NO, 0,
-        _dwarf_dsc_destructor},
-
-    /* 0x3f 63 DW_DLA_DNAMES_HEAD */
-    {sizeof(struct Dwarf_Dnames_Head_s),MULTIPLY_NO, 0,
-        _dwarf_dnames_destructor},
-
-    /* 0x40 64 DW_DLA_STR_OFFSETS */
-    {sizeof(struct Dwarf_Str_Offsets_Table_s),MULTIPLY_NO, 0,0},
-
-    /* 0x41 65 DW_DLA_DEBUG_ADDR */
-    {sizeof(struct Dwarf_Debug_Addr_Table_s),MULTIPLY_NO, 0,0},
+    [DW_DLA_RNGLISTS_HEAD] = {sizeof(struct Dwarf_Rnglists_Head_s),
+        MULTIPLY_NO, 0, _dwarf_rnglists_head_destructor},
+    [DW_DLA_XU_INDEX] = {sizeof(struct Dwarf_Xu_Index_Header_s),
+        MULTIPLY_NO, 0, 0},
 };
 
 /*  What precedes each allocation. payload makes a pointer that is

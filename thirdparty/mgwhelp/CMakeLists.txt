@@ -9,27 +9,21 @@ add_library(dwarf STATIC
   ${libdwarf}/dwarf_abbrev.c
   ${libdwarf}/dwarf_alloc.c
   ${libdwarf}/dwarf_debuglink.c
-  ${libdwarf}/dwarf_debugnames.c
   ${libdwarf}/dwarf_die_deliv.c
-  ${libdwarf}/dwarf_dsc.c
   ${libdwarf}/dwarf_error.c
   ${libdwarf}/dwarf_fill_in_attr_form.c
   ${libdwarf}/dwarf_find_sigref.c
   ${libdwarf}/dwarf_fission_to_cu.c
   ${libdwarf}/dwarf_form.c
-  ${libdwarf}/dwarf_frame.c
   ${libdwarf}/dwarf_generic_init.c
-  ${libdwarf}/dwarf_gnu_index.c
   ${libdwarf}/dwarf_groups.c
   ${libdwarf}/dwarf_harmless.c
   ${libdwarf}/dwarf_init_finish.c
   ${libdwarf}/dwarf_leb.c
   ${libdwarf}/dwarf_line.c
   ${libdwarf}/dwarf_lname_version.c
-  ${libdwarf}/dwarf_loc.c
   ${libdwarf}/dwarf_loclists.c
   ${libdwarf}/dwarf_lvn_name.c
-  ${libdwarf}/dwarf_macro5.c
   ${libdwarf}/dwarf_memcpy_swap.c
   ${libdwarf}/dwarf_names.c
   ${libdwarf}/dwarf_query.c
