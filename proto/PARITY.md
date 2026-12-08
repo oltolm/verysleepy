@@ -273,6 +273,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [x] cost #895503 / #E2C08D
 - [~] margin background #F8F8F8 / #202020, foreground #6E7681 — the background is the editor's
 - [x] code: default #3B3B3B / #CCCCCC, keyword #0000FF / #569CD6, string #A31515 / #CE9178, number #098658 / #B5CEA8, comment #008000 / #6A9955
+- [x] Dark lists with dark scroll bars and a visible unfocused selection — Explorer's ItemsView theme; it has no scroll bar, so comctl32's OpenNcThemeData import is patched to DarkMode_Explorer's, as Notepad++ does
 
 ## 15. About (aboutdlg.cpp)
 
