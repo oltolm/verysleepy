@@ -1,9 +1,8 @@
-# dbghelpdr.dll: Dr. MinGW's mgwhelp with dwarfstack, libdwarf and libiberty's demangler
+# dbghelpdr.dll: Dr. MinGW's mgwhelp with dwarfstack's lookup, libdwarf and libiberty's demangler
 # (see each directory's VERSION). It answers DWARF and PE symbols itself and forwards the rest
 # of the dbghelp interface to Microsoft's dbghelp, imported as dbghelpms.dll. 64-bit only.
 
 set(libdwarf "${CMAKE_CURRENT_SOURCE_DIR}/../libdwarf")
-set(dwarfstack "${CMAKE_CURRENT_SOURCE_DIR}/../dwarfstack")
 set(libiberty "${CMAKE_CURRENT_SOURCE_DIR}/../libiberty")
 
 add_library(dwarf STATIC
@@ -53,16 +52,6 @@ target_compile_options(dwarf PRIVATE -w)
 # zlib's uncompress() for .zdebug_* sections.
 target_link_libraries(dwarf PRIVATE miniz)
 
-add_library(dwarfstack STATIC
-  ${dwarfstack}/src/dwst-file.c
-  ${dwarfstack}/mgwhelp/dwarf_pe.c
-)
-target_compile_definitions(dwarfstack PRIVATE DW_TSHASHTYPE=uintptr_t "UNUSEDARG=__attribute__((unused))"
-  PUBLIC DWST_STATIC)
-target_include_directories(dwarfstack PRIVATE ${dwarfstack}/mgwhelp PUBLIC ${dwarfstack}/include)
-target_compile_options(dwarfstack PRIVATE -w)
-target_link_libraries(dwarfstack PRIVATE dwarf)
-
 add_library(libiberty STATIC ${libiberty}/cp-demangle.c)
 target_compile_definitions(libiberty PRIVATE HAVE_STDLIB_H HAVE_STRING_H)
 target_compile_options(libiberty PRIVATE -w)
@@ -81,7 +70,7 @@ add_custom_command(
 )
 add_custom_target(dbghelpms_implib DEPENDS ${dbghelpms_implib})
 
-add_library(mgwhelp SHARED mgwhelp64.def dwarf_find.c dwarf_pe.c mgwhelp.c version.rc)
+add_library(mgwhelp SHARED mgwhelp64.def dwarf_module.c dwarf_pe.c mgwhelp.c modules.c pe.c text.c version.rc)
 add_dependencies(mgwhelp dbghelpms_implib)
 set_target_properties(mgwhelp PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF PREFIX "")
 target_compile_definitions(mgwhelp PRIVATE
@@ -96,4 +85,4 @@ target_compile_definitions(mgwhelp PRIVATE
 )
 target_compile_options(mgwhelp PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
 target_link_options(mgwhelp PRIVATE -static -static-libgcc)
-target_link_libraries(mgwhelp PRIVATE sleepybase dwarf libiberty ${dbghelpms_implib} dwarfstack)
+target_link_libraries(mgwhelp PRIVATE sleepybase dwarf libiberty ${dbghelpms_implib})

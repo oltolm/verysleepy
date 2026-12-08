@@ -16,99 +16,21 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#include "libdwarf_private.h"
-#include "dwarf_pe.h"
-
 #include <stddef.h>
 #include <stdint.h>
 
+#include "libdwarf_private.h"
 #include "dwarf.h"
 #include "libdwarf.h"
 #include "dwarf_base_types.h"
 #include "dwarf_opaque.h"  // Dwarf_Debug_s
 
-#include "base.h"
+#include "dwarf_pe.h"
+#include "pe.h"
+#include "text.h"
 
-#define OUTPUT_DEBUG(fmt, ...) \
-    do { BUF(msg_, 512); buf_printf(&msg_, "MGWHELP: " fmt "\n" __VA_OPT__(,) __VA_ARGS__); \
-        OutputDebugStringW(buf_cstr(&msg_)); } while (0)
-
-IMAGE_NT_HEADERS *mgwhelp_pe_nt_headers(BYTE *base, SIZE_T size)
-{
-    if (!base || size < sizeof(IMAGE_DOS_HEADER))
-        return NULL;
-    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
-    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0)
-        return NULL;
-
-    // Signature, file header, and the optional header's magic.
-    uint64_t nt_offset = (DWORD)dos->e_lfanew;
-    if (nt_offset + offsetof(IMAGE_NT_HEADERS, OptionalHeader) + sizeof(WORD) > size)
-        return NULL;
-    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + nt_offset);
-    if (nt->Signature != IMAGE_NT_SIGNATURE)
-        return NULL;
-
-    size_t optional_size;
-    switch (nt->OptionalHeader.Magic) {
-    case IMAGE_NT_OPTIONAL_HDR32_MAGIC:
-        optional_size = offsetof(IMAGE_OPTIONAL_HEADER32, DataDirectory);
-        break;
-    case IMAGE_NT_OPTIONAL_HDR64_MAGIC:
-        optional_size = offsetof(IMAGE_OPTIONAL_HEADER64, DataDirectory);
-        break;
-    default:
-        return NULL;
-    }
-    if (nt->FileHeader.SizeOfOptionalHeader < optional_size)
-        return NULL;
-
-    uint64_t sections = nt_offset + offsetof(IMAGE_NT_HEADERS, OptionalHeader) + nt->FileHeader.SizeOfOptionalHeader;
-    uint64_t sections_end = sections + (uint64_t)nt->FileHeader.NumberOfSections * sizeof(IMAGE_SECTION_HEADER);
-    if (sections_end > size)
-        return NULL;
-    return nt;
-}
-
-bool mgwhelp_pe_symbol_table(BYTE *base, SIZE_T size, IMAGE_NT_HEADERS *nt, PeSymbolTable *out)
-{
-    *out = (PeSymbolTable){ 0 };
-    DWORD pointer = nt->FileHeader.PointerToSymbolTable;
-    DWORD count = nt->FileHeader.NumberOfSymbols;
-    if (pointer == 0)
-        return false;
-    uint64_t symbols_end = (uint64_t)pointer + (uint64_t)count * sizeof(IMAGE_SYMBOL);
-    if (symbols_end > size)
-        return false;
-    out->symbols = (IMAGE_SYMBOL *)(base + pointer);
-    out->count = count;
-
-    // The string table follows: its size first, counting the size field itself.
-    DWORD strings_size;
-    if (symbols_end + sizeof strings_size <= size) {
-        mem_copy(&strings_size, base + symbols_end, sizeof strings_size);
-        if (strings_size >= sizeof strings_size && symbols_end + strings_size <= size) {
-            out->strings = (const char *)(base + symbols_end);
-            out->strings_size = strings_size;
-        }
-    }
-    return true;
-}
-
-const char *mgwhelp_pe_string(const PeSymbolTable *table, DWORD offset)
-{
-    if (!table->strings || offset >= table->strings_size)
-        return NULL;
-    const char *s = table->strings + offset;
-    for (DWORD i = 0; i < table->strings_size - offset; i++)
-        if (s[i] == 0)
-            return s;
-    return NULL;
-}
-
-// The image (or debug file) libdwarf reads, with everything of it in its own arena.
+// The image (or debug file) libdwarf reads.
 typedef struct PeObject {
-    Arena arena;
     SIZE_T size;
     BYTE *base;
     bool own_view;   // base is a view of a debug file this object unmaps
@@ -119,14 +41,6 @@ typedef struct PeObject {
     const char **names COUNTED_BY(name_count);
     Dwarf_Obj_Access_Interface_a intfc;
 } PeObject;
-
-static void pe_object_free(PeObject *o)
-{
-    if (o->own_view)
-        UnmapViewOfFile(o->base);
-    Arena a = o->arena;   // o lives in it
-    arena_release(&a);
-}
 
 static int pe_get_section_info(void *obj, Dwarf_Unsigned index, Dwarf_Obj_Access_Section_a *out, int *error)
 {
@@ -247,12 +161,13 @@ static BYTE *map_file(const wchar_t *path, SIZE_T *size)
     return base;
 }
 
-static int pe_dwarf_init(BYTE *base, SIZE_T size, bool own_view, const wchar_t *image, Dwarf_Debug *ret_dbg,
-    Dwarf_Error *error);
+static int open_object(Arena *a, BYTE *base, SIZE_T size, bool own_view, const wchar_t *image,
+    Dwarf_Debug *ret_dbg, Dwarf_Error *error);
 
 // The DWARF of the debug file a .gnu_debuglink section names, looked for beside the image and in
 // its .debug directory; DW_DLV_NO_ENTRY when there is none that matches.
-static int debuglink_init(const char *data, Dwarf_Unsigned data_size, const wchar_t *image, Dwarf_Debug *ret_dbg)
+static int open_debuglink(Arena *a, const char *data, Dwarf_Unsigned data_size, const wchar_t *image,
+    Dwarf_Debug *ret_dbg)
 {
     // A file name, padded to 4 bytes, then the CRC-32 of the debug file.
     size_t name_len = 0;
@@ -297,7 +212,7 @@ static int debuglink_init(const char *data, Dwarf_Unsigned data_size, const wcha
         }
         // The image's own DWARF is tried next, so this error goes.
         Dwarf_Error debug_error = NULL;
-        int res = pe_dwarf_init(debug_base, debug_size, true, debug_image, ret_dbg, &debug_error);
+        int res = open_object(a, debug_base, debug_size, true, debug_image, ret_dbg, &debug_error);
         if (res == DW_DLV_ERROR)
             dwarf_dealloc_error(NULL, debug_error);
         return res;
@@ -305,45 +220,39 @@ static int debuglink_init(const char *data, Dwarf_Unsigned data_size, const wcha
     return DW_DLV_NO_ENTRY;
 }
 
-// Opens the DWARF of the image mapped at base, unmapping it when done if own_view.
-static int pe_dwarf_init(BYTE *base, SIZE_T size, bool own_view, const wchar_t *image, Dwarf_Debug *ret_dbg,
-    Dwarf_Error *error)
+// Opens the DWARF of the image mapped at base, unmapping it when done if own_view. On failure a
+// is as it was.
+static int open_object(Arena *a, BYTE *base, SIZE_T size, bool own_view, const wchar_t *image,
+    Dwarf_Debug *ret_dbg, Dwarf_Error *error)
 {
-    Arena a;
-    if (arena_init(&a, 1 << 20) != OK) {
-        if (own_view)
-            UnmapViewOfFile(base);
-        return DW_DLV_ERROR;
-    }
-    PeObject *o = ARENA_NEW(&a, PeObject, 1);   // the first push of a fresh arena fits
-    o->arena = a;
+    size_t mark = arena_mark(a);
+    int res = DW_DLV_ERROR;
+    PeObject *o = ARENA_NEW(a, PeObject, 1);
+    if (!o)
+        goto fail;
     o->base = base;
     o->size = size;
     o->own_view = own_view;
 
-    o->nt = mgwhelp_pe_nt_headers(base, size);
+    o->nt = pe_nt_headers(base, size);
     if (!o->nt) {
         OUTPUT_DEBUG("%ls - not a valid PE image", image);
-        pe_object_free(o);
-        return DW_DLV_ERROR;
+        goto fail;
     }
     o->sections = IMAGE_FIRST_SECTION(o->nt);
 
     PeSymbolTable symbols;
-    if (!mgwhelp_pe_symbol_table(base, size, o->nt, &symbols) && o->nt->FileHeader.PointerToSymbolTable != 0) {
+    if (!pe_symbol_table(base, size, o->nt, &symbols) && o->nt->FileHeader.PointerToSymbolTable != 0) {
         OUTPUT_DEBUG("%ls - symbol table extends beyond image size", image);
-        pe_object_free(o);
-        return DW_DLV_ERROR;
+        goto fail;
     }
 
     // Names are 8 bytes, not necessarily terminated. Longer ones, as DWARF sections have, are
     // "/<offset>" into the string table.
     int count = o->nt->FileHeader.NumberOfSections;
-    o->names = ARENA_NEW(&o->arena, const char *, count);
-    if (!o->names) {
-        pe_object_free(o);
-        return DW_DLV_ERROR;
-    }
+    o->names = ARENA_NEW(a, const char *, count);
+    if (!o->names)
+        goto fail;
     o->name_count = count;
     for (int i = 0; i < count; i++) {
         const char *raw = (const char *)o->sections[i].Name;
@@ -355,14 +264,12 @@ static int pe_dwarf_init(BYTE *base, SIZE_T size, bool own_view, const wchar_t *
             DWORD offset = 0;
             for (int k = 1; k < len && raw[k] >= '0' && raw[k] <= '9'; k++)
                 offset = offset * 10 + (DWORD)(raw[k] - '0');
-            name = mgwhelp_pe_string(&symbols, offset);
+            name = pe_string(&symbols, offset);
         }
         if (!name) {
-            char *copy = ARENA_NEW(&o->arena, char, len + 1);
-            if (!copy) {
-                pe_object_free(o);
-                return DW_DLV_ERROR;
-            }
+            char *copy = ARENA_NEW(a, char, len + 1);
+            if (!copy)
+                goto fail;
             mem_copy(copy, raw, (size_t)len);
             name = copy;
         }
@@ -370,7 +277,7 @@ static int pe_dwarf_init(BYTE *base, SIZE_T size, bool own_view, const wchar_t *
     }
 
     // https://sourceware.org/gdb/onlinedocs/gdb/Separate-Debug-Files.html
-    int res = DW_DLV_NO_ENTRY;
+    res = DW_DLV_NO_ENTRY;
     for (int i = 0; i < count; i++) {
         static const char debuglink[] = ".gnu_debuglink";
         const char *name = o->names[i];
@@ -384,11 +291,13 @@ static int pe_dwarf_init(BYTE *base, SIZE_T size, bool own_view, const wchar_t *
         (void)pe_get_section_info(o, (Dwarf_Unsigned)i + 1, &info, &err);
         Dwarf_Small *data;
         if (info.as_size && pe_load_section(o, (Dwarf_Unsigned)i + 1, &data, &err) == DW_DLV_OK)
-            res = debuglink_init((const char *)data, info.as_size, image, ret_dbg);
+            res = open_debuglink(a, (const char *)data, info.as_size, image, ret_dbg);
         break;
     }
     if (res == DW_DLV_OK) {
-        pe_object_free(o);
+        // The debug file's object lies above o, which stays unused.
+        if (own_view)
+            UnmapViewOfFile(base);
         return res;
     }
 
@@ -402,20 +311,24 @@ static int pe_dwarf_init(BYTE *base, SIZE_T size, bool own_view, const wchar_t *
     IMAGE_OPTIONAL_HEADER *optional = &o->nt->OptionalHeader;
     if (optional->MajorLinkerVersion == 2 && optional->MinorLinkerVersion >= 21)
         OUTPUT_DEBUG("%ls - no dwarf symbols", image);
-    pe_object_free(o);
+fail:
+    if (own_view)
+        UnmapViewOfFile(base);
+    arena_reset(a, mark);
     return res;
 }
 
-int mgwhelp_dwarf_pe_init(BYTE *base, SIZE_T size, const wchar_t *image, Dwarf_Debug *ret_dbg, Dwarf_Error *error)
+int pe_dwarf_open(Arena *a, BYTE *base, SIZE_T size, const wchar_t *image, Dwarf_Debug *ret_dbg, Dwarf_Error *error)
 {
-    return pe_dwarf_init(base, size, false, image, ret_dbg, error);
+    return open_object(a, base, size, false, image, ret_dbg, error);
 }
 
-int mgwhelp_dwarf_pe_finish(Dwarf_Debug dbg)
+int pe_dwarf_close(Dwarf_Debug dbg)
 {
     PeObject *o = dbg->de_obj_file->ai_object;
     // libdwarf finishes before the object it reads from goes.
     int res = dwarf_object_finish(dbg);
-    pe_object_free(o);
+    if (o->own_view)
+        UnmapViewOfFile(o->base);
     return res;
 }

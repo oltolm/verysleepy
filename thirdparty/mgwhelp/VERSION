@@ -1,2 +1,3 @@
 mgwhelp from Dr. MinGW 0.9.13: oltolm/drmingw e09910e (2026-11-30), src/mgwhelp without the 32-bit .def files,
-and version.h from src/common. Rewritten in C on src/base since.
+and version.h from src/common. dwarf_module.c is dwarfstack's src/dwst-file.c: oltolm/dwarfstack ced0a32
+(2026-11-30), LGPL 2.1 as well. Rewritten in C on src/base since.

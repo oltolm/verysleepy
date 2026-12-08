@@ -16,66 +16,17 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
+// The dbghelp functions mgwhelp answers itself, from DWARF and the PE symbol table, before
+// dbghelp's own; mgwhelp64.def forwards the rest.
+
 #include <windows.h>
-#include <psapi.h>
 #include <limits.h>
 
 #include "mgwhelp.h"
 
-#include "libdwarf.h"
-#include "dwarfstack.h"
-#include "demangle.h"
+#include "modules.h"
+#include "text.h"
 
-#include "dwarf_pe.h"
-#include "dwarf_find.h"
-
-#include "base.h"
-
-#define OUTPUT_DEBUG(fmt, ...) \
-    do { BUF(msg_, 512); buf_printf(&msg_, "MGWHELP: " fmt "\n" __VA_OPT__(,) __VA_ARGS__); \
-        OutputDebugStringW(buf_cstr(&msg_)); } while (0)
-
-typedef struct Module {
-    Link link;
-    DWORD64 base;
-    Path image_name;   // terminated
-
-    // NULL if the image couldn't be opened, or isn't a valid PE image.
-    BYTE *file_base;
-    SIZE_T file_size;
-    IMAGE_NT_HEADERS *nt;
-
-    DWORD64 image_base_vma;
-
-    // DWARF is only read on the first lookup that needs it.
-    bool dwarf_loaded;
-    Dwarf_Debug dbg;
-    dwst_module *dwarf;
-} Module;
-
-// The result of an address lookup. Callers walking inline frames query the same address several
-// times in a row, so the last one is kept.
-typedef struct Lookup {
-    bool valid;
-    DWORD64 address;
-    Module *module;
-    DWORD64 offset;
-    DwarfFrames frames;
-} Lookup;
-
-typedef struct Process {
-    Link link;
-    HANDLE handle;
-    Arena arena;          // the modules
-    Pool module_pool;
-    Link modules;
-    Arena lookup_arena;   // the last lookup's frames
-    Lookup last_lookup;
-} Process;
-
-static Arena process_arena;
-static Pool process_pool;
-static Link processes = { &processes, &processes };
 // Conversions, demangling, and the wide calls the narrow functions make.
 static Arena scratch;
 // The file name the last line function returned, wide and narrow.
@@ -85,308 +36,24 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved)
 {
     (void)instance;
     if (reason == DLL_PROCESS_ATTACH) {
-        if (arena_init(&process_arena, 1 << 20) != OK || arena_init(&scratch, 64 << 20) != OK
-            || arena_init(&line_w, 1 << 20) != OK || arena_init(&line_a, 1 << 20) != OK)
+        if (modules_init() != OK || arena_init(&scratch, 64 << 20) != OK || arena_init(&line_w, 1 << 20) != OK
+            || arena_init(&line_a, 1 << 20) != OK)
             return FALSE;
-        pool_init(&process_pool, &process_arena, sizeof(Process));
     } else if (reason == DLL_PROCESS_DETACH && !reserved) {
         // At process exit they go with the process.
         arena_release(&line_a);
         arena_release(&line_w);
         arena_release(&scratch);
-        arena_release(&process_arena);
+        modules_release();
     }
     return TRUE;
-}
-
-// From the file mapping, not memory: the ImageBase in memory changes.
-static DWORD64 pe_image_base(IMAGE_NT_HEADERS *nt)
-{
-    switch (nt->OptionalHeader.Magic) {
-    case IMAGE_NT_OPTIONAL_HDR32_MAGIC:
-        return ((IMAGE_OPTIONAL_HEADER32 *)&nt->OptionalHeader)->ImageBase;
-    case IMAGE_NT_OPTIONAL_HDR64_MAGIC:
-        return ((IMAGE_OPTIONAL_HEADER64 *)&nt->OptionalHeader)->ImageBase;
-    default:
-        return 0;
-    }
-}
-
-// The nearest function symbol at or below addr in the PE symbol table, which MinGW linkers fill
-// also for code without DWARF. name points into the image and is not terminated.
-// - https://msdn.microsoft.com/en-gb/library/ms809762.aspx
-// - http://go.microsoft.com/fwlink/p/?linkid=84140
-static bool pe_find_symbol(Module *m, DWORD64 addr, const char **name, int *name_len, DWORD64 *displacement)
-{
-    IMAGE_NT_HEADERS *nt = m->nt;
-    PeSymbolTable table;
-    if (!mgwhelp_pe_symbol_table(m->file_base, m->file_size, nt, &table)) {
-        if (nt->FileHeader.PointerToSymbolTable != 0)
-            OUTPUT_DEBUG("%ls - symbol table extends beyond image size", path_cstr(&m->image_name));
-        return false;
-    }
-
-    IMAGE_SECTION_HEADER *sections = IMAGE_FIRST_SECTION(nt);
-    WORD section_count = nt->FileHeader.NumberOfSections;
-    DWORD64 image_base = pe_image_base(nt);
-    bool underscore = nt->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC;
-
-    *displacement = ~(DWORD64)0;
-    bool found = false;
-    for (DWORD i = 0; i < table.count; i += 1 + table.symbols[i].NumberOfAuxSymbols) {
-        IMAGE_SYMBOL *sym = &table.symbols[i];
-        if (!ISFCN(sym->Type))
-            continue;
-        DWORD64 sym_addr = sym->Value;
-        SHORT section = sym->SectionNumber;
-        if (section > section_count)
-            continue;
-        if (section > 0)
-            sym_addr += image_base + sections[section - 1].VirtualAddress;
-
-        const char *s;
-        int len = 0;
-        if (sym->N.Name.Short != 0) {
-            s = (const char *)sym->N.ShortName;
-            while (len < IMAGE_SIZEOF_SHORT_NAME && s[len])
-                len++;
-        } else {
-            s = mgwhelp_pe_string(&table, sym->N.Name.Long);
-            if (!s)
-                continue;
-            while (s[len])
-                len++;
-        }
-        if (underscore && len > 0 && s[0] == '_') {
-            s++;
-            len--;
-        }
-
-        if (sym_addr <= addr && (len == 0 || s[0] != '.') && addr - sym_addr < *displacement) {
-            *name = s;
-            *name_len = len;
-            *displacement = addr - sym_addr;
-            found = true;
-            if (*displacement == 0)
-                break;
-        }
-    }
-    return found;
-}
-
-// s, terminated, in UTF-16 in the arena, terminated; empty when it does not convert, NULL when
-// the arena is full.
-static wchar_t *to_wide(Arena *a, UINT code_page, const char *s, int *len)
-{
-    int n = MultiByteToWideChar(code_page, 0, s, -1, NULL, 0);
-    wchar_t *w = ARENA_NEW(a, wchar_t, n > 0 ? n : 1);
-    if (!w)
-        return NULL;
-    *len = n > 0 && MultiByteToWideChar(code_page, 0, s, -1, w, n) == n ? n - 1 : 0;
-    w[*len] = 0;
-    return w;
-}
-
-static char *to_narrow(Arena *a, UINT code_page, const wchar_t *s, int *len)
-{
-    int n = WideCharToMultiByte(code_page, 0, s, -1, NULL, 0, NULL, NULL);
-    char *c = ARENA_NEW(a, char, n > 0 ? n : 1);
-    if (!c)
-        return NULL;
-    *len = n > 0 && WideCharToMultiByte(code_page, 0, s, -1, c, n, NULL, NULL) == n ? n - 1 : 0;
-    c[*len] = 0;
-    return c;
-}
-
-// s copied to dst, cut short to fit cch characters with the terminator; the count copied,
-// without the terminator.
-static ULONG copy_truncated_w(const wchar_t *s, int len, wchar_t *dst, size_t cch)
-{
-    if (cch == 0)
-        return 0;
-    size_t n = (size_t)len < cch - 1 ? (size_t)len : cch - 1;
-    // Don't split a UTF-16 surrogate pair.
-    if (n > 0 && n < (size_t)len && s[n - 1] >= 0xd800 && s[n - 1] <= 0xdbff)
-        --n;
-    mem_copy(dst, s, n * sizeof *dst);
-    dst[n] = 0;
-    return (ULONG)n;
-}
-
-static ULONG copy_truncated_a(const char *s, int len, char *dst, size_t cch)
-{
-    if (cch == 0)
-        return 0;
-    size_t n = (size_t)len < cch - 1 ? (size_t)len : cch - 1;
-    mem_copy(dst, s, n);
-    dst[n] = 0;
-    return (ULONG)n;
-}
-
-static Module *module_create(Process *process, HANDLE file, const wchar_t *image_name, DWORD64 base)
-{
-    Module *m = pool_get(&process->module_pool);
-    if (!m)
-        return NULL;
-    m->base = base;
-    // Remembered even without symbols, so that lookups don't retry opening it every time.
-    list_push_front(&process->modules, &m->link);
-
-    HANDLE own_file DEFER(defer_close_handle) = NULL;
-    if (image_name) {
-        if (path_set(&m->image_name, str_from_win32(image_name, PATH_CAP)) != OK) {
-            OUTPUT_DEBUG("could not determine module name");
-            return m;
-        }
-    } else {
-        // SymGetModuleInfo64 is not reliable for this, as explained in
-        // https://msdn.microsoft.com/en-us/library/windows/desktop/ms681336.aspx
-        DWORD n = GetModuleFileNameExW(process->handle, (HMODULE)(UINT_PTR)base, m->image_name.chars, PATH_CAP);
-        if (n == 0) {
-            OUTPUT_DEBUG("could not determine module name");
-            return m;
-        }
-        m->image_name.len = n < PATH_CAP ? (int)n : PATH_CAP - 1;
-    }
-    const wchar_t *name = path_cstr(&m->image_name);
-
-    if (!file) {
-        own_file = CreateFileW(name, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
-        if (own_file == INVALID_HANDLE_VALUE) {
-            OUTPUT_DEBUG("%ls - file not found", name);
-            return m;
-        }
-        file = own_file;
-    }
-    HANDLE mapping DEFER(defer_close_handle) = CreateFileMappingW(file, NULL, PAGE_READONLY, 0, 0, NULL);
-    if (!mapping)
-        return m;
-    // The view keeps the mapping alive.
-    BYTE *view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
-    if (!view)
-        return m;
-    LARGE_INTEGER size;
-    SIZE_T file_size = GetFileSizeEx(file, &size) ? (SIZE_T)size.QuadPart : 0;
-
-    IMAGE_NT_HEADERS *nt = mgwhelp_pe_nt_headers(view, file_size);
-    if (!nt) {
-        OUTPUT_DEBUG("%ls - not a valid PE image", name);
-        UnmapViewOfFile(view);
-        return m;
-    }
-    m->file_base = view;
-    m->file_size = file_size;
-    m->nt = nt;
-    m->image_base_vma = pe_image_base(nt);
-    return m;
-}
-
-static void module_destroy(Module *m)
-{
-    if (m->dbg) {
-        dwstModuleClose(m->dwarf);
-        mgwhelp_dwarf_pe_finish(m->dbg);
-    }
-    if (m->file_base)
-        UnmapViewOfFile(m->file_base);
-}
-
-// The module's DWARF, opened the first time it is needed.
-static dwst_module *module_dwarf(Module *m)
-{
-    if (!m->dwarf_loaded) {
-        m->dwarf_loaded = true;
-        if (m->file_base) {
-            Dwarf_Error error = NULL;
-            int res = mgwhelp_dwarf_pe_init(m->file_base, m->file_size, path_cstr(&m->image_name), &m->dbg, &error);
-            if (res == DW_DLV_OK)
-                m->dwarf = dwstModuleOpen(m->dbg, m->image_base_vma);
-            else if (res == DW_DLV_ERROR)
-                dwarf_dealloc_error(NULL, error);
-        }
-    }
-    return m->dwarf;
-}
-
-static Process *process_find(HANDLE handle)
-{
-    LIST_FOR(it, &processes) {
-        Process *p = LIST_ENTRY(it, Process, link);
-        if (p->handle == handle)
-            return p;
-    }
-    return NULL;
-}
-
-static Module *module_lookup(Process *process, HANDLE file, const wchar_t *image_name, DWORD64 base)
-{
-    LIST_FOR(it, &process->modules) {
-        Module *m = LIST_ENTRY(it, Module, link);
-        if (m->base == base)
-            return m;
-    }
-    return module_create(process, file, image_name, base);
-}
-
-// Forgets the module at base, if any.
-static void module_remove(Process *process, DWORD64 base)
-{
-    LIST_FOR(it, &process->modules) {
-        Module *m = LIST_ENTRY(it, Module, link);
-        if (m->base == base) {
-            list_remove(&m->link);
-            module_destroy(m);
-            pool_put(&process->module_pool, m);
-            process->last_lookup.valid = false;
-            return;
-        }
-    }
-}
-
-// Registers a module being loaded at base, retrying one that couldn't be opened before, now that
-// the caller may have given its file or name.
-static void module_load(HANDLE handle, HANDLE file, const wchar_t *image_name, DWORD64 base)
-{
-    Process *process = process_find(handle);
-    if (!process)
-        return;
-
-    // An earlier lookup may have found no module here.
-    process->last_lookup.valid = false;
-
-    Module *m = module_lookup(process, file, image_name, base);
-    if (m && !m->file_base) {
-        module_remove(process, base);
-        module_lookup(process, file, image_name, base);
-    }
-}
-
-static void process_initialize(HANDLE handle)
-{
-    Process *p = pool_get(&process_pool);
-    if (!p)
-        return;
-    if (arena_init(&p->arena, 64 << 20) != OK) {
-        pool_put(&process_pool, p);
-        return;
-    }
-    if (arena_init(&p->lookup_arena, 16 << 20) != OK) {
-        arena_release(&p->arena);
-        pool_put(&process_pool, p);
-        return;
-    }
-    p->handle = handle;
-    pool_init(&p->module_pool, &p->arena, sizeof(Module));
-    list_init(&p->modules);
-    array_init(&p->last_lookup.frames, &p->lookup_arena);
-    list_push_front(&processes, &p->link);
 }
 
 BOOL WINAPI MgwSymInitialize(HANDLE hProcess, PCSTR UserSearchPath, BOOL fInvadeProcess)
 {
     BOOL ret = SymInitialize(hProcess, UserSearchPath, fInvadeProcess);
     if (ret)
-        process_initialize(hProcess);
+        process_add(hProcess);
     return ret;
 }
 
@@ -394,7 +61,7 @@ BOOL WINAPI MgwSymInitializeW(HANDLE hProcess, PCWSTR UserSearchPath, BOOL fInva
 {
     BOOL ret = SymInitializeW(hProcess, UserSearchPath, fInvadeProcess);
     if (ret)
-        process_initialize(hProcess);
+        process_add(hProcess);
     return ret;
 }
 
@@ -441,72 +108,13 @@ DWORD64 WINAPI MgwSymLoadModuleExW(HANDLE hProcess, HANDLE hFile, PCWSTR ImageNa
 
 BOOL WINAPI MgwSymUnloadModule64(HANDLE hProcess, DWORD64 BaseOfDll)
 {
-    // Forget the module, as another one may be loaded at the same address.
-    Process *process = process_find(hProcess);
-    if (process)
-        module_remove(process, BaseOfDll);
+    module_unload(hProcess, BaseOfDll);
     return SymUnloadModule64(hProcess, BaseOfDll);
 }
 
 BOOL WINAPI MgwSymUnloadModule(HANDLE hProcess, DWORD BaseOfDll)
 {
     return MgwSymUnloadModule64(hProcess, BaseOfDll);
-}
-
-// The base address of the module that contains address. SymGetModuleBase64 does the same, but
-// often causes problems.
-static DWORD64 get_module_base(HANDLE process, DWORD64 address)
-{
-    if (process == GetCurrentProcess()) {
-        HMODULE module = NULL;
-        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                (LPCWSTR)(UINT_PTR)address, &module))
-            return (DWORD64)(UINT_PTR)module;
-    }
-
-    // Only image mappings are modules; not heap or JIT code, for example.
-    MEMORY_BASIC_INFORMATION info;
-    if (VirtualQueryEx(process, (LPCVOID)(UINT_PTR)address, &info, sizeof info) != 0 && info.Type == MEM_IMAGE)
-        return (DWORD64)(UINT_PTR)info.AllocationBase;
-
-    return SymGetModuleBase64(process, address);
-}
-
-typedef struct Demangled {
-    ARRAY(char) chars;
-    bool full;
-} Demangled;
-
-static void demangle_put(const char *s, size_t n, void *opaque)
-{
-    Demangled *out = opaque;
-    if (out->full || array_reserve(&out->chars, out->chars.count + (int)n + 1) != OK) {
-        out->full = true;
-        return;
-    }
-    mem_copy(out->chars.items + out->chars.count, s, n);
-    out->chars.count += (int)n;
-}
-
-// mangled demangled into the arena, terminated, or NULL when it is not a mangled C++ name.
-static const char *demangle(Arena *a, const char *mangled, DWORD flags)
-{
-    // There can be false positives, such as "_ZwTerminateProcess@8".
-    if (mangled[0] != '_' || mangled[1] != 'Z')
-        return NULL;
-
-    int options = DMGL_PARAMS | DMGL_TYPES;
-    if (flags & UNDNAME_NAME_ONLY)
-        options = DMGL_NO_OPTS;
-    if (flags & UNDNAME_NO_ARGUMENTS)
-        options &= ~DMGL_PARAMS;
-
-    Demangled out = { .full = false };
-    array_init(&out.chars, a);
-    if (!cplus_demangle_v3_callback(mangled, options, demangle_put, &out) || out.full
-        || array_push(&out.chars, '\0') != OK)
-        return NULL;
-    return out.chars.items;
 }
 
 static void symbol_w_to_a(SYMBOL_INFOW *w, SYMBOL_INFO *a)
@@ -651,15 +259,7 @@ DWORD WINAPI MgwUnDecorateSymbolName(PCSTR DecoratedName, PSTR UnDecoratedName, 
 
 BOOL WINAPI MgwSymCleanup(HANDLE hProcess)
 {
-    Process *p = process_find(hProcess);
-    if (p) {
-        LIST_FOR(it, &p->modules)
-            module_destroy(LIST_ENTRY(it, Module, link));
-        arena_release(&p->lookup_arena);
-        arena_release(&p->arena);
-        list_remove(&p->link);
-        pool_put(&process_pool, p);
-    }
+    process_remove(hProcess);
     return SymCleanup(hProcess);
 }
 
@@ -682,42 +282,6 @@ static inline DWORD inline_context_frame_index(ULONG context)
 static inline ULONG make_inline_context(DWORD frame_index)
 {
     return (MGW_STACK_FRAME_TYPE_INLINE << 8) | frame_index;
-}
-
-// The module, and the DWARF frames, of an address; valid until the next lookup.
-static const Lookup *lookup_address(HANDLE handle, DWORD64 address)
-{
-    static const Lookup no_lookup;
-
-    Process *p = process_find(handle);
-    if (!p)
-        return &no_lookup;
-
-    Lookup *l = &p->last_lookup;
-    if (l->valid && l->address == address)
-        return l;
-
-    l->valid = true;
-    l->address = address;
-    l->module = NULL;
-    l->offset = 0;
-    arena_reset(&p->lookup_arena, 0);
-    array_init(&l->frames, &p->lookup_arena);
-
-    DWORD64 base = get_module_base(handle, address);
-    if (!base)
-        return l;
-
-    Module *m = module_lookup(p, NULL, NULL, base);
-    if (!m || !m->file_base)
-        return l;
-
-    l->module = m;
-    l->offset = m->image_base_vma + address - m->base;
-    if (module_dwarf(m)
-        && dwarf_find_frames(m->dwarf, path_cstr(&m->image_name), m->base, address, &l->frames) != OK)
-        array_clear(&l->frames);   // part of them would number the inline frames wrong
-    return l;
 }
 
 static BOOL dwarf_fill_symbol(const DwarfFrame *frame, DWORD64 mod_base, DWORD64 address, PDWORD64 displacement,
@@ -766,17 +330,15 @@ BOOL WINAPI MgwSymFromAddrW(HANDLE hProcess, DWORD64 Address, PDWORD64 Displacem
     DWORD options = SymGetOptions();
 
     const Lookup *l = lookup_address(hProcess, Address);
-    Module *m = l->module;
-
     // DWARF symbols first, since modules without .debug_aranges are supported.
-    if (l->frames.count && dwarf_fill_symbol(&array_top(&l->frames), m->base, Address, Displacement, Symbol))
+    if (l->frames.count && dwarf_fill_symbol(&array_top(&l->frames), l->module_base, Address, Displacement, Symbol))
         return TRUE;
 
-    if (m) {
+    if (l->module) {
         const char *found;
         int found_len;
         DWORD64 symbol_displacement = 0;
-        if (pe_find_symbol(m, l->offset, &found, &found_len, &symbol_displacement)) {
+        if (lookup_pe_symbol(l, &found, &found_len, &symbol_displacement)) {
             ARENA_SCOPE(scope, &scratch);
             char *name = ARENA_NEW(&scratch, char, found_len + 1);
             if (!name) {
@@ -785,7 +347,7 @@ BOOL WINAPI MgwSymFromAddrW(HANDLE hProcess, DWORD64 Address, PDWORD64 Displacem
             }
             mem_copy(name, found, (size_t)found_len);
             const char *demangled = options & SYMOPT_UNDNAME ? demangle(&scratch, name, UNDNAME_NAME_ONLY) : NULL;
-            symbol_set_w(Symbol, m->base, Address - symbol_displacement, MGW_SYMTAG_PUBLIC_SYMBOL, CP_ACP,
+            symbol_set_w(Symbol, l->module_base, Address - symbol_displacement, MGW_SYMTAG_PUBLIC_SYMBOL, CP_ACP,
                 demangled ? demangled : name);
             if (Displacement)
                 *Displacement = symbol_displacement;
@@ -869,7 +431,7 @@ BOOL WINAPI MgwSymFromInlineContextW(HANDLE hProcess, DWORD64 Address, ULONG Inl
             SetLastError(ERROR_INVALID_PARAMETER);
             return FALSE;
         }
-        return dwarf_fill_symbol(&l->frames.items[frame_index], l->module->base, Address, Displacement, Symbol);
+        return dwarf_fill_symbol(&l->frames.items[frame_index], l->module_base, Address, Displacement, Symbol);
     }
 
     return SymFromInlineContextW(hProcess, Address, InlineContext, Displacement, Symbol);

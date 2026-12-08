@@ -73,7 +73,14 @@ The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is un
    narrow functions' wide calls use a scratch arena, and the file name a line function returns
    lives in an arena reset by the next line call, as the static strings did. A PE object for
    libdwarf lives in its own arena. `outdbg.h` and `paths.h` went; mgwhelp links `sleepybase`.
-4. **dwarfstack in C with arenas.**
+4. **dwarfstack in C with arenas** (done). It became mgwhelp's `dwarf_module`, the one DWARF
+   interface (`dwarf_module_open`, `dwarf_module_find_frames`, `dwarf_module_close`; libdwarf stays
+   behind it), which appends the frames to the caller's array with their names in its arena. A
+   module, its units, their ranges and libdwarf's PE object (`dwarf_pe.c`, internal) share one
+   arena. The callback and its `DWST_*` line numbers, `dwarf_find` and the narrow paths went.
+   mgwhelp is split into interfaces and implementations: `pe` (headers, COFF symbols), `text`
+   (conversions, demangling), `modules` (processes, modules, lookups), and `mgwhelp.c` with the
+   exports alone.
 5. **libdwarf on arenas/pools**: its allocator first (per `Dwarf_Debug`), then the conventions as
    far as they pay.
 
