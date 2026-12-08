@@ -55,6 +55,7 @@ extern int g_ticks;                // --auto: counted by the heartbeat fiber
 extern int g_ready;
 extern int dpi;
 extern SleepyCapture *g_capture;   // the open capture, NULL for none
+extern int g_exit_code;            // the program's, when it ends: 1 after a command line's capture failed
 #define S(x) MulDiv((x), dpi, 96)
 
 // Opens the URL in the browser; under --auto only logs it.

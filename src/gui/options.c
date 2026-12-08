@@ -3,6 +3,7 @@
 #include "options.h"
 #include "dialogs.h"
 #include "settings.h"
+#include "cmdline.h"
 #include "filedlg.h"
 #include "logview.h"
 #include "theme.h"
@@ -36,24 +37,26 @@ Err options_dialog(HWND owner)
     if (e != OK)
         return e;
 
-    // The dialog's copy of the settings; OK hands it over.
+    // The dialog's copy of the settings in effect; OK keeps it and drops the command line's.
+    Settings cur;
+    settings_effective(&g_settings, &cur);
     Strs paths;
     array_init(&paths, &arena);
-    for (Str rest = g_settings.search_path; rest.len;) {
+    for (Str rest = cur.search_path; rest.len;) {
         int at = str_find_char(rest, L';');
         Str one = str_trim(str_sub(rest, 0, at < 0 ? rest.len : at));
         rest = at < 0 ? STR(L"") : str_sub(rest, at + 1, -1);
         if (one.len && array_push(&paths, one) != OK)
             return ERR_FULL;
     }
-    int appearance = g_settings.appearance, throttle = g_settings.throttle;
-    bool use_server = g_settings.use_server, use_wine = g_settings.use_wine, minidump = g_settings.save_minidump >= 0;
+    int appearance = cur.appearance, throttle = cur.throttle;
+    bool use_server = cur.use_server, use_wine = cur.use_wine, minidump = cur.save_minidump >= 0;
     BUF(cache, PATH_CAP);
     BUF(server, 1024);
     BUF(seconds, 12);
-    buf_put(&cache, g_settings.cache);
-    buf_put(&server, g_settings.server);
-    buf_printf(&seconds, "%d", minidump ? g_settings.save_minidump : 0);
+    buf_put(&cache, cur.cache);
+    buf_put(&server, cur.server);
+    buf_printf(&seconds, "%d", minidump ? cur.save_minidump : 0);
     BUF(status, 256);
     int sel = paths.count ? 0 : -1;
     unsigned version = 0;
@@ -211,6 +214,7 @@ Err options_dialog(HWND owner)
         s.throttle = throttle < 1 ? 1 : throttle > 100 ? 100 : throttle;
         s.appearance = appearance;
         g_settings = s;
+        g_cmdline.over = (Overrides){ 0 };
         if (settings_apply(&g_settings) != OK)
             log_line(sleepy_last_error());
         if (!g_mode_cmdline) {

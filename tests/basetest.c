@@ -1,5 +1,7 @@
-// The GUI's base layer: arenas, pools, buffers and formatting, strings, and the containers.
+// The GUI's base layer: arenas, pools, buffers and formatting, strings, and the containers; and
+// the command line.
 #include "base.h"
+#include "cmdline.h"
 
 static int failures;
 
@@ -204,6 +206,59 @@ static void test_containers(void)
     arena_release(&a);
 }
 
+#define ARGS(...) COUNTOF(((wchar_t *[]){ L"sleepy", __VA_ARGS__ })), ((wchar_t *[]){ L"sleepy", __VA_ARGS__ })
+
+static void test_cmdline(void)
+{
+    Arena a;
+    if (arena_init(&a, 1 << 20) != OK)
+        return;
+    Cmdline c;
+    BUF(error, 256);
+    check(cmdline_parse(ARGS(L"/r:C:\\a b.exe x", L"/t:3", L"-o", L"out.sleepy", L"/cpuonly", L"/mt"), &a, &c, &error) == OK &&
+          str_eq(c.run, STR(L"C:\\a b.exe x")) && c.time_limit_s == 3 && str_ends(c.save, STR(L"\\out.sleepy")) &&
+          c.save.chars[1] == L':' && c.cpu_only && c.attach_mode == SLEEPY_ATTACH_MAIN_THREAD && c.delay_s == 0 &&
+          c.over.given == 0, STR(L"cmdline: /r, /t, -o with a space, switches"));
+    check(cmdline_parse(ARGS(L"/a", L"1234", L"/thread=5,6,5", L"/d5", L"--wine", L"/mingw", L"/samplerate:500",
+                             L"/usesymserver-", L"/symserver:http://x"), &a, &c, &error) == OK &&
+          c.pid == 1234 && c.nthreads == 2 && c.threads[0] == 5 && c.threads[1] == 6 && c.delay_s == 5 &&
+          c.over.given == (OV_USE_WINE | OV_THROTTLE | OV_USE_SERVER | OV_SERVER) && c.over.use_wine == 0 &&
+          c.over.throttle == 100 && c.over.use_server == 0 && str_eq(c.over.server, STR(L"http://x")) &&
+          c.time_limit_s == -1, STR(L"cmdline: /a, /thread without repeats, a glued number, overrides"));
+    check(cmdline_parse(ARGS(L"capture.sleepy", L"--auto", L"--dark", L"-v"), &a, &c, &error) == OK &&
+          str_ends(c.load, STR(L"\\capture.sleepy")) && c.autorun && c.mode == 1 && c.verbose && !c.save.len,
+          STR(L"cmdline: a file and the new GUI's switches"));
+    check(cmdline_parse(ARGS(L"/r:x", L"/?"), &a, &c, &error) == OK && c.help, STR(L"cmdline: /? asks for help"));
+    const struct { int argc; wchar_t **argv; Str says; } bad[] = {
+        { ARGS(L"/t:0"), STR_INIT(L"at least 1 second") },
+        { ARGS(L"/a:1", L"/thread:1234,"), STR_INIT(L"Malformed thread ID") },
+        { ARGS(L"/r:x", L"/thread:1"), STR_INIT(L"needs /a") },
+        { ARGS(L"/r:x", L"/a:1"), STR_INIT(L"cannot be used together") },
+        { ARGS(L"/r:x", L"/i:y"), STR_INIT(L"cannot be used together") },
+        { ARGS(L"/x"), STR_INIT(L"Unknown option") },
+        { ARGS(L"/o"), STR_INIT(L"requires a value") },
+        { ARGS(L"/d:abc"), STR_INIT(L"not a correct numeric value") },
+        { ARGS(L"/a:abc"), STR_INIT(L"Not valid process id") },
+        { ARGS(L"a.sleepy", L"b.sleepy"), STR_INIT(L"Unexpected parameter") },
+    };
+    bool all = true;
+    for (int i = 0; i < COUNTOF(bad); i++) {
+        buf_clear(&error);
+        bool ok = cmdline_parse(bad[i].argc, bad[i].argv, &a, &c, &error) == ERR_FORMAT &&
+                  str_find(buf_str(&error), bad[i].says) >= 0;
+        if (!ok)
+            out_printf("  case %d: %.*ls", i, STR_ARG(buf_str(&error)));
+        all &= ok;
+    }
+    check(all, STR(L"cmdline: wx's errors"));
+    BUF(usage, 8192);
+    cmdline_usage(&usage);
+    check(!usage.over && str_find(buf_str(&usage), STR(L"  /thread:<tid,...>")) >= 0 &&
+          str_find(buf_str(&usage), STR(L"/usesymserver[-]")) >= 0 && str_find(buf_str(&usage), STR(L"/auto")) < 0,
+          STR(L"cmdline: the usage lists wx's options, not the test switches"));
+    arena_release(&a);
+}
+
 int main(void)
 {
     out_init();
@@ -211,6 +266,7 @@ int main(void)
     test_buf();
     test_str();
     test_containers();
+    test_cmdline();
     out_printf("%d check(s) failed", failures);
     return failures != 0;
 }

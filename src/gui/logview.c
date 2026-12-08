@@ -1,6 +1,7 @@
 // The Log page. The core logs from any thread: its lines wait in a locked queue whose text lives
 // in an arena; the UI thread is woken once per batch, appends them, and resets the arena.
 #include "logview.h"
+#include "cmdline.h"
 
 enum { QUEUE_ARENA = 4 << 20, SCRATCH_ARENA = 1 << 20 };
 
@@ -41,6 +42,8 @@ void log_line(Str s)
             buf_printf(&echo, "-- log: %.*ls", STR_ARG(s));
             out_buf(&echo);
         }
+    } else if ((g_cmdline.run.len || g_cmdline.pid) && !g_cmdline.quiet) {
+        out_line(s);   // as wx: a capture started by /r or /a logs to the console
     }
 }
 

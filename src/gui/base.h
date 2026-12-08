@@ -186,8 +186,8 @@ static inline void bytes_clear(Bytes *b) { b->len = 0; b->over = false; }
 
 // ---- Console output (the --auto verdicts and diagnostics) ------------------------------
 
-// Uses the console the program was started from, if any.
-void out_init(void);
+// Uses the standard output or the console the program was started from; false for neither.
+bool out_init(void);
 void out_line(Str s);
 static inline void out_buf(const Buf *b) { out_line(buf_str(b)); }
 // One line, cut at 1024.

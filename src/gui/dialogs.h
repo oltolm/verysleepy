@@ -7,7 +7,8 @@
 enum { POPUP_ABOUT, POPUP_INFO, POPUP_ERROR };
 
 // Shows a popup over the newest pane dialog, else the main window, and waits until it is closed. About: heading is the bold
-// line and body is SysLink markup. The others: body is plain text, lines separated by \r\n.
+// line and body is SysLink markup. The others: body is plain text, lines separated by \r\n. /q: no
+// POPUP_ERROR.
 void popup(int kind, Str title, Str heading, Str body);
 // Fiber: the About command.
 Err about_fiber(void *arg);

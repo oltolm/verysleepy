@@ -5,6 +5,7 @@
 #include "logview.h"
 #include "appinfo.h"
 #include "version.h"
+#include "cmdline.h"
 
 HWND volatile g_pane_dialog;
 static Link dialogs = { &dialogs, &dialogs };
@@ -15,6 +16,8 @@ static Link dialogs = { &dialogs, &dialogs };
 
 void popup(int kind, Str title, Str heading, Str body)
 {
+    if (kind == POPUP_ERROR && g_cmdline.quiet)   // /q: no error messages
+        return;
     HINSTANCE inst = GetModuleHandleW(NULL);
     bool about = kind == POPUP_ABOUT;
     // Terminated copies for the windows; on the fiber's stack, as the popup waits. Cut when too long.

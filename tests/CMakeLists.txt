@@ -102,12 +102,36 @@ add_test(NAME rejects_run_with_attach COMMAND $<TARGET_FILE:capturetest>
   --sleepy $<TARGET_FILE:sleepy_com> --target $<TARGET_FILE:spinsleep> --mode run
   --arg /a:1 --out unused.sleepy --exit 255 --timeout 15)
 
+# The same through the new GUI's command line. --test-settings: its settings go to a test key,
+# removed at exit, not the user's.
+set(NG_TEST $<TARGET_FILE:capturetest> --sleepy $<TARGET_FILE:verysleepy-ng> --arg --test-settings)
+foreach(mode run attach)
+  add_test(NAME ng_${mode}_all_threads COMMAND ${NG_TEST} --target $<TARGET_FILE:spinsleep> --arg /t:3
+    --mode ${mode} --out ng_${mode}_all_threads.sleepy
+    --share spin=0.8..1.1 --share half=0.8..1.1 --share sleep1=0.8..1.1
+    --share blocked=0.8..1.1 --share main=0.8..1.1 --share late=0.4..1.1
+    --frame spin=spin --frame half=half --frame late=spinUnnamed
+    --share plugin=0.15..1.1 --chain plugin=pluginSpin/callPlugin
+    --module pluginSpin=spinlib --module callPlugin=spinsleep)
+endforeach()
+add_test(NAME ng_run_cpuonly COMMAND ${NG_TEST} --target $<TARGET_FILE:spinsleep> --arg /t:3 --mode run
+  --arg /cpuonly --out ng_run_cpuonly.sleepy
+  --share spin=0.3..1.1 --ratio half/spin=0.3..0.8 --ratio sleep1/spin=0..0.05)
+add_test(NAME ng_run_main_thread COMMAND ${NG_TEST} --target $<TARGET_FILE:spinsleep> --arg /t:3 --mode run
+  --arg /mt --out ng_run_main_thread.sleepy --only main --share main=0.8..1.1)
+add_test(NAME ng_rejects_zero_time_limit COMMAND ${NG_TEST} --mode none --arg /t:0 --out unused.sleepy
+  --exit 255 --timeout 15)
+add_test(NAME ng_rejects_malformed_thread COMMAND ${NG_TEST} --mode none --arg /a:1 --arg /thread:1234,
+  --out unused.sleepy --exit 255 --timeout 15)
+add_test(NAME ng_rejects_run_with_attach COMMAND ${NG_TEST} --target $<TARGET_FILE:spinsleep> --mode run
+  --arg /a:1 --out unused.sleepy --exit 255 --timeout 15)
+
 # Each test profiles a busy target; running them side by side skews the shares.
 get_property(capture_tests DIRECTORY PROPERTY TESTS)
 set_tests_properties(${capture_tests} PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 
-# The new GUI's base layer (arenas, strings, containers), on its own.
-add_executable(basetest basetest.c ${PROJECT_SOURCE_DIR}/src/gui/base.c)
+# The new GUI's base layer (arenas, strings, containers) and its command line, on their own.
+add_executable(basetest basetest.c ${PROJECT_SOURCE_DIR}/src/gui/base.c ${PROJECT_SOURCE_DIR}/src/gui/cmdline.c)
 set_target_properties(basetest PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON)
 target_include_directories(basetest PRIVATE ${PROJECT_SOURCE_DIR}/src/gui ${PROJECT_SOURCE_DIR}/src/core)
 target_compile_definitions(basetest PRIVATE UNICODE _UNICODE)

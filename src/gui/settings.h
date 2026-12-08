@@ -34,7 +34,9 @@ Err settings_save(const Settings *s, bool test);
 Err settings_key_time(bool test, FILETIME *out);
 // Deletes the test key and everything below it; true when it is gone.
 bool settings_delete_test(void);
-// Hands the symbol and capture settings to the core: sleepy_init the first time.
+// s with the command line's overrides (g_cmdline.over) in place: what this run uses.
+void settings_effective(const Settings *s, Settings *out);
+// Hands the symbol and capture settings in effect to the core: sleepy_init the first time.
 Err settings_apply(const Settings *s);
 
 // Moves the file to the front of the list, at most MAX_RECENT; a path compares case-insensitively.

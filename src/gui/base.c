@@ -350,16 +350,17 @@ const char *bytes_cstr(Bytes *b)
 static HANDLE out_handle;
 static bool out_console;
 
-void out_init(void)
+bool out_init(void)
 {
     HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
     if ((!h || h == INVALID_HANDLE_VALUE) && AttachConsole(ATTACH_PARENT_PROCESS))
         h = CreateFileW(L"CONOUT$", GENERIC_WRITE, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     if (!h || h == INVALID_HANDLE_VALUE)
-        return;
+        return false;
     DWORD mode;
     out_handle = h;
     out_console = GetConsoleMode(h, &mode);
+    return true;
 }
 
 void out_line(Str s)

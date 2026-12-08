@@ -9,6 +9,7 @@
 #include "open.h"
 #include "appinfo.h"
 #include "options.h"
+#include "cmdline.h"
 
 volatile int g_picker_refreshes, g_sessions_done, g_session_state = -1;
 
@@ -16,9 +17,11 @@ enum { REQ_NONE, REQ_ATTACH, REQ_LAUNCH };
 enum { WORK_REFRESH, WORK_DOWNLOAD };
 enum { COMMAND_CAP = 4096, SETTLE_MS = 200, UPDATE_MS = 1000 };
 
-// What the picker asks for; the texts and threads are in the caller's arena.
+// What the picker or the command line asks for; the texts and threads are in the caller's arena.
 typedef struct {
     int kind;
+    bool console;                       // the command line's: errors go to the console, not a popup
+    int delay_s;
     int time_limit_s;                   // -1: none
     unsigned pid;                       // attach
     bool follow;
@@ -317,6 +320,7 @@ static bool launch_dialog(HWND owner, Arena *arena, Request *rq, Err *err)
                 return false;
             }
             rq->kind = REQ_LAUNCH;
+            rq->delay_s = g_cmdline.delay_s;   // as wx: /d applies to a launch from the picker too
             return true;
         }
     }
@@ -595,29 +599,37 @@ static void session_notify(void *ctx)
     PostMessageW((HWND)ctx, WM_APP_SESSION, 0, 0);
 }
 
-// *again: it failed or was aborted, and the picker shows again.
-static Err capture(const Request *rq, bool *again)
+// *done: the finished session, the caller's; NULL when it failed (*failed) or was aborted.
+static Err capture(const Request *rq, SleepySession **done, bool *failed)
 {
-    *again = true;
+    *done = NULL;
+    *failed = false;
     Dialog d DEFER(defer_dialog) = { 0 };
     Err e = dialog_open(g_main, STR(L"" APPNAME L" - profiling"), 440, 110, true, &d);
     if (e != OK)
         return e;
     SleepySession *s = NULL;
     SleepyErr se = rq->kind == REQ_LAUNCH
-        ? sleepy_session_launch(&(SleepyLaunchOptions){ rq->command, rq->cwd, 0, rq->time_limit_s }, session_notify, d.hwnd, &s)
-        : sleepy_session_attach(&(SleepyAttachOptions){ rq->pid, rq->follow, 0, rq->time_limit_s, rq->ntids, rq->tids },
-                                session_notify, d.hwnd, &s);
+        ? sleepy_session_launch(&(SleepyLaunchOptions){ rq->command, rq->cwd, rq->delay_s, rq->time_limit_s },
+                                session_notify, d.hwnd, &s)
+        : sleepy_session_attach(&(SleepyAttachOptions){ rq->pid, rq->follow, rq->delay_s, rq->time_limit_s, rq->ntids,
+                                                        rq->tids }, session_notify, d.hwnd, &s);
     if (se != SLEEPY_OK) {
         dialog_close(&d);
         d.hwnd = NULL;
         log_line(sleepy_last_error());
-        popup(POPUP_ERROR, STR(L"" APPNAME), STR(L""), sleepy_last_error());
+        if (!rq->console)
+            popup(POPUP_ERROR, STR(L"" APPNAME), STR(L""), sleepy_last_error());
+        else if (!g_cmdline.quiet)
+            out_line(sleepy_last_error());
         g_sessions_done++;
+        *failed = true;
         return OK;
     }
     const UiId id_text = ui_id(STR(L"text")), id_bar = ui_id(STR(L"bar")), id_pause = ui_id(STR(L"pause")),
-               id_gap = ui_id(STR(L"gap")), id_stop = ui_id(STR(L"stop")), id_abort = ui_id(STR(L"abort"));
+               id_gap = ui_id(STR(L"gap")), id_skip = ui_id(STR(L"skip")), id_stop = ui_id(STR(L"stop")),
+               id_abort = ui_id(STR(L"abort"));
+    bool skipped = false;
     const Want wants[] = {
         { d.hwnd, WM_APP_SESSION, WM_APP_SESSION, 0 },
         { d.hwnd, WM_CLOSE, WM_CLOSE, 0 },
@@ -657,6 +669,11 @@ static Err capture(const Request *rq, bool *again)
         ui_enabled(p, true);
         ui_width(p, UI_GROW(1));
         ui_label(p, id_gap, STR(L""));
+        bool skip = false;
+        if (rq->delay_s > 0 && st.state == SLEEPY_STARTING) {
+            ui_enabled(p, !skipped);
+            skip = ui_button(p, id_skip, STR(L"S&kip"));
+        }
         ui_enabled(p, st.state != SLEEPY_SAVING);
         bool stop = ui_button(p, id_stop, STR(L"&Stop"));
         ui_enabled(p, true);
@@ -669,11 +686,15 @@ static Err capture(const Request *rq, bool *again)
 
         if (pause)
             sleepy_session_pause(s, !st.paused);
+        if (skip) {
+            sleepy_session_skip_delay(s);
+            skipped = true;
+        }
         if (stop)
             sleepy_session_stop(s);
         if (abort)
             sleepy_session_cancel(s);
-        if (pause || stop || abort)
+        if (pause || skip || stop || abort)
             ui_redraw(p);
         Msg *m;
         if (ui_next(p, WANTS(wants), &m) != OK) {
@@ -689,16 +710,19 @@ static Err capture(const Request *rq, bool *again)
     d.hwnd = NULL;
     g_sessions_done++;
     if (st.state == SLEEPY_DONE) {
-        *again = false;
-        PostMessageW(g_main, WM_APP_JOB_REQ, JOB_SESSION, (LPARAM)s);   // open.c opens it and frees the session
+        *done = s;
         return OK;
     }
     if (st.state == SLEEPY_FAILED) {
+        *failed = true;
         BUF(reason, 1024);   // the text goes with the session
         buf_put(&reason, st.text.len ? st.text : STR(L"The capture failed."));
         log_line(buf_str(&reason));
         sleepy_session_free(s);
-        popup(POPUP_ERROR, STR(L"" APPNAME), STR(L""), buf_str(&reason));
+        if (!rq->console)
+            popup(POPUP_ERROR, STR(L"" APPNAME), STR(L""), buf_str(&reason));
+        else if (!g_cmdline.quiet)
+            out_buf(&reason);
         return OK;
     }
     sleepy_session_free(s);
@@ -709,29 +733,66 @@ Err profile_fiber(void *arg)
 {
     (void)arg;
     const Want wants[] = { { g_main, WM_APP_PICKER, WM_APP_PICKER, 0 } };
-    for (;;) {
-        if (!ui_wait(WANTS(wants)))
+    // /r or /a: that capture first, without the picker.
+    bool from_cmdline = g_cmdline.run.len || g_cmdline.pid;
+    for (;; from_cmdline = false) {
+        if (!from_cmdline && !ui_wait(WANTS(wants)))
             return OK;
         for (bool again = true; again;) {
             Arena arena DEFER(defer_arena_release) = { 0 };
             if (arena_init(&arena, 1 << 20) != OK)
                 break;
             Request rq = { 0 };
-            Err e = picker(&arena, &rq);
-            if (e == ERR_CANCELLED)
-                return OK;
-            if (e != OK) {
-                log_line(STR(L"could not show the picker"));
-                break;
+            Err e = OK;
+            if (from_cmdline) {
+                // As wx: no new threads followed; /thread names them, else the attach mode chooses.
+                rq = (Request){ .kind = g_cmdline.run.len ? REQ_LAUNCH : REQ_ATTACH, .console = true,
+                                .delay_s = g_cmdline.delay_s, .time_limit_s = g_cmdline.time_limit_s,
+                                .pid = g_cmdline.pid, .ntids = g_cmdline.nthreads, .tids = g_cmdline.threads,
+                                .command = g_cmdline.run, .cwd = STR(L"") };
+            } else {
+                e = picker(&arena, &rq);
+                if (e == ERR_CANCELLED)
+                    return OK;
+                if (e != OK) {
+                    log_line(STR(L"could not show the picker"));
+                    break;
+                }
+                if (rq.kind == REQ_NONE) {
+                    if (g_cmdline.save.len)
+                        PostMessageW(g_main, WM_CLOSE, 0, 0);   // /o: nothing to save, and no window to stay in
+                    break;
+                }
             }
-            if (rq.kind == REQ_NONE)
-                break;
-            e = capture(&rq, &again);
+            SleepySession *s = NULL;
+            bool failed;
+            e = capture(&rq, &s, &failed);
             if (e == ERR_CANCELLED)
                 return OK;
             if (e != OK) {
                 log_line(STR(L"could not show the capture window"));
                 break;
+            }
+            again = !s && !from_cmdline;
+            if (s && g_cmdline.save.len) {
+                // /o: saved, and the program ends without showing it.
+                if (sleepy_session_save_result(s, g_cmdline.save) != SLEEPY_OK) {
+                    g_exit_code = 1;
+                    log_line(sleepy_last_error());
+                    if (!rq.console)
+                        popup(POPUP_ERROR, STR(L"" APPNAME), STR(L""), sleepy_last_error());
+                    else if (!g_cmdline.quiet)
+                        out_line(sleepy_last_error());
+                }
+                sleepy_session_free(s);
+                PostMessageW(g_main, WM_CLOSE, 0, 0);
+                again = false;
+            } else if (s) {
+                PostMessageW(g_main, WM_APP_JOB_REQ, JOB_SESSION, (LPARAM)s);   // open.c opens it and frees the session
+            } else if (from_cmdline) {
+                // As wx: the program ends when the command line's capture does not finish.
+                g_exit_code = failed;
+                PostMessageW(g_main, WM_CLOSE, 0, 0);
             }
         }
     }

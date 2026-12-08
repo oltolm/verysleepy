@@ -1,6 +1,7 @@
 // Settings in the registry, written like wxConfig does: DWORD for numbers and flags (a negative
 // number as its two's complement), REG_SZ for text, file1..file9 for the recent files.
 #include "settings.h"
+#include "cmdline.h"
 #include "appinfo.h"
 
 Settings g_settings;
@@ -157,18 +158,41 @@ bool settings_delete_test(void)
     return RegOpenKeyExW(HKEY_CURRENT_USER, test_key, 0, KEY_READ, &key) != ERROR_SUCCESS;
 }
 
-Err settings_apply(const Settings *s)
+void settings_effective(const Settings *s, Settings *out)
+{
+    const Overrides *o = &g_cmdline.over;
+    *out = *s;
+    if (o->given & OV_SEARCH_PATH)
+        out->search_path = o->search_path;
+    if (o->given & OV_SERVER)
+        out->server = o->server;
+    if (o->given & OV_CACHE)
+        out->cache = o->cache;
+    if (o->given & OV_USE_SERVER)
+        out->use_server = o->use_server;
+    if (o->given & OV_USE_WINE)
+        out->use_wine = o->use_wine;
+    if (o->given & OV_MINIDUMP)
+        out->save_minidump = o->save_minidump;
+    if (o->given & OV_THROTTLE)
+        out->throttle = o->throttle;
+}
+
+Err settings_apply(const Settings *saved)
 {
     static bool initialized;
+    Settings s;
+    settings_effective(saved, &s);
     SleepySettings ss = {
-        .symbol_search_path = s->search_path,
-        .symbol_server = s->server,
-        .symbol_cache_dir = s->cache,
-        .use_symbol_server = s->use_server != 0,
-        .use_wine = s->use_wine != 0,
-        .save_minidump_s = s->save_minidump,
-        .throttle = s->throttle,
-        .attach_mode = SLEEPY_ATTACH_ALL_THREADS,
+        .symbol_search_path = s.search_path,
+        .symbol_server = s.server,
+        .symbol_cache_dir = s.cache,
+        .use_symbol_server = s.use_server != 0,
+        .use_wine = s.use_wine != 0,
+        .cpu_only = g_cmdline.cpu_only,
+        .save_minidump_s = s.save_minidump,
+        .throttle = s.throttle,
+        .attach_mode = (SleepyAttachMode)g_cmdline.attach_mode,
     };
     if ((initialized ? sleepy_set_settings(&ss) : sleepy_init(&ss)) != SLEEPY_OK)
         return ERR_CORE;

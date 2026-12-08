@@ -6,6 +6,7 @@
 #include "open.h"
 #include "options.h"
 #include "settings.h"
+#include "cmdline.h"
 #include "appinfo.h"
 
 // The newest pane dialog once its title is title, NULL after ms.
@@ -141,9 +142,17 @@ void profile_autotest(void)
     shot(launch, STR(L"shot-launch"), 0);
     sessions = g_sessions_done;
     jobs = g_jobs_done;
+    g_cmdline.delay_s = 60;   // as /d:60, which a launch from the picker takes too
     check(click(lpane, L"&Launch"), "the dialog's Launch is there");
     cap = wait_pane_dialog(L"" APPNAME L" - profiling", 5000);
     check(cap != NULL, "the capture window opens");
+    Sleep(500);
+    check(g_session_state == SLEEPY_STARTING && click(pane_of_dialog(cap), L"S&kip"),
+          "with a delay the capture waits, and Skip is there");
+    for (int i = 0; i < 500 && g_session_state != SLEEPY_SAMPLING; i++)
+        Sleep(10);
+    check(g_session_state == SLEEPY_SAMPLING, "Skip starts sampling (state %d)", g_session_state);
+    g_cmdline.delay_s = 0;
     Sleep(1500);
     check(click(pane_of_dialog(cap), L"&Stop"), "Stop is there");
     ended = wait_for(&g_sessions_done, sessions + 1, 30000);

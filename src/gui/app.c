@@ -15,6 +15,7 @@
 #include "appinfo.h"
 #include "ui.h"
 #include "profile.h"
+#include "cmdline.h"
 
 int g_dark = 1;
 int g_mode_forced, g_mode_cmdline;
@@ -27,6 +28,7 @@ int g_ticks;
 int g_ready;
 int dpi = 96;
 SleepyCapture *g_capture;
+int g_exit_code;
 
 Page pages[NPAGES] = {
     { STR_INIT(L"Functions"), NULL, PK_PANE }, { STR_INIT(L"Callers"), NULL, PK_LIST },
@@ -381,54 +383,76 @@ static Err create_ui(int autorun)
     menu_update();
     show_capture();
     layout();
-    ShowWindow(g_main, g_settings.maximized && !autorun ? SW_SHOWMAXIMIZED : SW_SHOW);
+    if (!g_cmdline.save.len)   // /o: the capture is saved, never shown
+        ShowWindow(g_main, g_settings.maximized && !autorun ? SW_SHOWMAXIMIZED : SW_SHOW);
     SetFocus(pages[groups[0].page[groups[0].active]].hwnd);
     return OK;
 }
 
 int main(void)
 {
-    out_init();   // the console or pipe the program was started from, if any
+    bool console = out_init();   // the console or pipe the program was started from, if any
 
     int argc;
     wchar_t **argv DEFER(defer_free_argv) = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv)
         return 1;
-    int autorun = 0, forced_mode = 0;
-    Path file = { 0 };
-    for (int i = 1; i < argc; i++) {
-        Str arg = str_from_win32(argv[i], PATH_CAP);
-        if (str_eq(arg, STR(L"--auto"))) {
-            autorun = 1;
-        } else if (str_eq(arg, STR(L"--views-only"))) {
-            g_views_only = 1;   // with --auto: only the open and view tests
-        } else if (str_eq(arg, STR(L"--profile-only"))) {
-            g_profile_only = 1;   // with --auto: only the capture flow tests
-        } else if (str_eq(arg, STR(L"--source-only"))) {
-            g_source_only = 1;   // with --auto: only the open tests and the Source view tests
-        } else if (str_eq(arg, STR(L"--light"))) {
-            g_dark = 0;
-            forced_mode = 1;
-        } else if (str_eq(arg, STR(L"--dark"))) {
-            g_dark = 1;
-            forced_mode = 1;
-        } else if (str_eq(arg, STR(L"-v"))) {
-            verbose = 1;
-        } else if (!str_starts(arg, STR(L"-"))) {
-            DWORD n = GetFullPathNameW(argv[i], PATH_CAP, file.chars, NULL);
-            file.len = n < PATH_CAP ? (int)n : 0;   // 0: failed or too long
+    Arena cmdline_arena DEFER(defer_arena_release) = { 0 };   // the command line's texts, for the whole run
+    if (arena_init(&cmdline_arena, 1 << 20) != OK)
+        return 1;
+    BUF(error, 512);
+    Err pe = cmdline_parse(argc, argv, &cmdline_arena, &g_cmdline, &error);
+    if (pe == ERR_FULL)
+        buf_put(&error, STR(L"The command line is too long."));
+    if (pe != OK || g_cmdline.help) {
+        // As wx: on the console, else in a message box; /q keeps the errors quiet.
+        BUF(text, 8192);
+        if (pe != OK)
+            buf_printf(&text, "%.*ls\r\n\r\n", STR_ARG(buf_str(&error)));
+        cmdline_usage(&text);
+        if (pe == OK || !g_cmdline.quiet) {
+            if (console)
+                out_buf(&text);
+            else
+                MessageBoxW(NULL, buf_cstr(&text), L"" APPNAME, pe == OK ? MB_ICONINFORMATION : MB_ICONERROR);
         }
+        return pe == OK ? 0 : 255;
     }
+    if (g_cmdline.load.len && g_cmdline.save.len) {
+        // /i and /o: a copy, and no window.
+        Path from, to;
+        if (path_set(&from, g_cmdline.load) == OK && path_set(&to, g_cmdline.save) == OK &&
+            CopyFileW(path_cstr(&from), path_cstr(&to), FALSE))
+            return 0;
+        BUF(text, 2 * PATH_CAP + 64);
+        buf_printf(&text, "Saving profile data: could not copy %.*ls to %.*ls (error %lu).",
+                   STR_ARG(g_cmdline.load), STR_ARG(g_cmdline.save), GetLastError());
+        if (!g_cmdline.quiet && console)
+            out_buf(&text);
+        else if (!g_cmdline.quiet)
+            MessageBoxW(NULL, buf_cstr(&text), L"" APPNAME, MB_ICONERROR);
+        return 1;
+    }
+    int autorun = g_cmdline.autorun, forced_mode = g_cmdline.mode >= 0;
+    if (forced_mode)
+        g_dark = g_cmdline.mode;
+    g_views_only = g_cmdline.views_only;
+    g_profile_only = g_cmdline.profile_only;
+    g_source_only = g_cmdline.source_only;
+    verbose = g_cmdline.verbose;
+    Path file = { 0 };
+    if (path_set(&file, g_cmdline.load) != OK)
+        file.len = 0;   // cannot happen: it is a full path shorter than PATH_CAP
 
-    // Under --auto a separate key is used and removed again; the user's own is not touched.
-    g_settings_test = autorun;
+    // Under --auto and --test-settings a separate key is used and removed again; the user's own is not touched.
+    g_settings_test = autorun || g_cmdline.test_settings;
     FILETIME real_before = { 0 };
     bool real_existed = autorun && settings_key_time(false, &real_before) == OK;
     if (settings_init() != OK || fibers_init() != OK || logview_init() != OK) {
         out_line(STR(L"startup failed: memory"));
         return 1;
     }
-    if (autorun && !settings_delete_test())
+    if (g_settings_test && !settings_delete_test())
         out_line(STR(L"-- could not clear the test key"));
     settings_defaults(&g_settings);
     if (settings_load(&g_settings, g_settings_test) != OK)
@@ -511,7 +535,7 @@ int main(void)
     if (file.len) {
         g_job_path = file;
         PostMessageW(g_main, WM_APP_JOB_REQ, JOB_OPEN, 0);
-    } else if (!autorun) {
+    } else if (!autorun && !g_cmdline.run.len && !g_cmdline.pid) {   // /r and /a: the profile fiber starts it
         PostMessageW(g_main, WM_APP_PICKER, 0, 0);
     }
     if (autorun) {
@@ -571,8 +595,10 @@ int main(void)
         if (!same || !gone)
             g_auto_failures++;
         out_printf("[auto] %d check(s) failed", g_auto_failures);
+    } else if (g_settings_test && !settings_delete_test()) {
+        out_line(STR(L"-- could not remove the test key"));
     }
     ui_shutdown();
     CoUninitialize();
-    return autorun && g_auto_failures ? 1 : 0;
+    return autorun ? g_auto_failures != 0 : g_exit_code;
 }
