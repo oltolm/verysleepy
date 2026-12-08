@@ -1036,38 +1036,6 @@ _dwarf_fill_in_rle_head(Dwarf_Debug dbg,
     /*  the context cc_rnglists_base gives the offset
         of the array. of offsets (if cc_rnglists_base_present) */
     secsize = dbg->de_debug_rnglists.dss_size;
-    if (dbg != ctx->cc_dbg) {
-        /* is_rnglistx TRUE */
-        /*  Now find the correct secondary context via
-            signature. */
-        Dwarf_CU_Context lctx = 0;
-        if (ctx->cc_signature_present) {
-            /* Looking in current dbg for the correct cu context */
-            res = _dwarf_search_for_signature(dbg,
-                ctx->cc_signature,
-                &lctx,error);
-            if (res != DW_DLV_OK) {
-                if (res == DW_DLV_NO_ENTRY) {
-                } else {
-                    _dwarf_error_string(dbg,error, DW_DLE_RLE_ERROR,
-                    "DW_DLE_RLE_ERROR: a .debug_rnglists[.dwo] "
-                    "cu context cannot be found with the "
-                    "correct signature");
-                }
-                return res;
-            } else {
-                ctx = lctx;
-            }
-        } else {
-            /*  No signature. Hopeless, I think. */
-            _dwarf_error_string(dbg,error, DW_DLE_RLE_ERROR,
-                "DW_DLE_RLE_ERROR: a .debug_rnglists[.dwo] "
-                "cu context cannot be found as there is "
-                "no signature to use");
-            return DW_DLV_ERROR;
-        }
-    }
-
     /* A */
     if (ctx->cc_rnglists_base_present) {
         offset_in_rnglists = ctx->cc_rnglists_base;
@@ -1256,41 +1224,8 @@ dwarf_rnglists_get_rle_head(
     ctx = attr->ar_cu_context;
     dbg =  ctx->cc_dbg;
 
-    if (theform == DW_FORM_rnglistx) {
-        is_rnglistx = TRUE;
-    }
     CHECK_DBG(dbg,error,
         "dwarf_rnglists_get_rle_head() via attribute");
-
-    if (is_rnglistx) {
-        if (ctx->cc_rnglists_base_present ||
-            dbg->de_rnglists_context_count == 1) {
-            /*  leave on primary.
-                WARNING: It is not clear whether
-                looking for a context count of 1
-                is actually correct, but it
-                seems to work. */
-        } else if (DBG_HAS_SECONDARY(dbg)){
-            dbg = dbg->de_secondary_dbg;
-            CHECK_DBG(dbg,error,
-                "dwarf_rnglists_get_rle_head() via attribute(sec)");
-        }
-    } else {
-        /*  attr_val is .debug_rnglists section global offset
-            of a range list*/
-        if (!dbg->de_debug_rnglists.dss_size ||
-            attr_val >= dbg->de_debug_rnglists.dss_size) {
-            if (DBG_HAS_SECONDARY(dbg)) {
-                dbg = dbg->de_secondary_dbg;
-                CHECK_DBG(dbg,error,
-                    "dwarf_rnglists_get_rle_head() "
-                    "via attribute(secb)");
-            } else {
-                /*  There is an error to be
-                    generated later */
-            }
-        }
-    }
 
     res = _dwarf_load_section(dbg,
         &dbg->de_debug_rnglists,

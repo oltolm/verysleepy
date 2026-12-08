@@ -31,7 +31,6 @@
 #include <config.h>
 
 #include <stdio.h>  /* stderr fflush() fprintf() */
-#include <stdlib.h> /* calloc() */
 
 
 #include "dwarf.h"
@@ -72,89 +71,26 @@
 */
 
 void
-_dwarf_error_destructor(void *m)
-{
-    Dwarf_Error er = (Dwarf_Error)m;
-    dwarfstring *erm = (dwarfstring *)er->er_msg;
-    if (! erm) {
-        return;
-    }
-    dwarfstring_destructor(erm);
-    free(erm);
-    er->er_msg = 0;
-}
-
-void
 _dwarf_error(Dwarf_Debug dbg, Dwarf_Error * error,
     Dwarf_Signed errval)
 {
     _dwarf_error_string(dbg,error,errval,0);
 }
 
-/*  Errors are all added to the de_primary_dbg, never to
-    de_secondary_dbg. */
 void
 _dwarf_error_string(Dwarf_Debug dbg, Dwarf_Error * error,
     Dwarf_Signed errval,char *msg)
 {
-    Dwarf_Error errptr = 0;
-
     /*  Allow NULL dbg on entry, since sometimes that
         can happen and we want to report the upper-level
         error, not the null dbg error. */
     if (error) {
-        /*  If dbg is NULL, use the alternate error struct. However,
-            this will overwrite the earlier error. */
-        if (dbg) {
-            /*  ERRORs are always associated with
-                de_primary_dbg so they can be returned
-                up the tree of calls on the stack
-                safely.  */
-            errptr =
-                (Dwarf_Error) _dwarf_get_alloc(dbg->de_errors_dbg,
-                    DW_DLA_ERROR, 1);
-            if (!errptr) {
-                errptr = &_dwarf_failsafe_error;
-                errptr->er_static_alloc = DE_STATIC;
-            } else {
-                errptr->er_static_alloc = DE_STANDARD;
-            }
-        } else {
-            /*  We have no dbg to work with. dwarf_init
-                failed. We hack
-                up a special area. */
-            errptr = _dwarf_special_no_dbg_error_malloc();
-            if (!errptr) {
-                errptr = &_dwarf_failsafe_error;
-                errptr->er_static_alloc = DE_STATIC;
-            }
-
-        }
-
-        errptr->er_errval = errval;
-        if (msg && errptr->er_static_alloc != DE_STATIC) {
-            dwarfstring *em = 0;
-
-            em = (dwarfstring *)calloc(1,sizeof(dwarfstring));
-            if (em) {
-                dwarfstring_constructor(em);
-                dwarfstring_append(em,msg);
-                errptr->er_msg = (void*)em;
-            }
-        }
-        *error = errptr;
+        *error = _dwarf_make_error(dbg, errval, msg);
         return;
     }
-
     if (dbg  && dbg->de_errhand != NULL) {
-        errptr = (Dwarf_Error) _dwarf_get_alloc(dbg->de_errors_dbg,
-            DW_DLA_ERROR, 1);
-        if (errptr == NULL) {
-            errptr = &_dwarf_failsafe_error;
-            errptr->er_static_alloc = DE_STATIC;
-        }
-        errptr->er_errval = errval;
-        dbg->de_errhand(errptr, dbg->de_errors_dbg->de_errarg);
+        dbg->de_errhand(_dwarf_make_error(dbg, errval, msg),
+            dbg->de_errarg);
         return;
     }
     fflush(stderr);
@@ -193,7 +129,7 @@ dwarf_errmsg(Dwarf_Error error)
         return "Dwarf_Error is NULL";
     }
     if (error->er_msg) {
-        return dwarfstring_string(error->er_msg);
+        return error->er_msg;
     }
     return  dwarf_errmsg_by_number(error->er_errval);
 }

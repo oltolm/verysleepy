@@ -842,27 +842,7 @@ _dwarf_look_in_local_and_tied_by_index(
 
     res2 = _dwarf_extract_address_from_debug_addr(dbg,
         context, index, return_addr, error);
-    if (res2 != DW_DLV_OK) {
-        if (res2 == DW_DLV_ERROR &&
-            error && dwarf_errno(*error) ==
-            DW_DLE_MISSING_NEEDED_DEBUG_ADDR_SECTION
-            && dbg->de_tied_data.td_tied_object) {
-            /* see also DBG_HAS_SECONDARY macro */
-            int res3 = 0;
-
-            /*  We do not want to leak error structs... */
-            /* *error safe */
-            dwarf_dealloc_error(dbg,*error);
-            *error = 0; /* *error safe */
-            /*  Any error is returned on dbg,
-                not tieddbg. */
-            res3 = _dwarf_get_addr_from_tied(dbg,
-                context,index,return_addr,error);
-            return res3;
-        }
-        return res2;
-    }
-    return DW_DLV_OK;
+    return res2;
 }
 
 /*  ASSERT:
@@ -969,90 +949,6 @@ dwarf_lowpc(Dwarf_Die die,
         "DW_AT_low_pc data unavailable",
         return_addr,error);
     return res;
-}
-
-/*  Only a few values are inherited from the tied
-    file. Not rnglists or loclists base offsets?
-    merging into main context (dwp) from tieddbg (Skeleton).
-    and returning a pointer to the tiedcontext created here.
-    (such contexts are freed by dwarf_finish on the tied
-    object file).
-*/
-int
-_dwarf_merge_all_base_attrs_of_cu_die(Dwarf_CU_Context context,
-    Dwarf_Debug tieddbg,
-    Dwarf_CU_Context *tiedcontext_out,
-    Dwarf_Error *error)
-{
-    Dwarf_CU_Context tiedcontext = 0;
-    int res = 0;
-
-    if (!tieddbg) {
-        return DW_DLV_NO_ENTRY;
-    }
-    if (!context->cc_signature_present) {
-        return DW_DLV_NO_ENTRY;
-    }
-    res = _dwarf_search_for_signature(tieddbg,
-        context->cc_signature,
-        &tiedcontext,
-        error);
-    if ( res == DW_DLV_ERROR) {
-        return res;
-    }
-    if ( res == DW_DLV_NO_ENTRY) {
-        return res;
-    }
-    if (tiedcontext->cc_low_pc_present) {
-        /*  A dwo/dwp will not have this, merge from tied
-            Needed for rnglists/loclists
-        */
-        context->cc_low_pc_present =
-            tiedcontext->cc_low_pc_present;
-        context->        cc_low_pc =
-            tiedcontext->cc_low_pc;
-    }
-
-    if (tiedcontext->cc_base_address_present) {
-        context->cc_base_address_present =
-            tiedcontext->cc_base_address_present;
-        context->        cc_base_address =
-            tiedcontext->cc_base_address;
-    }
-    if (tiedcontext->cc_addr_base_offset_present) {
-        /*  This is a base-offset, not an address. */
-        context->        cc_addr_base_offset_present =
-            tiedcontext->cc_addr_base_offset_present;
-        context->        cc_addr_base_offset=
-            tiedcontext->cc_addr_base_offset;
-    }
-    if (context->cc_version_stamp == DW_CU_VERSION4 ||
-        context->cc_version_stamp == DW_CU_VERSION5)  {
-        if (!context->cc_ranges_base_present) {
-            context->cc_ranges_base_present=
-                tiedcontext->cc_ranges_base_present;
-            context->cc_ranges_base=
-                tiedcontext->cc_ranges_base;
-        }
-    }
-    if (!context->cc_str_offsets_tab_present) {
-        context->        cc_str_offsets_tab_present =
-            tiedcontext->cc_str_offsets_tab_present;
-        context->        cc_str_offsets_header_offset=
-            tiedcontext->cc_str_offsets_header_offset;
-        context->        cc_str_offsets_tab_to_array=
-            tiedcontext->cc_str_offsets_tab_to_array;
-        context->        cc_str_offsets_table_size=
-            tiedcontext->cc_str_offsets_table_size;
-        context->        cc_str_offsets_version=
-            tiedcontext->cc_str_offsets_version;
-        context->        cc_str_offsets_offset_size=
-            tiedcontext->cc_str_offsets_offset_size;
-    }
-    if (tiedcontext_out) {
-        *tiedcontext_out = tiedcontext;
-    }
-    return DW_DLV_OK;
 }
 
 /*  Goes to the CU die and finds the DW_AT_GNU_addr_base
@@ -1174,75 +1070,6 @@ dwarf_highpc_b(Dwarf_Die die,
     if (return_class) {
         *return_class = class;
     }
-    return DW_DLV_OK;
-}
-
-/* The dbg and context here are a file with DW_FORM_addrx
-    but missing .debug_addr. So go to the tied file
-    and using the signature from the current context
-    locate the target CU in the tied file Then
-    get the address.
-
-*/
-int
-_dwarf_get_addr_from_tied(Dwarf_Debug primary_dbg,
-    Dwarf_CU_Context context,
-    Dwarf_Unsigned index,
-    Dwarf_Addr *addr_out,
-    Dwarf_Error*error)
-{
-    Dwarf_Debug tieddbg = 0;
-    int res = 0;
-    Dwarf_Addr local_addr = 0;
-    Dwarf_CU_Context tiedcontext = 0;
-    Dwarf_Unsigned addrtabsize = 0;
-
-    if (!context->cc_signature_present) {
-        _dwarf_error(primary_dbg, error,
-            DW_DLE_NO_SIGNATURE_TO_LOOKUP);
-        return  DW_DLV_ERROR;
-    }
-    if (!DBG_HAS_SECONDARY(primary_dbg)) {
-        _dwarf_error(primary_dbg, error,
-            DW_DLE_NO_TIED_ADDR_AVAILABLE);
-        return  DW_DLV_ERROR;
-    }
-    tieddbg = primary_dbg->de_secondary_dbg;
-    res = _dwarf_search_for_signature(tieddbg,
-        context->cc_signature,
-        &tiedcontext,
-        error);
-    if (res == DW_DLV_ERROR) {
-        return res;
-    }
-    if ( res == DW_DLV_NO_ENTRY) {
-        return res;
-    }
-    /* We have .debug_addr */
-    addrtabsize = tieddbg->de_debug_addr.dss_size;
-    if ( (index > tieddbg->de_filesize ||
-        index > addrtabsize ||
-        (index*tiedcontext->cc_address_size) > addrtabsize)) {
-        _dwarf_error_string(primary_dbg,error,
-            DW_DLE_ATTR_FORM_OFFSET_BAD,
-            "DW_DLE_ATTR_FORM_OFFSET_BAD "
-            "Looking for an index from an addr FORM "
-            "we find an impossibly large index value for the tied "
-            "object. Corrupt DWARF");
-        return DW_DLV_ERROR;
-    }
-    res = _dwarf_extract_address_from_debug_addr(tieddbg,
-        tiedcontext,
-        index,
-        &local_addr,
-        error);
-    if ( res == DW_DLV_ERROR) {
-        return res;
-    }
-    if ( res == DW_DLV_NO_ENTRY) {
-        return res;
-    }
-    *addr_out = local_addr;
     return DW_DLV_OK;
 }
 

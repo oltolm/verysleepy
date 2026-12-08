@@ -33,8 +33,6 @@ add_library(dwarf STATIC
   ${libdwarf}/dwarf_setup_sections.c
   ${libdwarf}/dwarf_string.c
   ${libdwarf}/dwarf_str_offsets.c
-  ${libdwarf}/dwarf_tied.c
-  ${libdwarf}/dwarf_tsearchhash.c
   ${libdwarf}/dwarf_util.c
   ${libdwarf}/dwarf_xu_index.c
 )

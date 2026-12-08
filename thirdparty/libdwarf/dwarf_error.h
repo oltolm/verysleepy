@@ -47,7 +47,7 @@ void _dwarf_error_string(Dwarf_Debug dbg, Dwarf_Error * error,
 #define DE_MALLOC 2   /* Using malloc space */
 struct Dwarf_Error_s {
     Dwarf_Signed er_errval;
-    void       * er_msg;
+    char       * er_msg;   /* NULL, or follows the struct */
 
     /*  If non-zero the Dwarf_Error_s struct is not malloc'd.
         To aid when malloc returns NULL.

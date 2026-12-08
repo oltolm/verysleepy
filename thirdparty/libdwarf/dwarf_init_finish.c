@@ -44,7 +44,6 @@
 #include "dwarf_alloc.h"
 #include "dwarf_error.h"
 #include "dwarf_util.h"
-#include "dwarf_tsearch.h"
 #include "dwarf_memcpy_swap.h"
 #include "dwarf_string.h"
 #include "dwarf_secname_ck.h"
@@ -74,10 +73,6 @@
 #ifndef SHT_REL
 #define SHT_REL 9
 # endif
-/*  For COMDAT GROUPS. Guarantees we can compile. We hope. */
-#ifndef SHT_GROUP
-#define SHT_GROUP 17
-#endif
 
 #ifndef SHF_COMPRESSED
 /*  This from ubuntu xenial. Is in top of trunk binutils
@@ -293,186 +288,9 @@ this_section_dwarf_relevant(const char *scn_name,
     return FALSE;
 }
 
-/*  This assumes any non-Elf object files have no SHT_GROUP
-    sections. So this code will not be invoked on non-Elf objects.
-    One supposes this is unlikely to match any non-Elf
-    version of COMDAT. */
-static int
-insert_sht_list_in_group_map(Dwarf_Debug dbg,
-    struct Dwarf_Obj_Access_Section_a_s *doas,
-    unsigned comdat_group_number,
-    unsigned section_number,
-    Dwarf_Unsigned section_count,
-    struct Dwarf_Obj_Access_Interface_a_s * obj,
-    unsigned *did_add_map,
-    Dwarf_Error *error)
-{
-    struct Dwarf_Section_s secdata;
-    Dwarf_Small * data = 0;
-    int           res = 0;
-    Dwarf_Small*  secend = 0;
-
-    memset(&secdata,0,sizeof(secdata));
-    secdata.dss_size =      doas->as_size;
-    secdata.dss_entrysize = doas->as_entrysize;
-    secdata.dss_group_number = 1; /* arbitrary. */
-    secdata.dss_index     = section_number;
-    secdata.dss_name      = ".group";
-    secdata.dss_standard_name = ".group";
-    secdata.dss_number = section_number;
-    secdata.dss_ignore_reloc_group_sec = TRUE;
-    res = _dwarf_load_section(dbg,&secdata,error);
-    if (res != DW_DLV_OK) {
-        _dwarf_malloc_section_free(dbg, &secdata);
-        return res;
-    }
-    if (!secdata.dss_data) {
-        _dwarf_error(dbg,error,DW_DLE_GROUP_INTERNAL_ERROR);
-        return DW_DLV_ERROR;
-    }
-    if (doas->as_entrysize != 4) {
-        _dwarf_malloc_section_free(dbg, &secdata);
-        _dwarf_error(dbg,error,DW_DLE_GROUP_INTERNAL_ERROR);
-        return DW_DLV_ERROR;
-    }
-    /*  So now pick up the data in dss_data.
-        It is an array of 32 bit fields.
-        Entry zero is just a constant 1.
-        Each additional is a section number. */
-    data = secdata.dss_data;
-    secend = data + secdata.dss_size;
-    {
-        Dwarf_Unsigned i = 1;
-        Dwarf_Unsigned count = doas->as_size/doas->as_entrysize;
-        Dwarf_Unsigned  fval = 0;
-
-        /*  The fields treatments with  regard
-            to endianness is unclear.  In any case a single
-            bit should be on, as 0x01000000
-            without any endiannes swapping.
-            Or so it seems given limited evidence.
-            We read with length checking and allow the
-            reader to byte swap and then fix things.
-            At least one test case has big-endian
-            data but little-endian SHT_GROUP data. */
-        if ((data+DWARF_32BIT_SIZE) > secend) {
-            /* Duplicates the check in READ_UNALIGNED_CK
-                so we can free allocated memory bere. */
-            _dwarf_malloc_section_free(dbg, &secdata);
-            _dwarf_error(dbg,error,DW_DLE_GROUP_INTERNAL_ERROR);
-            return DW_DLV_ERROR;
-        }
-        READ_UNALIGNED_CK(dbg,fval,Dwarf_Unsigned,
-            data,
-            DWARF_32BIT_SIZE,
-            error,
-            secend);
-        if (fval != 1 && fval != 0x1000000) {
-            /*  Could be corrupted elf object. */
-            _dwarf_malloc_section_free(dbg, &secdata);
-            _dwarf_error(dbg,error,DW_DLE_GROUP_INTERNAL_ERROR);
-            return DW_DLV_ERROR;
-        }
-
-        data = data + doas->as_entrysize;
-        for (i = 1 ; i < count ; ++i) {
-            Dwarf_Unsigned  val = 0;
-
-            if ((data+DWARF_32BIT_SIZE) > secend) {
-                /* Duplicates the check in READ_UNALIGNED_CK
-                    so we can free allocated memory bere. */
-                _dwarf_malloc_section_free(dbg, &secdata);
-                _dwarf_error(dbg,error,DW_DLE_GROUP_INTERNAL_ERROR);
-                return DW_DLV_ERROR;
-            }
-            READ_UNALIGNED_CK(dbg,val,Dwarf_Unsigned,
-                data,
-                DWARF_32BIT_SIZE,
-                error,
-                secend);
-            if (val > section_count) {
-                /*  Might be confused endianness by
-                    the compiler generating the SHT_GROUP.
-                    This is pretty horrible. */
-                Dwarf_Unsigned valr = 0;
-                _dwarf_memcpy_swap_bytes(&valr,&val,
-                    DWARF_32BIT_SIZE);
-                if (valr > section_count) {
-                    _dwarf_malloc_section_free(dbg, &secdata);
-                    _dwarf_error(dbg,error,
-                        DW_DLE_GROUP_INTERNAL_ERROR);
-                    return DW_DLV_ERROR;
-                }
-                /* Ok. Yes, ugly. */
-                val = valr;
-            }
-            {
-                /*  Ensure this group entry DWARF relevant before
-                    adding to group map */
-                struct Dwarf_Obj_Access_Section_a_s doasx;
-                int resx = DW_DLV_ERROR;
-                int err = 0;
-                int is_rela = FALSE;
-
-                memset(&doasx,0,sizeof(doasx));
-                resx = obj->ai_methods->
-                    om_get_section_info(obj->ai_object,
-                    val,
-                    &doasx, &err);
-                if (resx == DW_DLV_NO_ENTRY){
-                    /*  Should we really ignore this? */
-                    continue;
-                }
-                if (resx == DW_DLV_ERROR){
-                    _dwarf_malloc_section_free(dbg, &secdata);
-                    _dwarf_error(dbg,error,err);
-                    return resx;
-                }
-                if (!this_section_dwarf_relevant(doasx.as_name,
-                    (int)doasx.as_type,&is_rela) ) {
-                    continue;
-                }
-                data += DWARF_32BIT_SIZE;
-                *did_add_map = TRUE;
-                res = _dwarf_insert_in_group_map(dbg,
-                    (unsigned)comdat_group_number,
-                    (unsigned)val,
-                    doasx.as_name,
-                    error);
-                if (res != DW_DLV_OK) {
-                    _dwarf_malloc_section_free(dbg, &secdata);
-                    return res;
-                }
-            }
-        }
-    }
-    _dwarf_malloc_section_free(dbg, &secdata);
-    return DW_DLV_OK;
-}
-
-/*  Split dwarf CUs can be in an object with non-split
-    or split may be in a separate object.
-    If all in one object the default is to deal with group_number
-    and ignore DW_GROUPNUMBER_DWO.
-    If only .dwo the default is DW_GROUPNUMBER_DWO(2).
-    Otherwise use DW_GROUP_NUMBER_BASE(1).
-
-    If there are COMDAT SHT_GROUP sections, these
-    are assigned group numbers 3-N as needed.
-
-    At present this makes the assumption that COMDAT group
-    (ie, SHT_GROUP) sections
-    have lower section numbers than the sections COMDAT refers to.
-    It is not clear whether this is guaranteed, COMDAT is not
-    an official Elf thing and documentation is scarce.
-    In the 1990's SGI folks and others formed a committee
-    and attempted to get COMDAT and a feature allowing section
-    numbers  greater than 16 bits into Elf, but there was no
-    group that was able to approve such things.
-
-    This is called once at dbg init  time.
-*/
-
+/*  A section's group follows from its name, as PE files have no
+    COMDAT section groups. The default is the base group if there
+    is any of it, else the DWO group. */
 static int
 determine_target_group(Dwarf_Unsigned section_count,
     struct Dwarf_Obj_Access_Interface_a_s * obj,
@@ -483,17 +301,7 @@ determine_target_group(Dwarf_Unsigned section_count,
     unsigned obj_section_index = 0;
     int found_group_one = 0;
     int found_group_two = 0;
-    struct Dwarf_Group_Data_s *grp = 0;
-    unsigned comdat_group_next = 3;
-    unsigned lowest_comdat_groupnum = 0;
 
-    grp = &dbg->de_groupnumbers;
-    grp->gd_number_of_groups = 0;
-    grp->gd_number_of_sections = (unsigned int)section_count;
-    if (grp->gd_map) {
-        _dwarf_error(dbg,error,DW_DLE_GROUP_INTERNAL_ERROR);
-        return DW_DLV_OK;
-    }
     for (obj_section_index = 0; obj_section_index < section_count;
         ++obj_section_index) {
 
@@ -502,7 +310,6 @@ determine_target_group(Dwarf_Unsigned section_count,
         int err = 0;
         const char *scn_name = 0;
         unsigned groupnumber = 0;
-        unsigned mapgroupnumber = 0;
         int is_rela = FALSE;
 
         memset(&doas,0,sizeof(doas));
@@ -516,110 +323,31 @@ determine_target_group(Dwarf_Unsigned section_count,
             _dwarf_error(dbg, error,err);
             return res;
         }
-
-        if (doas.as_type == SHT_GROUP) {
-            /*  See assumptions in function comment above. */
-            unsigned did_add_map = 0;
-            /*  Add to our map. Here we
-                are assuming SHT_GROUP records come first.
-                Till proven wrong. */
-            res = insert_sht_list_in_group_map(dbg,&doas,
-                comdat_group_next,
-                obj_section_index,
-                section_count,
-                obj,
-                &did_add_map,error);
-            if (res != DW_DLV_OK) {
-                return res;
-            }
-            if (!lowest_comdat_groupnum) {
-                lowest_comdat_groupnum = comdat_group_next;
-            }
-            if (did_add_map) {
-                ++grp->gd_number_of_groups;
-                ++comdat_group_next;
-            }
-            continue;
-        }
         scn_name = doas.as_name;
         if (!this_section_dwarf_relevant(scn_name,
             (int)doas.as_type,
             &is_rela) ) {
             continue;
         }
-
-        /*  Now at a 'normal' section, though we do not
-            quite know what group it is. */
-
-        res = _dwarf_section_get_target_group_from_map(dbg,
-            obj_section_index,&groupnumber,error);
-        if (res == DW_DLV_OK ) {
-            /*  groupnumber is set. Fall through.
-                All COMDAT group should get here. */
-            mapgroupnumber = groupnumber;
-        } else if (res == DW_DLV_ERROR) {
-            return res;
-        } else { /* DW_DLV_NO_ENTRY */
-            /* Normal non-COMDAT. groupnumber is zero.  */
-        }
-
-        /* BUILDING_MAP.  See also BUILDING_SECTIONS, SETUP_SECTION */
-        if (!groupnumber) {
-            res =_dwarf_dwo_groupnumber_given_name(scn_name,
-                &groupnumber);
-            /* DW_DLV_ERROR impossible here. */
-            if (res == DW_DLV_OK) {
-                /* groupnumber set 2 */
-            } else {
-                /*  This is what it has to be.
-                    .rela in here too.  */
-                groupnumber = DW_GROUPNUMBER_BASE;
-            }
-        }
         if (is_a_relx_section(scn_name,(int)doas.as_type,
             &is_rela)) {
             continue;
         }
-
-        /*  ASSERT: groupnumber non-zero now */
-        if (!is_a_special_section_semi_dwarf(scn_name)) {
-            if (mapgroupnumber) {
-                /* Already in group map */
-                continue;
-            }
-            /* !mapgroupnumber */
-            res = _dwarf_insert_in_group_map(dbg,
-                (unsigned)groupnumber,
-                (unsigned)obj_section_index,
-                scn_name,
-                error);
-            if (res != DW_DLV_OK) {
-                return res;
-            }
-            if (groupnumber == 1) {
-                found_group_one++;
-            } else if (groupnumber == 2) {
-                found_group_two++;
-            } else { /* fall through to continue */ }
+        if (is_a_special_section_semi_dwarf(scn_name)) {
             continue;
         }
-    }
-    if (found_group_two) {
-        ++grp->gd_number_of_groups;
-    }
-    if (found_group_one) {
-        *group_number_out = DW_GROUPNUMBER_BASE;
-        ++grp->gd_number_of_groups;
-    } else {
-        if (found_group_two) {
-            *group_number_out = DW_GROUPNUMBER_DWO;
+        res = _dwarf_dwo_groupnumber_given_name(scn_name,
+            &groupnumber);
+        if (res == DW_DLV_OK) {
+            found_group_two++;
         } else {
-            if (lowest_comdat_groupnum) {
-                *group_number_out = lowest_comdat_groupnum;
-            } else {
-                *group_number_out = DW_GROUPNUMBER_BASE;
-            }
+            found_group_one++;
         }
+    }
+    if (found_group_one || !found_group_two) {
+        *group_number_out = DW_GROUPNUMBER_BASE;
+    } else {
+        *group_number_out = DW_GROUPNUMBER_DWO;
     }
     return DW_DLV_OK;
 }
@@ -692,8 +420,6 @@ _dwarf_setup(Dwarf_Debug dbg, Dwarf_Error * error)
         (the elf version does automatically as a result of Elf having
         a section zero with zero length and an empty name). */
 
-    /* ASSERT: all group map entries set up. */
-
     for (obj_section_index = 0; obj_section_index < section_count;
         ++obj_section_index) {
 
@@ -701,20 +427,8 @@ _dwarf_setup(Dwarf_Debug dbg, Dwarf_Error * error)
         int res = DW_DLV_ERROR;
         int err = 0;
         unsigned groupnumber = 0;
-        unsigned mapgroupnumber = 0;
         int is_rela = FALSE;
 
-        res = _dwarf_section_get_target_group_from_map(dbg,
-            (unsigned int)obj_section_index, &groupnumber,error);
-        if (res == DW_DLV_OK ) {
-            /* groupnumber is set. Fall through */
-            mapgroupnumber = groupnumber;
-        } else if (res == DW_DLV_ERROR) {
-            _dwarf_free(dbg, sections);
-            return res;
-        } else { /* DW_DLV_NO_ENTRY */
-            /* fall through, a BASE or DWO group, possibly */
-        }
         memset(&doas,0,sizeof(doas));
 
         res = obj->ai_methods->om_get_section_info(obj->ai_object,
@@ -746,25 +460,10 @@ _dwarf_setup(Dwarf_Debug dbg, Dwarf_Error * error)
         if (!is_a_relx_section(scn_name,(int)doas.as_type,
             &is_rela)
             && !is_a_special_section_semi_dwarf(scn_name)) {
-            /*  We do these actions only for group-related
-                sections.  Do for .debug_info etc,
-                never for .strtab or .rela.*
-                We already tested for relevance, so that part
-                is not news. */
-            if (mapgroupnumber == dbg->de_groupnumber) {
-                /*  OK. Mapped. Part of the group.. This will
-                    catch the cases where there are versions of
-                    a section in multiple COMDATs and in BASE
-                    an DWO to get the right one */
-            } else {
-                /* This section not mapped into this group. */
-                if (groupnumber == 1 && dbg->de_groupnumber > 2 &&
-                    !_dwarf_section_in_group_by_name(dbg,scn_name,
-                        dbg->de_groupnumber)) {
-                    /* Load the section (but as group 1) */
-                } else {
-                    continue;
-                }
+/*  Only for sections of a group: .debug_info etc,
+                never .strtab or .rela.* */
+            if (groupnumber != dbg->de_groupnumber) {
+                continue;
             }
         }
         /* BUILDING_SECTIONS.  See also BUILDING_MAP, SETUP_SECTION */
@@ -1003,12 +702,6 @@ free_all_of_one_debug(Dwarf_Debug dbg)
 
     _dwarf_dealloc_rnglists_context(dbg);
     _dwarf_dealloc_loclists_context(dbg);
-    _dwarf_destroy_group_map(dbg);
-    if (dbg->de_tied_data.td_tied_search) {
-        dwarf_tdestroy(dbg->de_tied_data.td_tied_search,
-            _dwarf_tied_destroy_free_node);
-        dbg->de_tied_data.td_tied_search = 0;
-    }
     _dwarf_free_debug(dbg);
     return DW_DLV_OK;
 }
@@ -1055,13 +748,6 @@ dwarf_object_init_b(Dwarf_Obj_Access_Interface_a* obj,
     dbg->de_frame_cfa_col_number = DW_FRAME_CFA_COL3;
     dbg->de_frame_same_value_number = DW_FRAME_SAME_VAL;
     dbg->de_frame_undefined_value_number  = DW_FRAME_UNDEFINED_VAL;
-    dbg->de_dbg = dbg;
-    /*  See  dwarf_set_tied_dbg()  dwarf_get_tied_dbg()
-        and comments in dwarf_opaque.h*/
-    dbg->de_primary_dbg = dbg;
-    dbg->de_secondary_dbg = 0;
-    dbg->de_errors_dbg = dbg;
-
     dbg->de_obj_file = obj;
     dbg->de_filesize = filesize;
     dbg->de_groupnumber = groupnumber;

@@ -89,9 +89,11 @@ The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is un
    definition, and `#if` branches no build takes (`PRINTING_DETAILS`, big-endian, MSVC, the
    debug switches), with the printf callback and verbose mode nothing can turn on. What a
    `Dwarf_Debug` owns comes from its pools (`_dwarf_calloc`, `_dwarf_free`): abbreviations, sections,
-   ranges, loclists, rnglists, line tables. Next: tsearch to the base hash table, with groups and tied
-   data; error messages and `dwarfstring` into the arena; then, if it pays, scoped scratch for the
-   temporaries.
+   ranges, loclists, rnglists, line tables. The tied-file
+   (split DWARF secondary) code and the section-group map are gone: nothing set a tied file, and
+   without ELF COMDAT groups a section's group follows from its name; tsearch went with them. An
+   error carries its message in its own allocation. Next: `dwarfstring`, the last CRT allocation;
+   then, if it pays, scoped scratch for the temporaries.
 
 Each stage: golden, ctest (the capture tests resolve DWARF frames, 32-bit targets too), `--auto`
 dark and light, a commit.

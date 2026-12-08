@@ -55,7 +55,6 @@
 #include "dwarf_abbrev.h"
 #include "dwarf_debugaddr.h"
 #include "dwarf_die_deliv.h"
-#include "dwarf_tsearch.h"
 #include "dwarf_gdbindex.h"
 #include "dwarf_xu_index.h"
 #include "dwarf_rnglists.h"
@@ -104,8 +103,7 @@ struct ial_s alloc_instance_basics[ALLOC_AREA_INDEX_TABLE_MAX] = {
     [DW_DLA_DIE] = {sizeof(struct Dwarf_Die_s), MULTIPLY_NO, 0, 0},
     [DW_DLA_LINE] = {sizeof(struct Dwarf_Line_s), MULTIPLY_NO, 0, 0},
     [DW_DLA_ATTR] = {sizeof(struct Dwarf_Attribute_s), MULTIPLY_NO, 0, 0},
-    [DW_DLA_ERROR] = {sizeof(struct Dwarf_Error_s), MULTIPLY_NO, 0,
-        _dwarf_error_destructor},
+    [DW_DLA_ERROR] = {sizeof(struct Dwarf_Error_s), MULTIPLY_NO, 0, 0},
     [DW_DLA_LIST] = {sizeof(Dwarf_Ptr), MULTIPLY_CT, 0, 0},
     [DW_DLA_RANGES] = {sizeof(Dwarf_Ranges), MULTIPLY_CT, 0, 0},
     [DW_DLA_CHAIN] = {sizeof(struct Dwarf_Chain_s), MULTIPLY_NO, 0, 0},
@@ -145,26 +143,12 @@ struct Dwarf_Alloc_s {
 
 /*  Errors made with no Dwarf_Debug to hold them, as when an init
     fails: a few slots, free again once dealloc'd. */
-enum { NO_DBG_ERRORS = 10 };
+enum { NO_DBG_ERRORS = 10, NO_DBG_MSG = 256 };
 static struct {
     bool used;
     struct Dwarf_Error_s error;
+    char msg[NO_DBG_MSG];
 } no_dbg_errors[NO_DBG_ERRORS];
-
-struct Dwarf_Error_s *
-_dwarf_special_no_dbg_error_malloc(void)
-{
-    for (int i = 0; i < NO_DBG_ERRORS; ++i) {
-        if (!no_dbg_errors[i].used) {
-            no_dbg_errors[i].used = true;
-            mem_zero(&no_dbg_errors[i].error,
-                sizeof no_dbg_errors[i].error);
-            no_dbg_errors[i].error.er_static_alloc = DE_MALLOC;
-            return &no_dbg_errors[i].error;
-        }
-    }
-    return NULL;
-}
 
 static void
 release_no_dbg_error(void *space)
@@ -172,7 +156,6 @@ release_no_dbg_error(void *space)
     for (int i = 0; i < NO_DBG_ERRORS; ++i) {
         if (no_dbg_errors[i].used &&
             space == &no_dbg_errors[i].error) {
-            _dwarf_error_destructor(space);
             no_dbg_errors[i].used = false;
             return;
         }
@@ -292,6 +275,53 @@ _dwarf_free(Dwarf_Debug dbg, void *p)
     }
 }
 
+Dwarf_Error
+_dwarf_make_error(Dwarf_Debug dbg, Dwarf_Signed errval, const char *msg)
+{
+    size_t len = 0;
+    while (msg && msg[len]) {
+        ++len;
+    }
+    Dwarf_Error e = NULL;
+    char *text = NULL;
+    if (dbg) {
+        if (!IS_INVALID_DBG(dbg)) {
+            e = (Dwarf_Error)alloc_space(dbg, DW_DLA_ERROR,
+                sizeof(struct Dwarf_Error_s) + (msg ? len + 1 : 0));
+        }
+        if (e) {
+            e->er_static_alloc = DE_STANDARD;
+            text = (char *)(e + 1);
+        }
+    } else {
+        for (int i = 0; i < NO_DBG_ERRORS && !e; ++i) {
+            if (!no_dbg_errors[i].used) {
+                no_dbg_errors[i].used = true;
+                e = &no_dbg_errors[i].error;
+                mem_zero(e, sizeof *e);
+                e->er_static_alloc = DE_MALLOC;
+                text = no_dbg_errors[i].msg;
+                if (len >= NO_DBG_MSG) {
+                    len = NO_DBG_MSG - 1;
+                }
+            }
+        }
+    }
+    if (!e) {
+        e = &_dwarf_failsafe_error;
+        e->er_static_alloc = DE_STATIC;
+        e->er_errval = errval;
+        return e;
+    }
+    e->er_errval = errval;
+    if (msg) {
+        mem_copy(text, msg, len);
+        text[len] = 0;
+        e->er_msg = text;
+    }
+    return e;
+}
+
 static enum Dwarf_Sec_Alloc_Pref _dwarf_global_load_preference =
     Dwarf_Alloc_Malloc;
 
@@ -377,14 +407,12 @@ dwarf_dealloc(Dwarf_Debug dbg,
                 the space was dealloc'd. */
             _dwarf_failsafe_error.er_errval =
                 DW_DLE_FAILSAFE_ERRVAL;
-            _dwarf_error_destructor(ep);
             return;
         }
         if (ep->er_static_alloc == DE_MALLOC) {
             release_no_dbg_error(space);
             return;
         }
-        dbg = dbg->de_errors_dbg;
     }
     AllocHeader *h = live_header(dbg->de_alloc, space);
     if (h && h->type == alloc_type) {
@@ -421,7 +449,6 @@ _dwarf_free_debug(Dwarf_Debug dbg)
 {
     struct Dwarf_Alloc_s *al = dbg->de_alloc;
 
-    dbg->de_in_tdestroy = TRUE;
     while (!list_empty(&al->live)) {
         AllocHeader *h = LIST_ENTRY(al->live.next, AllocHeader, link);
         void *space = h->payload;

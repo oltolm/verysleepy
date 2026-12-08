@@ -70,15 +70,6 @@
     .debug_tu_index         -      -      -      5
 
 */
-#define DBG_IS_SECONDARY(p) ((p) && (p)->de_secondary_dbg &&   \
-    ((p)->de_secondary_dbg == (p)))
-#define DBG_IS_PRIMARY(p) ((p) && ((!(p)->de_secondary_dbg) ||  \
-    ((p)->de_secondary_dbg && ((p)->de_secondary_dbg != (p)))))
-#define DBG_HAS_SECONDARY(p) (DBG_IS_PRIMARY(p) && \
-    (DBG_IS_SECONDARY((p)->de_secondary_dbg)))
-
-#undef  DEBUG_PRIMARY_DBG
-
 struct Dwarf_Rnglists_Context_s;
 typedef struct Dwarf_Rnglists_Context_s *Dwarf_Rnglists_Context;
 struct Dwarf_Loclists_Context_s;
@@ -568,55 +559,6 @@ struct Dwarf_dbg_sect_s {
 /*  A 'magic number' to validate a Dwarf_Debug pointer is live.*/
 #define DBG_IS_VALID 0xebfdebfd
 
-/*  All the Dwarf_Debug tied-file info in one place.  */
-struct Dwarf_Tied_Data_s {
-    /*  Used to access executable from .dwo or .dwp object.
-        Pointer to the tied_to Dwarf_Debug*/
-    Dwarf_Debug td_tied_object;
-
-    /*  Used for Type Unit signatures.
-        Type Units are in .debug_types in DW4
-        but in .debug_info in DW5.
-        Some .debug_info point to them symbolically
-        via DW_AT_signature attributes.
-        If non-zero is a dwarf_tsearch 'tree'.
-        Only non-zero if
-        we had a reason to build the search tree..
-        Type Units have a Dwarf_Sig8 signature
-        in the header, and such is recorded here.
-
-        Type Unit signatures can conflict with
-        signatures in split-dwarf (dwo/dwp) sections.
-
-        The Key for each record is a Dwarf_Sig8 (8 bytes).
-        The data for each is a pointer to a Dwarf_CU_Context
-        record in this dbg (cu_context in
-        one of tied dbg's de_cu_context_list). */
-    void *td_tied_search;
-
-};
-
-/*  dg_groupnum 0 does not exist.
-    dg_groupnum 1 is base
-    dg_groupnum 2 is dwo
-    dg_groupnum 3 and higher are COMDAT groups (if any).
-
-    We assume the number of groups will not exceed
-    event the Windows 16 bit int maximum.
-*/
-struct Dwarf_Group_Data_s {
-    /* For traditional DWARF the value is one, just one group. */
-    unsigned gd_number_of_groups;
-
-    /* Raw elf (elf-like) section count. */
-    unsigned gd_number_of_sections;
-
-    unsigned gd_map_entry_count;
-
-    /* A map from section number to group number. */
-    void *gd_map;
-};
-
 struct Dwarf_Debug_s {
     Dwarf_Unsigned de_magic;
     /*  All file access methods and support data
@@ -625,20 +567,10 @@ struct Dwarf_Debug_s {
         structure and contents. */
     struct Dwarf_Obj_Access_Interface_a_s *de_obj_file;
 
-    /*  See dwarf_generic_init.c comments on the
-        use of the next four fields. And see
-        DBG_IS_SECONDARY(p) DBG_IS_PRIMARY(p)
-        DBG_HAS_SECONDARY(p) below and  also dwarf_util.c */
-    struct Dwarf_Debug_s * de_dbg;
-    struct Dwarf_Debug_s * de_primary_dbg;
-    struct Dwarf_Debug_s * de_secondary_dbg;
-    struct Dwarf_Debug_s * de_errors_dbg;
-
     Dwarf_Handler de_errhand;
     Dwarf_Ptr de_errarg;
 
     Dwarf_Small de_ftype; /* DW_FTYPE_PE, ... */
-    char de_in_tdestroy; /* in _dwarf_free_debug  DW202309-001 */
     /* DW_PATHSOURCE_BASIC or MACOS or DEBUGLINK */
     Dwarf_Small de_path_source;
     Dwarf_Small de_preferred_load_type; /* DW_LOAD_PREF_MALLOC etc*/
@@ -650,9 +582,6 @@ struct Dwarf_Debug_s {
         Selected at init time of this dbg based on
         user request and on data in the object. */
     unsigned de_groupnumber;
-
-    /* Supporting data for groupnumbers. */
-    struct Dwarf_Group_Data_s de_groupnumbers;
 
     /*  Number of bytes in the length, and offset field in various
         .debu* sections.  It's not very meaningful, and is
@@ -848,18 +777,6 @@ struct Dwarf_Debug_s {
     /* Number actually used. */
     unsigned de_debug_sections_total_entries;
 
-    /*  Used in a tied dbg  to hold global info
-        on the tied object (DW_AT_dwo_id).
-        And for Type Unit signatures whether tied
-        or not. It is not defined whether
-        the main object is executable and
-        the tied file is a dwo/dwp or the
-        reverse. The focus of reporting
-        is on the main file, but the tied
-        file is sometimes needed
-        and referenced.*/
-    struct Dwarf_Tied_Data_s de_tied_data;
-
     /*  The following two are used to detect a DWARF4
         .debug_addr (a GNU extension) and attempt
         to print a raw .debug_addr section.  Simply
@@ -938,12 +855,6 @@ Dwarf_Unsigned _dwarf_get_dwp_extra_offset(
     and an addr_base and also have the .debug_addr
     section. */
 
-int _dwarf_get_addr_from_tied(Dwarf_Debug dbg,
-    Dwarf_CU_Context context,
-    Dwarf_Unsigned addrindex,
-    Dwarf_Addr *addr_out,
-    Dwarf_Error *error);
-
 int _dwarf_get_fission_addition_die(Dwarf_Die die, int dw_sect_index,
     Dwarf_Unsigned* offset, Dwarf_Unsigned*size,
     Dwarf_Error *error);
@@ -970,39 +881,9 @@ int _dwarf_create_a_new_cu_context_record_on_list(
 Dwarf_Unsigned _dwarf_calculate_next_cu_context_offset(
     Dwarf_CU_Context cu_context);
 
-int _dwarf_search_for_signature(Dwarf_Debug dbg,
-    Dwarf_Sig8 sig,
-    Dwarf_CU_Context *context_out,
-    Dwarf_Error *error);
-
-int _dwarf_merge_all_base_attrs_of_cu_die(Dwarf_CU_Context context,
-    Dwarf_Debug tieddbg,
-    Dwarf_CU_Context *tiedcontext_out,
-    Dwarf_Error *error);
-
-void _dwarf_tied_destroy_free_node(void *node);
-void _dwarf_destroy_group_map(Dwarf_Debug dbg);
-
 int _dwarf_dwo_groupnumber_given_name(
     const char *name,
     unsigned *grpnum_out);
-
-int _dwarf_section_get_target_group_from_map(Dwarf_Debug dbg,
-    unsigned   obj_section_index,
-    unsigned * groupnumber_out,
-    Dwarf_Error    * error);
-
-int _dwarf_insert_in_group_map(Dwarf_Debug dbg,
-    unsigned groupnum,
-    unsigned section_index,
-    const char *name,
-    Dwarf_Error * error);
-
-/*  returns TRUE/FALSE: meaning this section name is in
-    map for this groupnum  or not.*/
-int _dwarf_section_in_group_by_name(Dwarf_Debug dbg,
-    const char * scn_name,
-    unsigned groupnum);
 
 int
 _dwarf_next_cu_header_internal(Dwarf_Debug dbg,
@@ -1027,10 +908,6 @@ int _dwarf_look_in_local_and_tied(Dwarf_Half attr_form,
     Dwarf_Small *info_ptr,
     Dwarf_Addr *return_addr,
     Dwarf_Error *error);
-
-int _dwarf_get_string_from_tied(Dwarf_Debug dbg,
-    Dwarf_Unsigned offset,
-    char **return_str, Dwarf_Error*error);
 
 int _dwarf_valid_form_we_know(Dwarf_Unsigned at_form,
     Dwarf_Unsigned at_name);

@@ -1907,29 +1907,6 @@ _dwarf_next_cu_header_internal(Dwarf_Debug dbg,
     if (next_cu_offset) {
         *next_cu_offset = new_offset;
     }
-    {
-        Dwarf_Debug tieddbg = 0;
-        int tres = DW_DLV_OK;
-        tieddbg = dbg->de_secondary_dbg;
-        if (DBG_IS_PRIMARY(dbg) && DBG_IS_SECONDARY(tieddbg)) {
-            /*  We are in the main, merge tied
-                into main cu_context */
-            tres = _dwarf_merge_all_base_attrs_of_cu_die(
-                cu_context,
-                tieddbg,
-                0 /* we do not want the context returned */,
-                error);
-        } /* Else no merge */
-        if (tres == DW_DLV_ERROR && error) {
-            /*  We'll assume any errors will be
-                discovered later. Lets get our
-                finished.
-                if error NULL it's a caller issue
-                and there is nothing we can do here */
-            dwarf_dealloc_error(dbg,*error);
-            *error = 0;
-        }
-    }
     if (cu_die_out) {
         if (!local_cudie) {
             /*  This is safe since we know the

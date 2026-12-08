@@ -41,9 +41,11 @@ void * _dwarf_calloc(Dwarf_Debug, Dwarf_Unsigned count, size_t size);
 void _dwarf_free(Dwarf_Debug, void *);
 Dwarf_Debug _dwarf_get_debug(void);
 void _dwarf_free_debug(Dwarf_Debug);
-struct Dwarf_Error_s * _dwarf_special_no_dbg_error_malloc(void);
-
-void _dwarf_error_destructor(void *);
+/*  An error with errval and a copy of msg (may be NULL): in dbg's
+    pools, in one of a few slots when dbg is NULL (the message cut
+    at 255 bytes), or the failsafe error when there is no room. */
+Dwarf_Error _dwarf_make_error(Dwarf_Debug dbg, Dwarf_Signed errval,
+    const char *msg);
 
 /*  ALLOC_AREA_INDEX_TABLE_MAX is the size of the
     struct ial_s index_into_allocated array in dwarf_alloc.c

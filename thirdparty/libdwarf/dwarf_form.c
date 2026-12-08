@@ -1395,59 +1395,11 @@ dwarf_formstring(Dwarf_Attribute attr,
         return DW_DLV_OK;
     }
     case DW_FORM_GNU_strp_alt:
-    case DW_FORM_strp_sup:  {
-        Dwarf_Error alterr = 0;
-        Dwarf_Bool is_info = TRUE;
-        /*  See dwarfstd.org issue 120604.1
-            This is the offset in the .debug_str section
-            of another object file.
-            The 'tied' file notion should apply.
-            It is not clear whether both a supplementary
-            and a split object might be needed at the same time
-            (hence two 'tied' files simultaneously). */
-        Dwarf_Off soffset = 0;
-
-        res = dwarf_global_formref_b(attr, &soffset,
-            &is_info,error);
-        if (res != DW_DLV_OK) {
-            return res;
-        }
-        res = _dwarf_get_string_from_tied(dbg, soffset,
-            return_str, &alterr);
-        if (res == DW_DLV_ERROR) {
-            if (dwarf_errno(alterr) ==
-                DW_DLE_NO_TIED_FILE_AVAILABLE) {
-
-                dwarf_dealloc_error(dbg,alterr);
-                if ( attr->ar_attribute_form ==
-                    DW_FORM_GNU_strp_alt) {
-                    *return_str =
-                        (char *)"<DW_FORM_GNU_strp_alt-no-tied-file>";
-                } else {
-                    *return_str =
-                        (char *)"<DW_FORM_strp_sup-no-tied-file>";
-                }
-                return DW_DLV_OK;
-            }
-            if (error) {
-                *error = alterr;
-            } else {
-                dwarf_dealloc_error(dbg,alterr);
-                alterr = 0;
-            }
-            return res;
-        }
-        if (res == DW_DLV_NO_ENTRY) {
-            if ( attr->ar_attribute_form == DW_FORM_GNU_strp_alt) {
-                *return_str =
-                    (char *)"<DW_FORM_GNU_strp_alt-no-tied-file>";
-            }else {
-                *return_str =
-                    (char *)"<DW_FORM_strp_sup-no-tied-file>";
-            }
-        }
-        return res;
-    }
+        *return_str = (char *)"<DW_FORM_GNU_strp_alt-no-tied-file>";
+        return DW_DLV_OK;
+    case DW_FORM_strp_sup:
+        *return_str = (char *)"<DW_FORM_strp_sup-no-tied-file>";
+        return DW_DLV_OK;
     case DW_FORM_GNU_str_index:
     case DW_FORM_strx:
     case DW_FORM_strx1:
@@ -1488,66 +1440,4 @@ dwarf_formstring(Dwarf_Attribute attr,
         return_str,
         error);
     return res;
-}
-
-int
-_dwarf_get_string_from_tied(Dwarf_Debug dbg,
-    Dwarf_Unsigned offset,
-    char **return_str,
-    Dwarf_Error*error)
-{
-    Dwarf_Debug tieddbg = 0;
-    Dwarf_Small *secend = 0;
-    Dwarf_Small *secbegin = 0;
-    Dwarf_Small *strbegin = 0;
-    int res = DW_DLV_ERROR;
-    Dwarf_Error localerror = 0;
-
-    /* Attach errors to dbg, not tieddbg. */
-    if (!DBG_HAS_SECONDARY(dbg)) {
-        _dwarf_error(dbg, error, DW_DLE_NO_TIED_FILE_AVAILABLE);
-        return  DW_DLV_ERROR;
-    }
-    tieddbg = dbg->de_secondary_dbg;
-    /* The 'offset' into .debug_str is set. */
-    res = _dwarf_load_section(tieddbg, &tieddbg->de_debug_str,
-        &localerror);
-    if (res == DW_DLV_ERROR) {
-        Dwarf_Unsigned lerrno = dwarf_errno(localerror);
-        dwarf_dealloc_error(tieddbg,localerror);
-        _dwarf_error(dbg,error,lerrno);
-        return res;
-    }
-    if (res == DW_DLV_NO_ENTRY) {
-        return res;
-    }
-    if (offset >= tieddbg->de_debug_str.dss_size) {
-        /*  Badly damaged DWARF here. */
-        _dwarf_error(dbg, error,  DW_DLE_NO_TIED_STRING_AVAILABLE);
-        return DW_DLV_ERROR;
-    }
-    secbegin = tieddbg->de_debug_str.dss_data;
-    strbegin= tieddbg->de_debug_str.dss_data + offset;
-    secend = tieddbg->de_debug_str.dss_data +
-        tieddbg->de_debug_str.dss_size;
-
-    /*  Ensure the offset lies within the .debug_str */
-    if (offset >= tieddbg->de_debug_str.dss_size) {
-        _dwarf_error(dbg, error,  DW_DLE_NO_TIED_STRING_AVAILABLE);
-        return DW_DLV_ERROR;
-    }
-    res= _dwarf_check_string_valid(tieddbg,secbegin,strbegin, secend,
-        DW_DLE_NO_TIED_STRING_AVAILABLE,
-        &localerror);
-    if (res == DW_DLV_ERROR) {
-        Dwarf_Unsigned lerrno = dwarf_errno(localerror);
-        dwarf_dealloc_error(tieddbg,localerror);
-        _dwarf_error(dbg,error,lerrno);
-        return res;
-    }
-    if (res == DW_DLV_NO_ENTRY) {
-        return res;
-    }
-    *return_str = (char *) (tieddbg->de_debug_str.dss_data + offset);
-    return DW_DLV_OK;
 }

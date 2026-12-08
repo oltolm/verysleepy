@@ -187,23 +187,8 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
     if (res == DW_DLV_ERROR) {
         return res;
     }
-    /*  FIX. HAS_TIED or ? */
     if (res == DW_DLV_NO_ENTRY) {
-        /* data is in a.out, not dwp */
-        if (!DBG_HAS_SECONDARY(dbg)) {
-            return DW_DLV_NO_ENTRY;
-        }
-        localdbg = dbg->de_secondary_dbg;
-        res = _dwarf_load_section(localdbg,
-            &localdbg->de_debug_ranges, error);
-        if (res == DW_DLV_ERROR) {
-            /*  Error will automatically be put on dbg (main
-                dbg), not localdbg (tieddbg) as of late 2024. */
-            return res;
-        }
-        if (res == DW_DLV_NO_ENTRY) {
-            return res;
-        }
+        return res;
     }
 
     /*  Be safe in case adding rangesoffset and rangebase
