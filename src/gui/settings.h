@@ -17,7 +17,6 @@ typedef struct {
     int collapse_os;
     int maximized, x, y, w, h;        // w == 0: no placement saved
     Str layout;                       // len 0: none saved (our own value, not wx's MainWinLayout)
-    Str layout_averages;              // the Averages page's; len 0: none saved
     // NCOLS lists' column widths and order (ui.h's UiList.column_state), our own values; from
     // settings_defaults, NULL if that ran out of memory. A copy of the Settings shares them.
     Buf *columns;

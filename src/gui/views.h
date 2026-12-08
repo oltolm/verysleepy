@@ -4,7 +4,6 @@
 // drive them.
 #pragma once
 #include "ui.h"
-#include "dock.h"
 
 // The views' controls, for the tests. The first six are the lists.
 enum { VC_FUNCS, VC_CALLERS, VC_CALLEES, VC_STACK, VC_TFILTER, VC_SAMPLES,
@@ -19,10 +18,7 @@ extern volatile int g_ctx_inject;   // --auto: the command the next context menu
 extern Buf g_job_name;              // JOB_OS_FUNCTION / JOB_OS_MODULE: the name, and whether to collapse it
 extern volatile int g_job_flag;
 
-// The Averages page's dock: Called From, Child Calls, Per Thread Samples.
-extern Dock *g_averages;
-
-// The panes into pages[], the Averages page and its dock, and the Source and Log pages; after ui_init.
+// The panes into pages[], the Averages page, and the Source and Log pages; after ui_init.
 Err views_create(HINSTANCE inst);
 // The font of every page and control.
 Err views_set_fonts(HFONT font);

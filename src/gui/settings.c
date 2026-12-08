@@ -28,7 +28,6 @@ static const struct { const wchar_t *name; size_t offset; int kind; } fields[] =
     { L"MainWinW", offsetof(Settings, w), F_INT },
     { L"MainWinH", offsetof(Settings, h), F_INT },
     { L"NgLayout", offsetof(Settings, layout), F_TEXT },
-    { L"NgLayoutAverages", offsetof(Settings, layout_averages), F_TEXT },
     { L"PrevProcess", offsetof(Settings, prev_process), F_TEXT },
     { L"PrevLaunchPath", offsetof(Settings, prev_launch_path), F_TEXT },
     { L"PrevLaunchCwd", offsetof(Settings, prev_launch_cwd), F_TEXT },
@@ -54,7 +53,7 @@ void settings_defaults(Settings *s)
 {
     *s = (Settings){ .use_server = 1, .appearance = APPEAR_SYSTEM, .save_minidump = -1, .throttle = 100,
                      .collapse_os = 1, .server = STR_INIT(L"https://msdl.microsoft.com/download/symbols"),
-                     .search_path = STR_INIT(L""), .cache = STR_INIT(L""), .layout = STR_INIT(L""), .layout_averages = STR_INIT(L""),
+                     .search_path = STR_INIT(L""), .cache = STR_INIT(L""), .layout = STR_INIT(L""),
                      .prev_process = STR_INIT(L""), .prev_launch_path = STR_INIT(L""), .prev_launch_cwd = STR_INIT(L"") };
     PWSTR local DEFER(defer_co_free) = NULL;
     Buf cache;
@@ -147,8 +146,7 @@ Err settings_save(const Settings *s, bool test)
         LSTATUS r;
         if (fields[i].kind == F_TEXT) {
             Str text = *(const Str *)at;
-            if ((fields[i].offset == offsetof(Settings, layout) || fields[i].offset == offsetof(Settings, layout_averages)) &&
-                !text.len)
+            if (fields[i].offset == offsetof(Settings, layout) && !text.len)
                 continue;   // none saved
             r = write_text(key, fields[i].name, text);
         } else {

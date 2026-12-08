@@ -18,7 +18,6 @@ enum { HISTORY_MAX = 256, FILTER_DELAY_MS = 200, NAME_CAP = 1024, FILTER_CAP = 1
 enum { F_NAME, F_EXCL, F_INCL, F_EXCL_PCT, F_INCL_PCT, F_MODULE, F_FILE, F_LINE, F_ADDR, F_TID };
 enum { NOSORT = -1 };
 enum { P_FUNCS, P_CALLERS, P_CALLEES, P_SAMPLES, P_STACK, P_FILTERS, NPANES };
-enum { AVG_CALLERS, AVG_CALLEES, AVG_SAMPLES, AVG_NPAGES };
 enum { STATE_ARENA = 4 << 20, SCRATCH_ARENA = 16 << 20, ORDER_ARENA = 4 << 20 };
 
 // ---- Lists -------------------------------------------------------------------------------------
@@ -98,17 +97,8 @@ static List lists[NVIEWS] = {
     [VC_SAMPLES] = LIST(L"Thread samples of the focused function", ui_samples, fields_samples, P_SAMPLES, COLS_SAMPLES, 2, false),
 };
 
-// The Averages page's, as wx's: stacked, each its own pane.
-static Page avg_pages[AVG_NPAGES] = {
-    { STR_INIT(L"Called From"), NULL, PK_PANE }, { STR_INIT(L"Child Calls"), NULL, PK_PANE },
-    { STR_INIT(L"Per Thread Samples"), NULL, PK_PANE },
-};
-static const DockSpec *const averages_layout =
-    STACKED(0.33f, TABS(AVG_CALLERS), STACKED(0.50f, TABS(AVG_CALLEES), TABS(AVG_SAMPLES)));
-Dock *g_averages;
-
-static Page *const pane_page[NPANES] = { &pages[PAGE_FUNCTIONS], &avg_pages[AVG_CALLERS], &avg_pages[AVG_CALLEES],
-                                         &avg_pages[AVG_SAMPLES], &pages[PAGE_CALLSTACKS], &pages[PAGE_FILTERS] };
+static const int pane_page[NPANES] = { PAGE_FUNCTIONS, PAGE_CALLERS, PAGE_CALLEES, PAGE_SAMPLES, PAGE_CALLSTACKS,
+                                       PAGE_FILTERS };
 static UiPane *panes[NPANES];
 
 static const struct { int pane; Str name; } controls[VC_COUNT] = {
@@ -1067,7 +1057,7 @@ Err views_create(HINSTANCE inst)
     id_file_label = ui_id(STR(L"source filter label"));
     id_filter_timer = ui_id(STR(L"filter timer"));
     id_tfilter_label = ui_id(STR(L"thread filter label"));
-    // The Averages page holds a dock of its own panes.
+    // The Averages page holds a dock (layout.c); the docks move the pages to their hosts.
     HWND averages = CreateWindowExW(0, L"VerySleepy", L"", WS_CHILD | WS_CLIPCHILDREN, 0, 0, 0, 0, g_main,
                                     (HMENU)(INT_PTR)(IDC_PAGE + PAGE_AVERAGES), inst, NULL);
     if (!averages)
@@ -1075,17 +1065,12 @@ Err views_create(HINSTANCE inst)
     ui_acc_name(averages, pages[PAGE_AVERAGES].title);
     pages[PAGE_AVERAGES].hwnd = averages;
     for (int i = 0; i < NPANES; i++) {
-        Page *page = pane_page[i];
-        bool inside = i >= P_CALLERS && i <= P_SAMPLES;
-        int ctl = IDC_PAGE + (inside ? i - P_CALLERS : (int)(page - pages));
-        e = ui_pane_create(inside ? averages : g_main, ctl, page->title, &panes[i]);
+        Page *page = &pages[pane_page[i]];
+        e = ui_pane_create(g_main, IDC_PAGE + pane_page[i], page->title, &panes[i]);
         if (e != OK)
             return e;
         page->hwnd = ui_pane_hwnd(panes[i]);
     }
-    e = dock_create(averages, avg_pages, AVG_NPAGES, averages_layout, NULL, &g_averages);
-    if (e != OK)
-        return e;
     for (int i = 0; i < 2; i++)
         array_init(&res.order[i], &res.order_arena[i]);
     reset_state();

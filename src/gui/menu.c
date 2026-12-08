@@ -297,9 +297,7 @@ Err menu_fiber(void *arg)
             break;
         case IDM_RESETLAYOUT:
             dock_reset(g_dock);
-            dock_reset(g_averages);
-            layout();
-            dock_relayout(g_averages);
+            dock_relayout(g_dock);
             SetFocus(pages[PAGE_FUNCTIONS].hwnd);
             break;
         case IDM_DOCS:

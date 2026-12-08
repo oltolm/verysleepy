@@ -32,7 +32,8 @@ int g_exit_code;
 Page pages[NPAGES] = {
     { STR_INIT(L"Functions"), NULL, PK_PANE }, { STR_INIT(L"Averages"), NULL, PK_PANE },
     { STR_INIT(L"Call Stacks"), NULL, PK_PANE }, { STR_INIT(L"Filters"), NULL, PK_PANE }, { STR_INIT(L"Source"), NULL, PK_SOURCE },
-    { STR_INIT(L"Log"), NULL, PK_TEXT },
+    { STR_INIT(L"Log"), NULL, PK_TEXT }, { STR_INIT(L"Called From"), NULL, PK_PANE },
+    { STR_INIT(L"Child Calls"), NULL, PK_PANE }, { STR_INIT(L"Per Thread Samples"), NULL, PK_PANE },
 };
 
 static inline void defer_free_argv(wchar_t ***p) { if (*p) LocalFree(*p); }
@@ -118,11 +119,9 @@ static void save_settings(void)
         g_settings.w = r.right - r.left;
         g_settings.h = r.bottom - r.top;
     }
-    // Their own storage: the settings arena is reset around test loads.
+    // Its own storage: the settings arena is reset around test loads.
     static BUF(layout_text, DOCK_TEXT_MAX);
-    static BUF(averages_text, DOCK_TEXT_MAX);
     g_settings.layout = dock_format(g_dock, &layout_text) == OK ? buf_str(&layout_text) : STR(L"");
-    g_settings.layout_averages = dock_format(g_averages, &averages_text) == OK ? buf_str(&averages_text) : STR(L"");
     if (settings_save(&g_settings, g_settings_test) != OK)
         out_line(STR(L"-- could not write the settings"));
 }
@@ -212,8 +211,7 @@ int common(Msg *m)
         return 1;
     }
     case WM_APP_RELAYOUT:
-        layout();
-        dock_relayout(g_averages);
+        dock_relayout(g_dock);
         return 1;
     case WM_APP_SAVE_SETTINGS:
         save_settings();
@@ -300,8 +298,6 @@ static Err create_ui(int autorun)
         return e;
     if (g_settings.layout.len && dock_parse(g_dock, g_settings.layout) != OK)
         out_line(STR(L"-- the saved layout is not usable, using the default"));
-    if (g_settings.layout_averages.len && dock_parse(g_averages, g_settings.layout_averages) != OK)
-        out_line(STR(L"-- the saved Averages layout is not usable, using the default"));
     e = theme_apply(g_dark);
     if (e != OK)
         return e;

@@ -9,13 +9,16 @@
 #include "statusbar.h"
 #include "source.h"
 
-Dock *g_dock;
+Dock *g_dock, *g_averages;
 static Clay_Context *frame;
 
 // wx's: Functions beside the details, over Source and Log.
 static const DockSpec *const default_layout =
     STACKED(0.67f, BESIDE(0.67f, TABS(PAGE_FUNCTIONS), TABS(PAGE_AVERAGES, PAGE_CALLSTACKS, PAGE_FILTERS)),
             TABS(PAGE_SOURCE, PAGE_LOG));
+// wx's Averages before ef4d314: its three centre panes stacked.
+static const DockSpec *const averages_layout =
+    STACKED(0.33f, TABS(PAGE_CALLERS), STACKED(0.50f, TABS(PAGE_CALLEES), TABS(PAGE_SAMPLES)));
 
 static void clay_error(Clay_ErrorData e)
 {
@@ -36,7 +39,8 @@ Err layout_init(void)
 
 Err layout_create(void)
 {
-    return dock_create(g_main, pages, NPAGES, default_layout, layout, &g_dock);
+    Err e = dock_create(g_main, pages, NPAGES, default_layout, layout, &g_dock);
+    return e == OK ? dock_nest(g_dock, PAGE_AVERAGES, averages_layout, &g_averages) : e;
 }
 
 static RECT rect_of(Clay_ElementId id)
