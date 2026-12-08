@@ -93,11 +93,95 @@ else()
   message(FATAL_ERROR "region-tidy: MODE is check or suggest, not ${MODE}")
 endif()
 
-# What each file's calls give the functions other files define: a run reads what the last one
-# wrote and writes what it learns, until one writes what it read. That run's report stands.
+# The facts in a directory's .given files that changed from another's, by the check that reads
+# them and the name of the function they are about, `regions.name` or `stale.name`: each line is
+# `kind<TAB>name...`, G and E the regions check's, M, R and O regions-stale's.
+function(changed_facts before after out)
+  foreach(side before after)
+    file(GLOB learned "${${side}}/*.given")
+    set(names_${side} "")
+
+    foreach(one IN LISTS learned)
+      file(STRINGS "${one}" lines)
+
+      foreach(line IN LISTS lines)
+        if(line MATCHES "^([A-Z])\t([^\t]+)")
+          set(kind "${CMAKE_MATCH_1}")
+          set(name "${CMAKE_MATCH_2}")
+
+          if(kind STREQUAL "G" OR kind STREQUAL "E")
+            set(name "regions.${name}")
+          else()
+            set(name "stale.${name}")
+          endif()
+
+          string(APPEND ${side}_${name} "${line}\n")
+          list(APPEND names_${side} "${name}")
+        endif()
+      endforeach()
+    endforeach()
+  endforeach()
+
+  set(names ${names_before} ${names_after})
+  list(REMOVE_DUPLICATES names)
+  set(changed "")
+
+  foreach(name IN LISTS names)
+    if(NOT "${before_${name}}" STREQUAL "${after_${name}}")
+      list(APPEND changed "${name}")
+    endif()
+  endforeach()
+
+  set(${out} "${changed}" PARENT_SCOPE)
+endfunction()
+
+# The files whose .uses in dir name one of the functions changed: `F<TAB>path`, then the names
+# whose facts the file read, a -stale.uses regions-stale's and a .uses the regions check's.
+function(files_reading dir changed_list out)
+  file(GLOB uses "${dir}/*.uses")
+  set(hit "")
+
+  foreach(one IN LISTS uses)
+    file(STRINGS "${one}" lines)
+    list(POP_FRONT lines first)
+    string(REGEX REPLACE "^F\t" "" path "${first}")
+
+    if(one MATCHES "-stale\\.uses$")
+      set(check stale)
+    else()
+      set(check regions)
+    endif()
+
+    foreach(name IN LISTS lines)
+      if("${check}.${name}" IN_LIST ${changed_list})
+        string(TOLOWER "${path}" path)
+        list(APPEND hit "${path}")
+        break()
+      endif()
+    endforeach()
+  endforeach()
+
+  set(again "")
+
+  foreach(file IN LISTS files)
+    string(TOLOWER "${file}" lower)
+
+    if(lower IN_LIST hit)
+      list(APPEND again "${file}")
+    endif()
+  endforeach()
+
+  set(${out} "${again}" PARENT_SCOPE)
+endfunction()
+
+# What each file's calls give the functions other files define, and what those do: a run reads
+# what the last one wrote and writes what it learns. After the first, a run takes only the
+# files that read a fact the last one changed; the others keep their output and their report,
+# which hold while nothing they read changes. When no fact changes, the reports stand.
 set(given "${BUILD_DIR}/region-tidy-given")
-file(REMOVE_RECURSE "${given}")
-file(MAKE_DIRECTORY "${given}")
+set(reports "${BUILD_DIR}/region-tidy-reports")
+file(REMOVE_RECURSE "${given}" "${reports}")
+file(MAKE_DIRECTORY "${given}/read" "${given}/written")
 list(APPEND options
   "{key: regions.GivenDirectory, value: '${given}/read'}"
   "{key: regions.LearnedDirectory, value: '${given}/written'}"
@@ -105,32 +189,30 @@ list(APPEND options
   "{key: regions-stale.LearnedDirectory, value: '${given}/written'}"
 )
 list(JOIN options ", " joined)
+set(run ${files})
 
 foreach(pass RANGE 1 8)
-  file(REMOVE_RECURSE "${given}/written")
   execute_process(
-    COMMAND "${REGION_TIDY}" --quiet ${checks} "--config={CheckOptions: [${joined}]}" ${parse} ${files}
+    COMMAND "${REGION_TIDY}" --quiet ${checks} "--config={CheckOptions: [${joined}]}" ${parse}
+            "--reports=${reports}" ${run}
     OUTPUT_FILE "${given}/report"
     ERROR_FILE "${given}/report"
     RESULT_VARIABLE result
   )
+  changed_facts("${given}/read" "${given}/written" changed)
 
-  foreach(side read written)
-    file(GLOB learned "${given}/${side}/*.given")
-    set(${side} "")
+  if(NOT changed)
+    break()
+  endif()
 
-    foreach(one IN LISTS learned)
-      file(READ "${one}" text)
-      string(APPEND ${side} "${text}")
-    endforeach()
-  endforeach()
+  files_reading("${given}/written" changed run)
 
-  if(written STREQUAL read)
+  if(NOT run)
     break()
   endif()
 
   file(REMOVE_RECURSE "${given}/read")
-  file(RENAME "${given}/written" "${given}/read")
+  file(COPY "${given}/written/" DESTINATION "${given}/read")
 endforeach()
 
 execute_process(COMMAND "${CMAKE_COMMAND}" -E cat "${given}/report")
