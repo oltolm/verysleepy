@@ -1,5 +1,6 @@
 # Capture tests: profile tests/spinsleep.cpp with sleepy.com and check the per-thread
 # totals in the capture. Run with: ctest --test-dir <build dir> --output-on-failure
+# Each run passes --test-settings: its settings go to a test key, removed at exit, not the user's.
 
 add_executable(spinsleep spinsleep.cpp)
 # Frame names come from the target's symbols; keep them and keep the loops real.
@@ -16,12 +17,8 @@ target_compile_features(capturetest PRIVATE cxx_std_17)
 target_compile_definitions(capturetest PRIVATE UNICODE _UNICODE)
 target_link_libraries(capturetest PRIVATE miniz)
 
-set(CAPTURE_TEST
-  $<TARGET_FILE:capturetest>
-  --sleepy $<TARGET_FILE:sleepy_com>
-  --target $<TARGET_FILE:spinsleep>
-  --arg /t:3
-)
+set(SLEEPY_TEST $<TARGET_FILE:capturetest> --sleepy $<TARGET_FILE:sleepy_com> --arg --test-settings)
+set(CAPTURE_TEST ${SLEEPY_TEST} --target $<TARGET_FILE:spinsleep> --arg /t:3)
 
 # Without /cpuonly every live thread is sampled for the whole capture.
 foreach(mode run attach)
@@ -47,8 +44,7 @@ add_test(NAME run_main_thread COMMAND ${CAPTURE_TEST} --mode run --arg /mt
 
 # A target that exits at once ends the run quickly. Whether it is gone before its
 # symbols load (an error) or just after (an empty capture) is a race, so any exit code.
-add_test(NAME run_target_exits COMMAND $<TARGET_FILE:capturetest>
-  --sleepy $<TARGET_FILE:sleepy_com> --target $<TARGET_FILE:spinsleep> --target-args exit
+add_test(NAME run_target_exits COMMAND ${SLEEPY_TEST} --target $<TARGET_FILE:spinsleep> --target-args exit
   --mode run --out run_target_exits.sleepy --exit any --timeout 20)
 
 # 32-bit targets, when a 32-bit MinGW compiler is installed (MSYS2: mingw-w64-i686-gcc).
@@ -76,8 +72,7 @@ if(VERYSLEEPY_X86_CXX)
   # R31: under /r a 32-bit target is held until its own loader has run, so its
   # modules are all there when symbols load.
   foreach(mode run attach)
-    add_test(NAME ${mode}_x86 COMMAND $<TARGET_FILE:capturetest>
-      --sleepy $<TARGET_FILE:sleepy_com> --target "${x86_dir}/spinsleep.exe" --arg /t:3
+    add_test(NAME ${mode}_x86 COMMAND ${SLEEPY_TEST} --target "${x86_dir}/spinsleep.exe" --arg /t:3
       --mode ${mode} --out ${mode}_x86.sleepy
       --share spin=0.8..1.1 --share half=0.8..1.1 --share plugin=0.15..1.1
       --frame spin=spin --frame sleep1=sleep1 --frame blocked=blocked
@@ -87,50 +82,22 @@ endif()
 
 # R05: a zero time limit is rejected, on stderr rather than in a dialog that would
 # block an unattended run (the short timeout catches the dialog).
-add_test(NAME rejects_zero_time_limit COMMAND $<TARGET_FILE:capturetest>
-  --sleepy $<TARGET_FILE:sleepy_com> --mode none --arg /t:0 --out unused.sleepy --exit 255
-  --timeout 15)
+add_test(NAME rejects_zero_time_limit COMMAND ${SLEEPY_TEST} --mode none --arg /t:0 --out unused.sleepy
+  --exit 255 --timeout 15)
 
 # R41, R43: options that would profile something other than what was asked for.
-add_test(NAME rejects_malformed_thread COMMAND $<TARGET_FILE:capturetest>
-  --sleepy $<TARGET_FILE:sleepy_com> --mode none --arg /a:1 --arg /thread:1234,
+add_test(NAME rejects_malformed_thread COMMAND ${SLEEPY_TEST} --mode none --arg /a:1 --arg /thread:1234,
   --out unused.sleepy --exit 255 --timeout 15)
-add_test(NAME rejects_thread_without_attach COMMAND $<TARGET_FILE:capturetest>
-  --sleepy $<TARGET_FILE:sleepy_com> --target $<TARGET_FILE:spinsleep> --mode run
+add_test(NAME rejects_thread_without_attach COMMAND ${SLEEPY_TEST} --target $<TARGET_FILE:spinsleep> --mode run
   --arg /thread:1234 --out unused.sleepy --exit 255 --timeout 15)
-add_test(NAME rejects_run_with_attach COMMAND $<TARGET_FILE:capturetest>
-  --sleepy $<TARGET_FILE:sleepy_com> --target $<TARGET_FILE:spinsleep> --mode run
-  --arg /a:1 --out unused.sleepy --exit 255 --timeout 15)
-
-# The same through the new GUI's console build. --test-settings: its settings go to a test key,
-# removed at exit, not the user's.
-set(NG_TEST $<TARGET_FILE:capturetest> --sleepy $<TARGET_FILE:verysleepy-ng-com> --arg --test-settings)
-foreach(mode run attach)
-  add_test(NAME ng_${mode}_all_threads COMMAND ${NG_TEST} --target $<TARGET_FILE:spinsleep> --arg /t:3
-    --mode ${mode} --out ng_${mode}_all_threads.sleepy
-    --share spin=0.8..1.1 --share half=0.8..1.1 --share sleep1=0.8..1.1
-    --share blocked=0.8..1.1 --share main=0.8..1.1 --share late=0.4..1.1
-    --frame spin=spin --frame half=half --frame late=spinUnnamed
-    --share plugin=0.15..1.1 --chain plugin=pluginSpin/callPlugin
-    --module pluginSpin=spinlib --module callPlugin=spinsleep)
-endforeach()
-add_test(NAME ng_run_cpuonly COMMAND ${NG_TEST} --target $<TARGET_FILE:spinsleep> --arg /t:3 --mode run
-  --arg /cpuonly --out ng_run_cpuonly.sleepy
-  --share spin=0.3..1.1 --ratio half/spin=0.3..0.8 --ratio sleep1/spin=0..0.05)
-add_test(NAME ng_run_main_thread COMMAND ${NG_TEST} --target $<TARGET_FILE:spinsleep> --arg /t:3 --mode run
-  --arg /mt --out ng_run_main_thread.sleepy --only main --share main=0.8..1.1)
-add_test(NAME ng_rejects_zero_time_limit COMMAND ${NG_TEST} --mode none --arg /t:0 --out unused.sleepy
-  --exit 255 --timeout 15)
-add_test(NAME ng_rejects_malformed_thread COMMAND ${NG_TEST} --mode none --arg /a:1 --arg /thread:1234,
-  --out unused.sleepy --exit 255 --timeout 15)
-add_test(NAME ng_rejects_run_with_attach COMMAND ${NG_TEST} --target $<TARGET_FILE:spinsleep> --mode run
+add_test(NAME rejects_run_with_attach COMMAND ${SLEEPY_TEST} --target $<TARGET_FILE:spinsleep> --mode run
   --arg /a:1 --out unused.sleepy --exit 255 --timeout 15)
 
 # Each test profiles a busy target; running them side by side skews the shares.
 get_property(capture_tests DIRECTORY PROPERTY TESTS)
 set_tests_properties(${capture_tests} PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 
-# The new GUI's base layer (arenas, strings, containers) and its command line, on their own.
+# The GUI's base layer (arenas, strings, containers) and its command line, on their own.
 add_executable(basetest basetest.c ${PROJECT_SOURCE_DIR}/src/gui/base.c ${PROJECT_SOURCE_DIR}/src/gui/cmdline.c)
 set_target_properties(basetest PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON)
 target_include_directories(basetest PRIVATE ${PROJECT_SOURCE_DIR}/src/gui ${PROJECT_SOURCE_DIR}/src/core)

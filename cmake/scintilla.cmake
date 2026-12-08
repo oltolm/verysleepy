@@ -1,4 +1,4 @@
-# Scintilla and Lexilla for the Source view of verysleepy-ng: pinned releases downloaded at configure
+# Scintilla and Lexilla for the Source view: pinned releases downloaded at configure
 # time into the build directory (nothing is vendored) and built as static libraries from their
 # sources, with their own makefiles left alone. Lexilla is cut down to the C++ lexer. A second
 # configure finds the archives and the extracted trees and downloads nothing.

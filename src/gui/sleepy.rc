@@ -4,7 +4,7 @@
 
 // The icon with the lowest id is the application's.
 1 ICON "../res/sleepy.ico"
-1 24 "verysleepy-ng.manifest"
+1 24 "sleepy.manifest"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION    VERSION_MAJOR,VERSION_MINOR,VERSION_PATCH,VERSION_DIRTY
@@ -26,9 +26,9 @@ BEGIN
 			VALUE "CompanyName",      VENDOR   "\0"
 			VALUE "FileDescription",  APPNAME  "\0"
 			VALUE "FileVersion",      VERSION  "\0"
-			VALUE "InternalName",     "verysleepy-ng" "\0"
+			VALUE "InternalName",     "sleepy" "\0"
 			VALUE "LegalCopyright",   "Copyright (C) " VENDOR " and contributors" "\0"
-			VALUE "OriginalFilename", "verysleepy-ng.exe" "\0"
+			VALUE "OriginalFilename", "sleepy.exe" "\0"
 			VALUE "ProductName",      APPNAME "\0"
 			VALUE "ProductVersion",   VERSION "\0"
 		END

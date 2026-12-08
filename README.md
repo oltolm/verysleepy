@@ -2,7 +2,7 @@
 
 [![Windows build](https://github.com/oltolm/verysleepy/actions/workflows/build-windows.yml/badge.svg?branch=ids)](https://github.com/oltolm/verysleepy/actions/workflows/build-windows.yml)
 
-Very Sleepy is a sampling CPU profiler for Windows with a wxWidgets-based GUI. This repository is an actively developed fork of the [Very Sleepy project](https://github.com/VerySleepy/verysleepy).
+Very Sleepy is a sampling CPU profiler for Windows with a native Win32 GUI. This repository is an actively developed fork of the [Very Sleepy project](https://github.com/VerySleepy/verysleepy).
 
 ![Very Sleepy using the dark theme](docs/verysleepy-dark.png)
 
@@ -31,6 +31,7 @@ Installers are available from this fork's [GitHub releases](https://github.com/o
 
 #### Current development (after v100)
 
+* Replaced the wxWidgets GUI with a native Win32 one written in C: no runtime DLLs to ship, accessible to screen readers, and per-monitor DPI aware
 * Updated the bundled Dr. MinGW, MgwHelp, and dwarfstack code, adding much better DWARF symbol and line handling
 * Reworked symbol loading to use one helper instance per target process and improved coexistence with the Microsoft DbgHelp runtime
 * Reduced GUI list rebuilding and adopted VS Code's Modern light and dark palette colors
@@ -145,7 +146,7 @@ Changes before the repository's creation are available in its Git history.
 ### Prerequisites
 
 * [CMake](https://cmake.org/) 3.21 or newer
-* MSYS2 UCRT64 with Ninja, GCC, wxWidgets 3.3, and [NSIS](https://nsis.sourceforge.io/)
+* MSYS2 UCRT64 with Ninja, GCC, and [NSIS](https://nsis.sourceforge.io/)
 
 Third-party dependencies are Git submodules. Clone with `--recursive`, or initialize them after cloning:
 

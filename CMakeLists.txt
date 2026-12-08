@@ -34,74 +34,24 @@ configure_file("src/appinfo.h.in" "${PROJECT_BINARY_DIR}/src/appinfo.h" @ONLY)
 find_program(CCACHE ccache)
 
 if(CCACHE)
+  set(CMAKE_C_COMPILER_LAUNCHER ccache)
   set(CMAKE_CXX_COMPILER_LAUNCHER ccache)
 endif()
-
-set(VERYSLEEPY_SOURCES
-  src/wxProfilerGUI/aboutdlg.cpp
-  src/wxProfilerGUI/CallstackView.cpp
-  src/wxProfilerGUI/capturewin.cpp
-  src/wxProfilerGUI/contextmenu.cpp
-  src/wxProfilerGUI/launchdlg.cpp
-  src/wxProfilerGUI/logview.cpp
-  src/wxProfilerGUI/mainwin.cpp
-  src/wxProfilerGUI/optionsdlg.cpp
-  src/wxProfilerGUI/persistentlistctrl.cpp
-  src/wxProfilerGUI/processlist.cpp
-  src/wxProfilerGUI/proclist.cpp
-  src/wxProfilerGUI/profilergui.cpp
-  src/wxProfilerGUI/sourceview.cpp
-  src/wxProfilerGUI/threadlist.cpp
-  src/wxProfilerGUI/threadpicker.cpp
-  src/wxProfilerGUI/threadsview.cpp
-)
-
-# The same program twice. sleepy.exe is the GUI subsystem build; sleepy.com is the
-# console one, which cmd finds first because PATHEXT lists .com before .exe. Being a
-# console program is what makes redirection work: it has a console of its own, so
-# whatever it profiles inherits that and our standard handles along with it.
-add_executable(sleepy WIN32 ${VERYSLEEPY_SOURCES})
-add_executable(sleepy_com ${VERYSLEEPY_SOURCES})
-target_compile_definitions(sleepy_com PRIVATE SLEEPY_CONSOLE)
-set_target_properties(
-  sleepy_com PROPERTIES
-  OUTPUT_NAME "sleepy"
-  SUFFIX ".com"
-)
-
-foreach(target sleepy sleepy_com)
-  target_sources(${target} PRIVATE src/res/sleepy.rc)
-  target_compile_features(${target} PRIVATE cxx_std_14)
-endforeach()
-
-set(wxWidgets_USE_STATIC
-  OFF
-  CACHE BOOL "Link libraries statically?"
-)
-find_package(wxWidgets CONFIG REQUIRED COMPONENTS core base aui propgrid stc)
 
 # miniz 3.1.2 (thirdparty/miniz/VERSION): .sleepy zip reading and writing.
 add_library(miniz STATIC thirdparty/miniz/miniz.c)
 target_include_directories(miniz PUBLIC thirdparty/miniz)
 target_compile_options(miniz PRIVATE -w)
 
-# The core (core, profiler, utils) must not use wx; the shared precompiled header would hide that.
 file(GLOB VERYSLEEPY_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/core/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/profiler/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/utils/*.cpp")
-set_source_files_properties(${VERYSLEEPY_CORE_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
-# The core, with the C API (src/core/sleepyapi.h) that the GUIs and tests use.
+# The core, with the C API (src/core/sleepyapi.h) that the GUI and tests use.
 add_library(sleepycore STATIC ${VERYSLEEPY_CORE_SOURCES})
 target_compile_features(sleepycore PUBLIC cxx_std_17)
 target_compile_definitions(sleepycore PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
 target_include_directories(sleepycore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/core" PRIVATE "${PROJECT_BINARY_DIR}/src")
 target_link_libraries(sleepycore PUBLIC dbgeng Shlwapi Winmm miniz)
 
-foreach(target sleepy sleepy_com)
-  target_link_libraries(${target} PRIVATE sleepycore wxWidgets::wxWidgets)
-  target_compile_definitions(${target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
-endforeach()
-
-# target_link_options(sleepy PRIVATE -static -static-libgcc -static-libstdc++)
 
 execute_process(
   COMMAND git rev-parse --short HEAD
@@ -139,24 +89,6 @@ endif()
 
 configure_file("src/version.h.in" "${PROJECT_BINARY_DIR}/src/version.h" @ONLY)
 
-foreach(target sleepy sleepy_com)
-  target_include_directories(${target} PRIVATE "${PROJECT_BINARY_DIR}/src")
-endforeach()
-
-if(NOT CMAKE_CXX_INCLUDE_WHAT_YOU_USE)
-  foreach(target sleepy sleepy_com)
-    target_precompile_headers(
-      ${target}
-      PRIVATE
-      <algorithm>
-      <filesystem>
-      <iostream>
-      <map>
-      <wx/wxprec.h>
-    )
-  endforeach()
-endif()
-
 if(NOT EXISTS "${PROJECT_SOURCE_DIR}/thirdparty/drmingw/CMakeLists.txt")
   message(FATAL_ERROR "thirdparty/drmingw is missing. Run git submodule update --init --recursive.")
 endif()
@@ -171,8 +103,6 @@ add_subdirectory(
 target_compile_options(mgwhelp PRIVATE -w)
 
 if(TARGET mgwhelp)
-  add_dependencies(sleepy sleepy_com mgwhelp)
-
   # sleepy loads mgwhelp under the name it is shipped as, so stage a copy beside the
   # executable whenever it is rebuilt. The install rule renames it the same way. This
   # is driven by the output file rather than a POST_BUILD on sleepy, because sleepy
@@ -188,32 +118,16 @@ if(TARGET mgwhelp)
     VERBATIM
   )
   add_custom_target(stage_mgwhelp ALL DEPENDS "${VERYSLEEPY_STAGED_MGWHELP}")
-  add_dependencies(sleepy sleepy_com stage_mgwhelp)
-
-  # dbghelpdr.dll imports dbghelpms.dll, and dbghelp finds symsrv.dll, srcsrv.dll and
-  # symsrv.yes beside itself, so stage them next to the executable as well.
-  add_custom_command(
-    TARGET sleepy POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${PROJECT_SOURCE_DIR}/dbghelp_x64/dbghelpms.dll"
-            "${PROJECT_SOURCE_DIR}/dbghelp_x64/symsrv.dll"
-            "${PROJECT_SOURCE_DIR}/dbghelp_x64/srcsrv.dll"
-            "${PROJECT_SOURCE_DIR}/dbghelp_x64/symsrv.yes"
-            "${PROJECT_BINARY_DIR}"
-    COMMENT "Staging dbghelp runtime files"
-    VERBATIM
-  )
 else()
   message(FATAL_ERROR "The drmingw submodule did not define the mgwhelp target.")
 endif()
 
-# The GUI of the port (src/gui, C23, no wxWidgets) beside the wx one; see proto/PORT.md.
-# C++ runtime and winpthread are linked statically, so the exe needs only Windows DLLs and the
-# dbghelp files staged beside it.
+# The GUI (src/gui, C23; see proto/PORT.md). The C++ runtime and winpthread are linked
+# statically, so the exe needs only Windows DLLs and the dbghelp files staged beside it.
 include(cmake/scintilla.cmake)
 
-# Compiled once; linked as the GUI program and as a console one, as wx's sleepy.exe and sleepy.com.
-add_library(verysleepy-ng-objs OBJECT
+# Compiled once; linked as the GUI program and as a console one.
+add_library(sleepy-objs OBJECT
   src/gui/app.c
   src/gui/autopilot.c
   src/gui/autoviews.c
@@ -237,26 +151,29 @@ add_library(verysleepy-ng-objs OBJECT
   src/gui/ui.c
   src/gui/views.c
 )
-set_target_properties(verysleepy-ng-objs PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-target_compile_options(verysleepy-ng-objs PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
-target_include_directories(verysleepy-ng-objs PRIVATE thirdparty/clay "${PROJECT_BINARY_DIR}/src")
-target_link_libraries(verysleepy-ng-objs PRIVATE sleepycore lexilla scintilla)
+set_target_properties(sleepy-objs PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_compile_options(sleepy-objs PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
+target_include_directories(sleepy-objs PRIVATE thirdparty/clay "${PROJECT_BINARY_DIR}/src")
+target_link_libraries(sleepy-objs PRIVATE sleepycore lexilla scintilla)
 
-add_executable(verysleepy-ng WIN32 src/gui/verysleepy-ng.rc)
-add_executable(verysleepy-ng-com src/gui/verysleepy-ng.rc)
-# The console one: cmd finds it first (PATHEXT lists .com before .exe) and waits for it, its output
-# redirects, and a target it launches inherits its console.
-set_target_properties(verysleepy-ng-com PROPERTIES OUTPUT_NAME "verysleepy-ng" SUFFIX ".com")
-foreach(target verysleepy-ng verysleepy-ng-com)
+# sleepy.exe is the GUI subsystem build; sleepy.com is the console one, which cmd finds first
+# (PATHEXT lists .com before .exe) and waits for: its output redirects, and a target it
+# launches inherits its console and our standard handles along with it.
+add_executable(sleepy WIN32 src/gui/sleepy.rc)
+add_executable(sleepy_com src/gui/sleepy.rc)
+set_target_properties(sleepy_com PROPERTIES OUTPUT_NAME "sleepy" SUFFIX ".com")
+foreach(target sleepy sleepy_com)
   set_target_properties(${target} PROPERTIES LINKER_LANGUAGE CXX RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
   target_include_directories(${target} PRIVATE "${PROJECT_BINARY_DIR}/src")
   target_link_options(${target} PRIVATE -static -static-libstdc++ -static-libgcc)
-  target_link_libraries(${target} PRIVATE verysleepy-ng-objs sleepycore lexilla scintilla comctl32 dwmapi gdi32
+  target_link_libraries(${target} PRIVATE sleepy-objs sleepycore lexilla scintilla comctl32 dwmapi gdi32
     imm32 uxtheme ole32 oleaut32 oleacc uuid shell32 advapi32 user32)
   add_dependencies(${target} stage_mgwhelp)
 endforeach()
+# dbghelpdr.dll imports dbghelpms.dll, and dbghelp finds symsrv.dll, srcsrv.dll and
+# symsrv.yes beside itself, so stage them next to the executable as well.
 add_custom_command(
-  TARGET verysleepy-ng POST_BUILD
+  TARGET sleepy POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different
           "${PROJECT_SOURCE_DIR}/dbghelp_x64/dbghelpms.dll"
           "${PROJECT_SOURCE_DIR}/dbghelp_x64/symsrv.dll"
@@ -270,32 +187,10 @@ add_custom_command(
 enable_testing()
 add_subdirectory(tests)
 
-get_filename_component(VERYSLEEPY_MINGW_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
 set(VERYSLEEPY_PACKAGE_FILE_NAME "verysleepy-${VERYSLEEPY_VERSION}-x64")
 
-install(
-  TARGETS sleepy
-  RUNTIME_DEPENDENCY_SET sleepy_runtime_dependencies
-  RUNTIME DESTINATION .
-)
-
-install(TARGETS sleepy_com RUNTIME DESTINATION .)
-
-install(
-  RUNTIME_DEPENDENCY_SET sleepy_runtime_dependencies
-  DESTINATION .
-  PRE_EXCLUDE_REGEXES
-    "api-ms-.*"
-    "ext-ms-.*"
-  POST_EXCLUDE_REGEXES
-    ".*[/\\]system32[/\\].*\\.dll"
-    ".*[/\\]SysWOW64[/\\].*\\.dll"
-    ".*[/\\]Windows[/\\]WinSxS[/\\].*\\.dll"
-    ".*[/\\]msys64[/\\]usr[/\\]bin[/\\].*\\.dll"
-  DIRECTORIES
-    "${PROJECT_BINARY_DIR}"
-    "${VERYSLEEPY_MINGW_BIN_DIR}"
-)
+# Linked statically: no runtime DLLs to ship but dbghelp's.
+install(TARGETS sleepy sleepy_com RUNTIME DESTINATION .)
 
 # dbghelpdr.dll parses DWARF and PE exports itself and forwards everything else,
 # CodeView/PDB included, to a real dbghelp. It imports that under the private name
@@ -316,7 +211,6 @@ install(
 
 install(
   FILES
-    "${PROJECT_SOURCE_DIR}/keywords.txt"
     "${PROJECT_SOURCE_DIR}/license.txt"
     "${PROJECT_SOURCE_DIR}/osfunctions.txt"
     "${PROJECT_SOURCE_DIR}/osmodules.txt"
