@@ -3,6 +3,9 @@ cmake_minimum_required(VERSION 3.21)
 if(POLICY CMP0207)
   cmake_policy(SET CMP0207 NEW)
 endif()
+if(POLICY CMP0225)
+  cmake_policy(SET CMP0225 NEW)
+endif()
 
 project(
   verysleepy
@@ -182,6 +185,53 @@ add_custom_command(
 )
 enable_testing()
 add_subdirectory(tests)
+
+# region-tidy (thirdparty/region-tidy), the region checker: a clang-tidy built against an LLVM
+# with its CMake package, MSYS2's clang64 beside this toolchain or the toolchain's own, with that
+# LLVM's clang++. Neither target is in the default build. region-tidy runs the checks over the
+# project's C files and fails on a warning; region-tidy-suggest reports the marks unmarked fields
+# want and writes them to region-tidy-fixes.yaml for clang-apply-replacements.
+get_filename_component(VERYSLEEPY_TOOLCHAIN_BIN "${CMAKE_C_COMPILER}" DIRECTORY)
+find_path(REGION_TIDY_LLVM_DIR LLVMConfig.cmake
+  HINTS "${VERYSLEEPY_TOOLCHAIN_BIN}/../../clang64/lib/cmake/llvm"
+        "${VERYSLEEPY_TOOLCHAIN_BIN}/../lib/cmake/llvm"
+  NO_DEFAULT_PATH
+)
+
+if(REGION_TIDY_LLVM_DIR)
+  get_filename_component(REGION_TIDY_LLVM "${REGION_TIDY_LLVM_DIR}/../../.." ABSOLUTE)
+  include(ExternalProject)
+  ExternalProject_Add(region-tidy-build
+    SOURCE_DIR "${PROJECT_SOURCE_DIR}/thirdparty/region-tidy"
+    BINARY_DIR "${PROJECT_BINARY_DIR}/region-tidy"
+    CMAKE_ARGS "-DCMAKE_CXX_COMPILER=${REGION_TIDY_LLVM}/bin/clang++${CMAKE_EXECUTABLE_SUFFIX}"
+               "-DLLVM_DIR=${REGION_TIDY_LLVM}/lib/cmake/llvm"
+               "-DClang_DIR=${REGION_TIDY_LLVM}/lib/cmake/clang"
+               -DCMAKE_BUILD_TYPE=Release
+    INSTALL_COMMAND ""
+    BUILD_ALWAYS ON
+    EXCLUDE_FROM_ALL ON
+  )
+  set(REGION_TIDY_RUN "${CMAKE_COMMAND}"
+    -D "REGION_TIDY=${PROJECT_BINARY_DIR}/region-tidy/region-tidy${CMAKE_EXECUTABLE_SUFFIX}"
+    -D "CLANG=${REGION_TIDY_LLVM}/bin/clang${CMAKE_EXECUTABLE_SUFFIX}"
+    -D "SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+    -D "BUILD_DIR=${PROJECT_BINARY_DIR}"
+  )
+  add_custom_target(region-tidy
+    COMMAND ${REGION_TIDY_RUN} -P "${PROJECT_SOURCE_DIR}/cmake/region-tidy.cmake"
+    DEPENDS region-tidy-build
+    USES_TERMINAL
+    VERBATIM
+  )
+  add_custom_target(region-tidy-suggest
+    COMMAND ${REGION_TIDY_RUN} -D MODE=suggest -D "FIXES=${PROJECT_BINARY_DIR}/region-tidy-fixes.yaml"
+            -P "${PROJECT_SOURCE_DIR}/cmake/region-tidy.cmake"
+    DEPENDS region-tidy-build
+    USES_TERMINAL
+    VERBATIM
+  )
+endif()
 
 set(VERYSLEEPY_PACKAGE_FILE_NAME "verysleepy-${VERYSLEEPY_VERSION}-x64")
 

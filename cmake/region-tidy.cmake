@@ -1,0 +1,102 @@
+# Runs region-tidy (thirdparty/region-tidy) over this project's own C files, as a build's
+# compile_commands.json lists them. The build's region-tidy and region-tidy-suggest targets run it:
+#
+#   cmake -D REGION_TIDY=<exe> -D CLANG=<clang> -D SOURCE_DIR=<checkout> -D BUILD_DIR=<build>
+#         [-D MODE=suggest] [-D FIXES=<yaml>] -P cmake/region-tidy.cmake
+#
+# MODE check, the default, runs the region checks and fails on a warning. MODE suggest reports the
+# marks unmarked fields want, merged across files, and writes them to FIXES, if given, for
+# clang-apply-replacements.
+
+if(NOT MODE)
+  set(MODE check)
+endif()
+
+if(NOT EXISTS "${BUILD_DIR}/compile_commands.json")
+  message(FATAL_ERROR "region-tidy: ${BUILD_DIR} has no compile_commands.json "
+    "(CMAKE_EXPORT_COMPILE_COMMANDS)")
+endif()
+
+file(READ "${BUILD_DIR}/compile_commands.json" commands)
+string(JSON count LENGTH "${commands}")
+math(EXPR last "${count} - 1")
+set(files)
+
+foreach(i RANGE ${last})
+  string(JSON file GET "${commands}" ${i} file)
+  file(TO_CMAKE_PATH "${file}" file)
+  string(FIND "${file}" "${SOURCE_DIR}/" inside)
+  string(FIND "${file}" "${SOURCE_DIR}/thirdparty/" vendored)
+
+  if(file MATCHES "\\.c$" AND inside EQUAL 0 AND NOT vendored EQUAL 0)
+    list(APPEND files "${file}")
+  endif()
+endforeach()
+
+list(REMOVE_DUPLICATES files)
+
+# region-tidy parses with the Clang it links, whose headers are where that clang has them; its
+# DLLs are beside it.
+execute_process(
+  COMMAND "${CLANG}" -print-resource-dir
+  OUTPUT_VARIABLE resource
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+  COMMAND_ERROR_IS_FATAL ANY
+)
+cmake_path(GET CLANG PARENT_PATH bin)
+set(ENV{PATH} "${bin};$ENV{PATH}")
+
+# This project's names for what the checker knows: see thirdparty/region-tidy/RegionCheck.cpp.
+set(options
+  "{key: regions.ProjectRoot, value: '${SOURCE_DIR}'}"
+  "{key: regions-unmarked.ProjectRoot, value: '${SOURCE_DIR}'}"
+  "{key: VendorDirectory, value: thirdparty}"
+  "{key: ArenaType, value: Arena}"
+  "{key: ScopeType, value: ArenaScope}"
+  "{key: ScratchBegin, value: scratch_begin}"
+  "{key: EmptyingFunctions, value: arena_release}"
+  "{key: UnmarkedIsOwner, value: true}"
+  "{key: regions.InMark, value: 'REGION_IN({})'}"
+  "{key: regions.HostMark, value: REGION_HOST}"
+)
+set(parse
+  "--extra-arg=-resource-dir=${resource}"
+  --extra-arg=-Wno-unknown-warning-option
+  -p "${BUILD_DIR}"
+)
+
+if(MODE STREQUAL "check")
+  list(JOIN options ", " joined)
+  execute_process(
+    COMMAND "${REGION_TIDY}" --quiet "--checks=-*,regions,regions-unmarked"
+            "--warnings-as-errors=regions*" "--config={CheckOptions: [${joined}]}" ${parse} ${files}
+    RESULT_VARIABLE result
+  )
+
+  if(NOT result EQUAL 0)
+    message(FATAL_ERROR "region-tidy: the region checks failed")
+  endif()
+elseif(MODE STREQUAL "suggest")
+  set(suggestions "${BUILD_DIR}/region-tidy-suggestions")
+  file(REMOVE_RECURSE "${suggestions}")
+  list(APPEND options
+    "{key: regions.Suggest, value: true}"
+    "{key: regions.SuggestionsDirectory, value: '${suggestions}'}"
+  )
+  list(JOIN options ", " joined)
+  execute_process(
+    COMMAND "${REGION_TIDY}" --quiet "--checks=-*,regions" "--config={CheckOptions: [${joined}]}"
+            ${parse} ${files}
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+
+  set(merge "${REGION_TIDY}" "--merge-suggestions=${suggestions}")
+
+  if(FIXES)
+    list(APPEND merge "--export-fixes=${FIXES}")
+  endif()
+
+  execute_process(COMMAND ${merge} COMMAND_ERROR_IS_FATAL ANY)
+else()
+  message(FATAL_ERROR "region-tidy: MODE is check or suggest, not ${MODE}")
+endif()
