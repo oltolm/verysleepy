@@ -305,6 +305,23 @@ if(BUILD_TESTING)
         FIXTURES_REQUIRED merged_fixes
         PASS_REGULAR_EXPRESSION "ReplacementText: ' NG_IN\\(arena\\)'")
 
+    # -j: the files split across runs, and what two runs both report
+    # printed once.
+    add_test(NAME jobs_split
+        COMMAND region-tidy -j 2 "--checks=-*,regions"
+                "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+                "${REGION_TIDY_TEST_ROOT}/provenance_wrong.c" "${REGION_TIDY_TEST_ROOT}/literal_wrong.c" -- -std=c11)
+    set_tests_properties(jobs_split PROPERTIES
+        PASS_REGULAR_EXPRESSION "provenance_wrong.c:33:.*literal_wrong.c:41:")
+
+    add_test(NAME jobs_print_once
+        COMMAND region-tidy -j 2 "--checks=-*,regions"
+                "--config={CheckOptions: [${REGION_TIDY_VOCABULARY}, {key: regions.Suggest, value: true}]}"
+                "${REGION_TIDY_TEST_ROOT}/merge/a.c" "${REGION_TIDY_TEST_ROOT}/merge/b.c" -- -std=c11)
+    set_tests_properties(jobs_print_once PROPERTIES
+        PASS_REGULAR_EXPRESSION "merge/shared.h:9:"
+        FAIL_REGULAR_EXPRESSION "merge/shared.h:9:.*merge/shared.h:9:")
+
     # The scope struct and the scratch are scopes: their memory stays in.
     add_test(NAME vocabulary_scope_struct
         COMMAND region-tidy "--checks=-*,regions"
