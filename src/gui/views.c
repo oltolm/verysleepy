@@ -1076,8 +1076,8 @@ Err views_create(HINSTANCE inst)
     pages[PAGE_AVERAGES].hwnd = averages;
     for (int i = 0; i < NPANES; i++) {
         Page *page = pane_page[i];
-        bool inside = page >= avg_pages && page < avg_pages + AVG_NPAGES;
-        int ctl = IDC_PAGE + (int)(inside ? page - avg_pages : page - pages);
+        bool inside = i >= P_CALLERS && i <= P_SAMPLES;
+        int ctl = IDC_PAGE + (inside ? i - P_CALLERS : (int)(page - pages));
         e = ui_pane_create(inside ? averages : g_main, ctl, page->title, &panes[i]);
         if (e != OK)
             return e;

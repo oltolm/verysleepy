@@ -6,10 +6,9 @@
 #pragma GCC diagnostic pop
 #include "dock.h"
 #include "theme.h"
-#include "autopilot.h"
 #include "ui.h"
 
-enum { MAX_NODES = 2 * DOCK_MAX_GROUPS - 1, MAX_DOCKS = 2 };
+enum { MAX_NODES = 2 * DOCK_MAX_GROUPS - 1 };
 
 typedef struct {
     int page[DOCK_MAX_PAGES];
@@ -45,9 +44,6 @@ struct Dock {
         r_page[DOCK_MAX_GROUPS];
 };
 
-static Dock docks[MAX_DOCKS];
-static int ndocks;
-
 static void clay_error(Clay_ErrorData e)
 {
     out_printf("clay (dock): %.*s", (int)e.errorText.length, e.errorText.chars);
@@ -55,21 +51,24 @@ static void clay_error(Clay_ErrorData e)
 
 Err dock_create(HWND host, const Page *pages, int npages, const DockSpec *spec, void (*relayout)(void), Dock **out)
 {
-    if (ndocks == MAX_DOCKS || npages > DOCK_MAX_PAGES)
+    if (npages > DOCK_MAX_PAGES)
         return ERR_FULL;
-    Dock *d = &docks[ndocks];
-    *d = (Dock){ .host = host, .npages = npages, .pages = pages, .spec = spec, .relayout = relayout };
-    // Without a current context the element count is the default for the next one.
+    // The dock and its Clay context's memory in one allocation. Without a current context, the
+    // element count set is the default for the next context.
     Clay_Context *was = Clay_GetCurrentContext();
     Clay_SetCurrentContext(NULL);
     Clay_SetMaxElementCount(64);
     uint32_t need = Clay_MinMemorySize();
-    void *mem = VirtualAlloc(NULL, need, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    d->clay = mem ? Clay_Initialize(Clay_CreateArenaWithCapacityAndMemory(need, mem), (Clay_Dimensions){ 0, 0 },
-                                    (Clay_ErrorHandler){ clay_error, NULL })
-                  : NULL;
+    size_t head = (sizeof(Dock) + 63) & ~(size_t)63;
+    char *mem = VirtualAlloc(NULL, head + need, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    Dock *d = (Dock *)mem;
+    if (mem) {
+        *d = (Dock){ .host = host, .npages = npages, .pages = pages, .spec = spec, .relayout = relayout };
+        d->clay = Clay_Initialize(Clay_CreateArenaWithCapacityAndMemory(need, mem + head), (Clay_Dimensions){ 0, 0 },
+                                  (Clay_ErrorHandler){ clay_error, NULL });
+    }
     Clay_SetCurrentContext(was);
-    if (!d->clay)
+    if (!mem || !d->clay)
         return ERR_WIN32;
     for (int i = 0; i < DOCK_MAX_GROUPS; i++) {
         d->hot[i] = -1;
@@ -81,7 +80,6 @@ Err dock_create(HWND host, const Page *pages, int npages, const DockSpec *spec, 
         buf_printf(&name, "Tab group %d", i + 1);
         ui_acc_name(d->strips[i], buf_str(&name));
     }
-    ndocks++;
     dock_reset(d);
     *out = d;
     return OK;
@@ -652,13 +650,14 @@ Err dock_fiber(void *arg)
 int dock_common(Dock *d, Msg *m)
 {
     switch (m->msg) {
-    case WM_SIZE:
+    case WM_SIZE: {
         if (m->hwnd != d->host || d->relayout)
             return 0;
         RECT rc;
         GetClientRect(d->host, &rc);
         dock_place(d, rc);
         return 1;
+    }
     case WM_SETCURSOR: {
         if ((HWND)m->wp != d->host || LOWORD(m->lp) != HTCLIENT)
             return 0;
@@ -704,10 +703,10 @@ int dock_common(Dock *d, Msg *m)
 
 bool dock_key(Dock *d, int vk, bool back)
 {
-    if (d->ngroups < 2 || GetCapture())
+    HWND focus = GetFocus();
+    if (d->ngroups < 2 || GetCapture() || !focus || (focus != d->host && !IsChild(d->host, focus)))
         return false;
     int order[DOCK_MAX_GROUPS], n = order_under(d, d->root, order, 0), cur = -1;
-    HWND focus = GetFocus();
     for (int k = 0; k < n; k++) {
         int i = order[k];
         HWND pg = d->pages[d->groups[i].page[d->groups[i].active]].hwnd;
@@ -719,8 +718,6 @@ bool dock_key(Dock *d, int vk, bool back)
         SetFocus(d->pages[d->groups[next].page[d->groups[next].active]].hwnd);
         return true;
     }
-    if (cur < 0 && focus && focus != d->host && !IsChild(d->host, focus))
-        return false;
     int split = split_around(d, order[cur < 0 ? 0 : cur], vk == VK_UP || vk == VK_DOWN);
     if (split < 0)
         return false;
