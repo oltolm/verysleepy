@@ -449,8 +449,10 @@ static Err picker(Arena *arena, Request *rq)
             .column_state = g_settings.columns ? &g_settings.columns[COLS_THREADS] : NULL });
         ui_row(p, UI_FIT, UI_PAD);
         ui_enabled(p, !busy);
+        ui_tip(p, STR(L"Refreshes the list of processes and threads."));
         refresh = ui_button(p, id_refresh, STR(L"Refresh"));
         ui_enabled(p, !busy && pk.pid);
+        ui_tip(p, STR(L"Downloads symbols from a remote symbol server."));
         bool download = ui_button(p, id_download, STR(L"Download"));
         ui_enabled(p, !busy);
         bool options = ui_button(p, id_options, STR(L"&Options..."));
@@ -460,6 +462,7 @@ static Err picker(Arena *arena, Request *rq)
         ui_check(p, id_timed, STR(L"Profile for set time (s)"), &timed);
         ui_enabled(p, timed);
         ui_width(p, UI_PX(60));
+        ui_tip(p, STR(L"When enabled, this will limit the profile to run for a set time in seconds."));
         ui_edit(p, id_seconds, &seconds, STR(L"Seconds to profile"), STR(L""));
         ui_enabled(p, true);
         ui_width(p, UI_GROW(1));
@@ -467,11 +470,13 @@ static Err picker(Arena *arena, Request *rq)
         ui_enabled(p, !busy && !g_job_active);
         bool launch = ui_button(p, id_launch, STR(L"&Launch..."));
         ui_enabled(p, can_profile);
+        ui_tip(p, STR(L"Begins profiling all threads in the selected process."));
         bool all = ui_button(p, id_all, STR(L"Profile &All"));
         bool any_thread = false;   // as wx: Profile Selected waits for a selected thread
         for (int r = 0; !any_thread && r < pk.torder.count; r++)
             any_thread = ui_list_selected(p, id_threads, r);
         ui_enabled(p, can_profile && any_thread);
+        ui_tip(p, STR(L"Begins profiling selected threads."));
         bool selected = ui_button(p, id_selected, STR(L"Profile &Selected"));
         ui_enabled(p, true);
         ui_row(p, UI_FIT, UI_PAD);
@@ -704,11 +709,14 @@ static Err capture(const Request *rq, SleepySession **done, bool *failed)
         bool skip = false;
         if (rq->delay_s > 0 && st.state == SLEEPY_STARTING) {
             ui_enabled(p, !skipped);
+            ui_tip(p, STR(L"Skip the delay and start profiling now."));
             skip = ui_button(p, id_skip, STR(L"S&kip"));
         }
         ui_enabled(p, st.state != SLEEPY_SAVING);
+        ui_tip(p, STR(L"Stop profiling and display collected results."));
         bool stop = ui_button(p, id_stop, STR(L"&Stop"));
         ui_enabled(p, true);
+        ui_tip(p, STR(L"Stop profiling, discard collected results, and exit."));
         bool abort = ui_button(p, id_abort, STR(L"&Abort"));
         ui_end(p);
         if (shown_paused != st.paused) {

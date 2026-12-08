@@ -19,6 +19,7 @@ typedef struct {
     bool shown, enabled, multi;
     bool blank;                     // a label without text: it keeps its place, its window hidden
     unsigned long long text_hash;   // of the text last applied
+    unsigned long long tip_hash;    // of its tooltip's text
     int text_w;                     // its width in pixels; -1: measure again
     UiSize width;                   // as the last frame declared it
     int px;                         // its laid-out width
@@ -65,6 +66,8 @@ struct UiPane {
     bool has_next_width;
     UiSize next_width;
     bool enabled;
+    Str next_tip;               // ui_tip's, for the next control
+    HWND tip;                   // the tooltip control, made for the first tip
 };
 
 static struct {
@@ -220,6 +223,8 @@ Err ui_pane_create(HWND parent, int ctl, Str name, UiPane **out)
 
 void ui_pane_destroy(UiPane *p)
 {
+    if (p->tip)
+        DestroyWindow(p->tip);
     if (p->hwnd) {
         SetWindowLongPtrW(p->hwnd, GWLP_USERDATA, 0);
         DestroyWindow(p->hwnd);
@@ -321,7 +326,8 @@ static Widget *declare(UiPane *p, UiId id, int kind, DWORD style, bool *fresh)
         }
         *(int *)slot = p->widgets.count - 1;
         *w = (Widget){ .id = id, .kind = kind, .ctl = CTL0 + p->widgets.count - 1, .enabled = true,
-                       .multi = !(style & LVS_SINGLESEL), .text_hash = str_hash(STR(L"")), .text_w = -1,
+                       .multi = !(style & LVS_SINGLESEL), .text_hash = str_hash(STR(L"")),
+                       .tip_hash = str_hash(STR(L"")), .text_w = -1,
                        .sort_col = -1, .value = 0 };
     }
     if (kind == W_TIMER)
@@ -351,6 +357,23 @@ static Widget *declare(UiPane *p, UiId id, int kind, DWORD style, bool *fresh)
         EnableWindow(w->hwnd, p->enabled);
         w->enabled = p->enabled;
     }
+    unsigned long long tip = str_hash(p->next_tip), none = str_hash(STR(L""));
+    if (tip != w->tip_hash && !p->tip && p->next_tip.len) {
+        p->tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, NULL, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
+                                 CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, p->hwnd, NULL, ui.inst, NULL);
+        if (!p->tip)
+            note_err(p, ERR_WIN32);
+        SendMessageW(p->tip, TTM_SETMAXTIPWIDTH, 0, S(420));   // and '\n' breaks a line
+        SetWindowTheme(p->tip, g_dark ? L"DarkMode_Explorer" : NULL, NULL);
+    }
+    if (tip != w->tip_hash && p->tip) {
+        TTTOOLINFOW ti = { .cbSize = sizeof ti, .uFlags = TTF_IDISHWND | TTF_SUBCLASS, .hwnd = p->hwnd,
+                           .uId = (UINT_PTR)w->hwnd, .lpszText = (wchar_t *)frame_cstr(p, p->next_tip) };
+        UINT msg = tip == none ? TTM_DELTOOLW : w->tip_hash == none ? TTM_ADDTOOLW : TTM_UPDATETIPTEXTW;
+        SendMessageW(p->tip, msg, 0, (LPARAM)&ti);
+        w->tip_hash = tip;
+    }
+    p->next_tip = STR(L"");
     return w;
 }
 
@@ -534,6 +557,7 @@ void ui_begin(UiPane *p)
     array_init(&p->rows, &p->frame);
     p->has_next_width = false;
     p->enabled = true;
+    p->next_tip = STR(L"");
     p->created = false;
     p->in_frame = true;
 }
@@ -598,6 +622,11 @@ void ui_width(UiPane *p, UiSize width)
 void ui_enabled(UiPane *p, bool on)
 {
     p->enabled = on;
+}
+
+void ui_tip(UiPane *p, Str text)
+{
+    p->next_tip = text;
 }
 
 void ui_focus(UiPane *p, UiId id)
@@ -1137,6 +1166,8 @@ Err ui_theme(int dark)
         for (int i = 0; i < p->widgets.count; i++)
             if (p->widgets.items[i]->hwnd && theme_widget(p->widgets.items[i], dark) != OK)
                 e = ERR_WIN32;
+        if (p->tip)
+            SetWindowTheme(p->tip, dark ? L"DarkMode_Explorer" : NULL, NULL);
         RedrawWindow(p->hwnd, NULL, NULL, RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
     }
     return e;

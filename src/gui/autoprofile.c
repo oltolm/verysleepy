@@ -119,6 +119,21 @@ void profile_autotest(void)
           "the selected thread stays selected over the update");
     shot(dlg, STR(L"shot-picker"), 0);
     a11y_check(dlg, "picker");
+
+    // Tooltips, as wx's: a button says what it does.
+    HWND tip = NULL;
+    for (HWND h = NULL; !tip && (h = FindWindowExW(NULL, h, TOOLTIPS_CLASSW, NULL));)
+        if (GetWindow(h, GW_OWNER) == dlg)
+            tip = h;
+    BUF(tiptext, 128);
+    TTTOOLINFOW ti = { .cbSize = sizeof ti, .hwnd = pane, .uId = (UINT_PTR)FindWindowExW(pane, NULL, WC_BUTTONW, L"Refresh"),
+                       .lpszText = tiptext.chars };
+    if (tip) {
+        SendMessageW(tip, TTM_GETTEXTW, (WPARAM)tiptext.cap, (LPARAM)&ti);
+        tiptext.len = str_from_win32(tiptext.chars, tiptext.cap).len;
+    }
+    check(str_eq(buf_str(&tiptext), STR(L"Refreshes the list of processes and threads.")),
+          "the Refresh button has its tooltip (%.*ls)", STR_ARG(buf_str(&tiptext)));
     check(click(pane, L"Profile for set time (s)"), "the time limit check is there");
     HWND seconds = FindWindowExW(pane, NULL, WC_EDITW, NULL);
     if (seconds)

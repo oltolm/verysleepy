@@ -82,6 +82,8 @@ void ui_row(UiPane *p, UiSize height, int flags);
 void ui_width(UiPane *p, UiSize width);
 // Whether the controls declared next are enabled; ui_begin sets it to true.
 void ui_enabled(UiPane *p, bool on);
+// The tooltip of the control declared next ('\n' breaks a line); a control declared without one has none.
+void ui_tip(UiPane *p, Str text);
 // Gives the control the keyboard focus (now, if it exists).
 void ui_focus(UiPane *p, UiId id);
 

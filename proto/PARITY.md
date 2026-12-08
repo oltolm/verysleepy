@@ -58,7 +58,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [~] Help > Documentation F1, Support, About... (threadpicker.cpp:114-117) — the main window's
 - [~] Labels "Select a process to profile:" and "Select thread(s) to profile: (CTRL-click for multiple)" (threadpicker.cpp:165-170) — "(Ctrl+click for several):"
 - [x] Bottom row: Refresh, Download, [x] "Profile for set time (s)" + field, Profile All, Profile Selected (threadpicker.cpp:184-194)
-- [ ] Button tooltips: Refresh, Download, Profile Selected, Profile All, the time field (threadpicker.cpp:138-182)
+- [x] Button tooltips: Refresh, Download, Profile Selected, Profile All, the time field (threadpicker.cpp:138-182)
 - [~] Download: progress "Downloading symbols...", busy cursor; reloads symbols and threads; errors in a "Profiler Error" box (processlist.cpp:84-123) — progress in the picker; the threads are read again; errors in the status line and the log
 - [x] Profile Selected disabled until a thread is selected (threadlist.cpp:81-90)
 - [~] Profile All is the default button, enabled when there are threads (threadpicker.cpp:143-149) — Enter does it, but it isn't drawn as the default
@@ -106,10 +106,10 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 
 - [x] Title "Options", centred
 - [x] Appearance: Light, Dark, System
-- [~] Symbol search path list with Add (folder dialog), Remove, Up, Down, enabled per selection; tooltips — no tooltips
+- [x] Symbol search path list with Add (folder dialog), Remove, Up, Down, enabled per selection; tooltips
 - [x] Use symbol server; cache folder picker; server field; both enabled with the check
-- [~] MinGW DbgHelp engine: Wine, Dr. MinGW, with tooltips — no tooltips
-- [~] Save minidump after N seconds; field enabled with the check; tooltips — no tooltips
+- [x] MinGW DbgHelp engine: Wine, Dr. MinGW, with tooltips
+- [x] Save minidump after N seconds; field enabled with the check; tooltips
 - [~] Sample rate: explanation and a 1..100 slider, ticks every 10 — ticks every 9 (ui.c: `(hi-lo)/10`)
 - [x] OK, Cancel
 - [x] Controls overridden on the command line are disabled
@@ -120,8 +120,8 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [x] Title "Very Sleepy - profiling", "Very Sleepy - paused" while paused
 - [x] Status "Waiting..."; gauge
 - [~] Pause toggle (pause/go icons) — a Pause/Resume text button
-- [~] Skip, shown with a delay, disabled once clicked, hidden after the start; tooltip — no tooltip
-- [~] Stop (default), tooltip; Abort, tooltip; Esc and close abort — no tooltips
+- [x] Skip, shown with a delay, disabled once clicked, hidden after the start; tooltip
+- [x] Stop (default), tooltip; Abort, tooltip; Esc and close abort
 - [x] Created before the target so focus is not stolen
 - [~] Status every 100 ms: "%i samples, %.1fs elapsed, %i threads running", with "/%ds" for a limit; the core's text wins — on the core's notifications, at most every 250 ms
 - [x] Gauge pulses without a limit, 0 while paused, elapsed/limit with one
@@ -214,7 +214,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 
 ## 8. Call Stacks (CallstackView.cpp)
 
-- [~] Toolbar: Previous, Next, CSV (tooltips), label "Call stack %d of %d | Accounted for %0.2fs (%0.2f%%)" — text buttons, no tooltips
+- [~] Toolbar: Previous, Next, CSV (tooltips), label "Call stack %d of %d | Accounted for %0.2fs (%0.2f%%)" — text buttons, whose labels say what the tooltips said
 - [x] Enabled per position; CSV with any stacks
 - [x] Columns Name, Module, Source File, Source Line, Address; no sorting; saved as CallStackList
 - [x] Rows: collapsed colour, highlight background, the inspected function bold

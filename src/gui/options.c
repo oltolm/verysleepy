@@ -89,12 +89,16 @@ Err options_dialog(HWND owner)
         if (le.selected >= 0)
             sel = le.selected;
         ui_row(p, UI_FIT, UI_PAD);
+        ui_tip(p, STR(L"Browse for a directory to add"));
         bool add = ui_button(p, ui_id(STR(L"add")), STR(L"Add..."));
         ui_enabled(p, !(given & OV_SEARCH_PATH) && sel >= 0);
+        ui_tip(p, STR(L"Remove selected directory"));
         bool remove = ui_button(p, ui_id(STR(L"remove")), STR(L"Remove"));
         ui_enabled(p, !(given & OV_SEARCH_PATH) && sel > 0);
+        ui_tip(p, STR(L"Move selected directory up"));
         bool up = ui_button(p, ui_id(STR(L"up")), STR(L"Move Up"));
         ui_enabled(p, !(given & OV_SEARCH_PATH) && sel >= 0 && sel < paths.count - 1);
+        ui_tip(p, STR(L"Move selected directory down"));
         bool down = ui_button(p, ui_id(STR(L"down")), STR(L"Move Down"));
         ui_enabled(p, true);
 
@@ -120,15 +124,24 @@ Err options_dialog(HWND owner)
         ui_width(p, UI_PX(150));
         ui_label(p, ui_id(STR(L"engine")), STR(L"MinGW DbgHelp engine:"));
         ui_enabled(p, !(given & OV_USE_WINE));
+        ui_tip(p, STR(L"Use Wine's DbgHelp implementation for MinGW symbols (dbghelpw.dll)."));
         if (ui_radio(p, ui_id(STR(L"wine")), STR(L"Wine"), use_wine))
             use_wine = true;
+        ui_tip(p, STR(L"Use Dr. MinGW's DbgHelp implementation for MinGW symbols (dbghelpdr.dll)."));
         if (ui_radio(p, ui_id(STR(L"drmingw")), STR(L"Dr. MinGW"), !use_wine))
             use_wine = false;
         ui_row(p, UI_FIT, UI_PAD);
         ui_enabled(p, !(given & OV_MINIDUMP));
+        ui_tip(p, STR(L"Include a minidump in saved profiling results.\n"
+                      L"This enables the \"Load symbols from minidump\" option,\n"
+                      L"which allows profiling an application on a user machine without symbols,\n"
+                      L"then examining the profile results on a developer machine with symbols."));
         ui_check(p, ui_id(STR(L"minidump")), STR(L"Save minidump after"), &minidump);
         ui_enabled(p, minidump && !(given & OV_MINIDUMP));
         ui_width(p, UI_PX(50));
+        ui_tip(p, STR(L"Saving a minidump at the very start of a profiling session\n"
+                      L"may not work as expected, as not all DLLs may be loaded yet.\n"
+                      L"You can set a delay after which a minidump will be saved."));
         ui_edit(p, ui_id(STR(L"minidump seconds")), &seconds, STR(L"Seconds before the minidump"), STR(L""));
         ui_enabled(p, true);
         ui_label(p, ui_id(STR(L"seconds")), STR(L"seconds"));
