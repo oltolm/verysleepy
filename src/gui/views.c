@@ -17,7 +17,7 @@ enum { NVIEWS = VC_SAMPLES + 1, R_ALL = (1 << NVIEWS) - 1 };
 enum { HISTORY_MAX = 256, FILTER_DELAY_MS = 200, NAME_CAP = 1024, FILTER_CAP = 1024 };
 enum { F_NAME, F_EXCL, F_INCL, F_EXCL_PCT, F_INCL_PCT, F_MODULE, F_FILE, F_LINE, F_ADDR, F_TID };
 enum { NOSORT = -1 };
-enum { P_FUNCS, P_CALLERS, P_CALLEES, P_STACK, P_THREADS, NPANES };
+enum { P_FUNCS, P_CALLERS, P_CALLEES, P_SAMPLES, P_STACK, P_FILTERS, NPANES };
 enum { STATE_ARENA = 4 << 20, SCRATCH_ARENA = 16 << 20, ORDER_ARENA = 4 << 20 };
 
 // ---- Lists -------------------------------------------------------------------------------------
@@ -93,24 +93,24 @@ static List lists[NVIEWS] = {
     [VC_CALLERS] = LIST(L"Callers", ui_calls, fields_calls, P_CALLERS, COLS_CALLERS, 1, false),
     [VC_CALLEES] = LIST(L"Callees", ui_calls, fields_calls, P_CALLEES, COLS_CALLEES, 1, false),
     [VC_STACK] = LIST(L"Call stack frames", ui_stack, fields_stack, P_STACK, COLS_STACK, -1, false),
-    [VC_TFILTER] = LIST(L"Thread filter", ui_tfilter, fields_tfilter, P_THREADS, COLS_TFILTER, 0, true),
-    [VC_SAMPLES] = LIST(L"Thread samples of the focused function", ui_samples, fields_samples, P_THREADS, COLS_SAMPLES, 2, false),
+    [VC_TFILTER] = LIST(L"Thread filter", ui_tfilter, fields_tfilter, P_FILTERS, COLS_TFILTER, 0, true),
+    [VC_SAMPLES] = LIST(L"Thread samples of the focused function", ui_samples, fields_samples, P_SAMPLES, COLS_SAMPLES, 2, false),
 };
 
-static const int pane_page[NPANES] = { PAGE_FUNCTIONS, PAGE_CALLERS, PAGE_CALLEES, PAGE_CALLSTACKS, PAGE_THREADS };
+static const int pane_page[NPANES] = { PAGE_FUNCTIONS, PAGE_CALLERS, PAGE_CALLEES, PAGE_SAMPLES, PAGE_CALLSTACKS, PAGE_FILTERS };
 static UiPane *panes[NPANES];
 
 static const struct { int pane; Str name; } controls[VC_COUNT] = {
     [VC_FUNCS] = { P_FUNCS, STR_INIT(L"functions") }, [VC_CALLERS] = { P_CALLERS, STR_INIT(L"callers") },
     [VC_CALLEES] = { P_CALLEES, STR_INIT(L"callees") }, [VC_STACK] = { P_STACK, STR_INIT(L"frames") },
-    [VC_TFILTER] = { P_THREADS, STR_INIT(L"thread filter") }, [VC_SAMPLES] = { P_THREADS, STR_INIT(L"thread samples") },
-    [VC_FILTER] = { P_FUNCS, STR_INIT(L"filter") }, [VC_FILTER_MODULE] = { P_FUNCS, STR_INIT(L"module filter") },
-    [VC_FILTER_FILE] = { P_FUNCS, STR_INIT(L"source filter") },
+    [VC_TFILTER] = { P_FILTERS, STR_INIT(L"thread filter") }, [VC_SAMPLES] = { P_SAMPLES, STR_INIT(L"thread samples") },
+    [VC_FILTER] = { P_FILTERS, STR_INIT(L"filter") }, [VC_FILTER_MODULE] = { P_FILTERS, STR_INIT(L"module filter") },
+    [VC_FILTER_FILE] = { P_FILTERS, STR_INIT(L"source filter") },
     [VC_STACK_PREV] = { P_STACK, STR_INIT(L"previous") }, [VC_STACK_NEXT] = { P_STACK, STR_INIT(L"next") },
     [VC_STACK_CSV] = { P_STACK, STR_INIT(L"export csv") }, [VC_STACK_LABEL] = { P_STACK, STR_INIT(L"stack label") },
 };
 static UiId ids[VC_COUNT];
-static UiId id_filter_label, id_module_label, id_file_label, id_filter_timer, id_tfilter_label, id_samples_label;
+static UiId id_filter_label, id_module_label, id_file_label, id_filter_timer, id_tfilter_label;
 
 // ---- State -------------------------------------------------------------------------------------
 
@@ -453,8 +453,8 @@ static void reset_state(void)
     buf_clear(&filter_name);
     buf_clear(&filter_module);
     buf_clear(&filter_file);
-    ui_timer_stop(panes[P_FUNCS], id_filter_timer);
-    ui_redraw(panes[P_FUNCS]);
+    ui_timer_stop(panes[P_FILTERS], id_filter_timer);
+    ui_redraw(panes[P_FILTERS]);
     for (int v = VC_FUNCS; v <= VC_CALLEES; v++)
         lists[v].has_sel = false;
 }
@@ -571,7 +571,7 @@ static void focus_thread(unsigned tid)
         if (res.threads.items[res.order[0].items[i]].tid == tid)
             lists[VC_TFILTER].reveal = i;
     show_lists(R(VC_TFILTER));
-    ui_focus(panes[P_THREADS], ids[VC_TFILTER]);
+    ui_focus(panes[P_FILTERS], ids[VC_TFILTER]);
 }
 
 static void column_click(int v, int col)
@@ -610,8 +610,8 @@ static void reset_filters(void)
     buf_clear(&filter_name);
     buf_clear(&filter_module);
     buf_clear(&filter_file);
-    ui_timer_stop(panes[P_FUNCS], id_filter_timer);
-    ui_redraw(panes[P_FUNCS]);
+    ui_timer_stop(panes[P_FILTERS], id_filter_timer);
+    ui_redraw(panes[P_FILTERS]);
     apply_filters();
     if (sleepy_capture_set_threads(g_capture, NULL, 0) != SLEEPY_OK)
         log_line(STR(L"could not reset the thread filter"));
@@ -756,8 +756,8 @@ static void context_menu(const MenuRequest *mr)
         buf_put(to, buf_str(cmd == IDM_CTX_FILTER_FUNC ? &name : cmd == IDM_CTX_FILTER_MODULE ? &module : &file));
         if (buf_err(to) != OK)
             log_line(STR(L"the text is too long for the filter and was cut"));
-        ui_timer_stop(panes[P_FUNCS], id_filter_timer);
-        ui_redraw(panes[P_FUNCS]);
+        ui_timer_stop(panes[P_FILTERS], id_filter_timer);
+        ui_redraw(panes[P_FILTERS]);
         apply_filters();
         refresh(R(VC_FUNCS));
         break;
@@ -864,46 +864,7 @@ static void list_frame(UiPane *p, int v, MenuRequest *menu)
         *menu = (MenuRequest){ v, e.context, e.context_at };
 }
 
-static Err funcs_fiber(void *arg)
-{
-    (void)arg;
-    UiPane *p = panes[P_FUNCS];
-    for (bool first = true;; first = false) {
-        MenuRequest menu = { -1, -1, { 0, 0 } };
-        ui_begin(p);
-        // wx's filter grid as plain edits with suggestions; a change applies once typing pauses.
-        ui_row(p, UI_PX(30), UI_PAD);
-        ui_label(p, id_filter_label, STR(L"Function:"));
-        ui_width(p, UI_GROW(2));
-        bool typed = ui_edit(p, ids[VC_FILTER], &filter_name, STR(L"Function name filter"),
-                             STR(L"Function names containing..."));
-        ui_label(p, id_module_label, STR(L"Module:"));
-        ui_width(p, UI_GROW(1));
-        typed |= ui_edit(p, ids[VC_FILTER_MODULE], &filter_module, STR(L"Module filter"), STR(L"Modules containing..."));
-        ui_label(p, id_file_label, STR(L"Source file:"));
-        ui_width(p, UI_GROW(1));
-        typed |= ui_edit(p, ids[VC_FILTER_FILE], &filter_file, STR(L"Source file filter"),
-                         STR(L"Source files containing..."));
-        if (typed)
-            ui_timer_start(p, id_filter_timer, FILTER_DELAY_MS);
-        if (ui_timer(p, id_filter_timer) && !busy()) {
-            apply_filters();
-            refresh(R(VC_FUNCS));
-        }
-        ui_row(p, UI_GROW(1), 0);
-        list_frame(p, VC_FUNCS, &menu);
-        ui_end(p);
-        for (int v = VC_FILTER; first && v <= VC_FILTER_FILE; v++)
-            if (complete_attach(&completions[v - VC_FILTER], ui_hwnd(p, ids[v])) != OK)
-                log_line(STR(L"the filter boxes have no suggestions: the shell's autocomplete failed"));
-        if (menu.list >= 0)
-            context_menu(&menu);
-        if (ui_next(p, UI_NO_WANTS, NULL) != OK)
-            return OK;
-    }
-}
-
-// Callers or Callees: arg is the list.
+// Functions, Callers, Callees or Per Thread Samples: arg is the list.
 static Err calls_fiber(void *arg)
 {
     int v = (int)(intptr_t)arg;
@@ -968,24 +929,44 @@ static Err stack_fiber(void *arg)
     }
 }
 
-static Err threads_fiber(void *arg)
+// wx's Filters page: its property grid's boxes, with suggestions, over the threads. A change applies
+// once typing pauses.
+static Err filters_fiber(void *arg)
 {
     (void)arg;
-    UiPane *p = panes[P_THREADS];
-    for (;;) {
+    UiPane *p = panes[P_FILTERS];
+    for (bool first = true;; first = false) {
         MenuRequest menu = { -1, -1, { 0, 0 } };
         ui_begin(p);
+        ui_row(p, UI_PX(30), UI_PAD);
+        ui_width(p, UI_PX(90));
+        ui_label(p, id_filter_label, STR(L"Function Name"));
+        bool typed = ui_edit(p, ids[VC_FILTER], &filter_name, STR(L"Function name filter"),
+                             STR(L"Function names containing..."));
+        ui_row(p, UI_PX(30), UI_PAD);
+        ui_width(p, UI_PX(90));
+        ui_label(p, id_module_label, STR(L"Module"));
+        typed |= ui_edit(p, ids[VC_FILTER_MODULE], &filter_module, STR(L"Module filter"), STR(L"Modules containing..."));
+        ui_row(p, UI_PX(30), UI_PAD);
+        ui_width(p, UI_PX(90));
+        ui_label(p, id_file_label, STR(L"Source File"));
+        typed |= ui_edit(p, ids[VC_FILTER_FILE], &filter_file, STR(L"Source file filter"),
+                         STR(L"Source files containing..."));
+        if (typed)
+            ui_timer_start(p, id_filter_timer, FILTER_DELAY_MS);
+        if (ui_timer(p, id_filter_timer) && !busy()) {
+            apply_filters();
+            refresh(R(VC_FUNCS));
+        }
         ui_row(p, UI_PX(22), UI_PAD);
         ui_width(p, UI_GROW(1));
-        ui_label(p, id_tfilter_label, STR(L"Show only the selected threads (none selected: all)"));
-        ui_row(p, UI_GROW(2), 0);
+        ui_label(p, id_tfilter_label, STR(L"Threads"));
+        ui_row(p, UI_GROW(1), 0);
         list_frame(p, VC_TFILTER, &menu);
-        ui_row(p, UI_PX(22), UI_PAD);
-        ui_width(p, UI_GROW(1));
-        ui_label(p, id_samples_label, STR(L"Samples of the focused function, per thread"));
-        ui_row(p, UI_GROW(3), 0);
-        list_frame(p, VC_SAMPLES, &menu);
         ui_end(p);
+        for (int v = VC_FILTER; first && v <= VC_FILTER_FILE; v++)
+            if (complete_attach(&completions[v - VC_FILTER], ui_hwnd(p, ids[v])) != OK)
+                log_line(STR(L"the filter boxes have no suggestions: the shell's autocomplete failed"));
         if (ui_next(p, UI_NO_WANTS, NULL) != OK)
             return OK;
     }
@@ -1041,15 +1022,17 @@ static Err command_fiber(void *arg)
 
 Err views_start(void)
 {
-    Err e = scope_spawn(ui_root(), STR(L"functions"), funcs_fiber, NULL);
+    Err e = scope_spawn(ui_root(), STR(L"functions"), calls_fiber, (void *)(intptr_t)VC_FUNCS);
     if (e == OK)
         e = scope_spawn(ui_root(), STR(L"callers"), calls_fiber, (void *)(intptr_t)VC_CALLERS);
     if (e == OK)
         e = scope_spawn(ui_root(), STR(L"callees"), calls_fiber, (void *)(intptr_t)VC_CALLEES);
     if (e == OK)
+        e = scope_spawn(ui_root(), STR(L"thread samples"), calls_fiber, (void *)(intptr_t)VC_SAMPLES);
+    if (e == OK)
         e = scope_spawn(ui_root(), STR(L"call stacks"), stack_fiber, NULL);
     if (e == OK)
-        e = scope_spawn(ui_root(), STR(L"threads"), threads_fiber, NULL);
+        e = scope_spawn(ui_root(), STR(L"filters"), filters_fiber, NULL);
     if (e == OK)
         e = scope_spawn(ui_root(), STR(L"commands"), command_fiber, NULL);
     return e;
@@ -1073,7 +1056,6 @@ Err views_create(HINSTANCE inst)
     id_file_label = ui_id(STR(L"source filter label"));
     id_filter_timer = ui_id(STR(L"filter timer"));
     id_tfilter_label = ui_id(STR(L"thread filter label"));
-    id_samples_label = ui_id(STR(L"thread samples label"));
     for (int i = 0; i < NPANES; i++) {
         Page *page = &pages[pane_page[i]];
         e = ui_pane_create(g_main, IDC_PAGE + pane_page[i], page->title, &panes[i]);

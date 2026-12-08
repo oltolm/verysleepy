@@ -298,14 +298,14 @@ static void docking_test(void)
 {
     // The default layout, then one group so the drags below start from the same state as the prototype's.
     BUF(lb, LAYOUT_MAX);
-    static const Str want = STR_INIT(L"V0.67(H0.67(Functions*|Callers*,Callees,Call Stacks,Threads)|Source*,Log)");
+    static const Str want = STR_INIT(L"V0.67(H0.67(Functions*|Callers*,Callees,Per Thread Samples,Call Stacks,Filters)|Source*,Log)");
     int same = layout_format(&lb) == OK && str_eq(buf_str(&lb), want);
     say("default layout %.*ls", STR_ARG(buf_str(&lb)));
     check(same, "the default layout is wx's: Functions beside the details, over Source/Log");
     shot(g_main, STR(L"shot-default"), 0);
 
     // A fixed, valid string: it parses.
-    (void)layout_parse(STR(L"Functions*,Callers,Callees,Call Stacks,Threads,Source,Log"));
+    (void)layout_parse(STR(L"Functions*,Callers,Callees,Per Thread Samples,Call Stacks,Filters,Source,Log"));
     SendMessageW(g_main, WM_APP_RELAYOUT, 0, 0);
     sync_ui();
     synth_drag_tab(0, 1, (POINT){ r_group[0].right - S(10), center(r_group[0]).y }, STR(L""));
@@ -403,27 +403,27 @@ static void settings_test(void)
 
     // A layout that does not parse falls back to the default.
     Settings bad = g_settings;
-    bad.layout = STR(L"H0.95(Functions*,Callers,Callees,Call Stacks,Threads|Source*,Log)");
+    bad.layout = STR(L"H0.95(Functions*,Callers,Callees,Per Thread Samples,Call Stacks,Filters|Source*,Log)");
     Settings loaded;
     settings_defaults(&loaded);
     ok = settings_save(&bad, true) == OK && settings_load(&loaded, true) == OK;
     Err e = layout_restore(loaded.layout);
     BUF(after, LAYOUT_MAX);
-    bool is_default = layout_format(&after) == OK && str_eq(buf_str(&after), STR(L"V0.67(H0.67(Functions*|Callers*,Callees,Call Stacks,Threads)|Source*,Log)"));
+    bool is_default = layout_format(&after) == OK && str_eq(buf_str(&after), STR(L"V0.67(H0.67(Functions*|Callers*,Callees,Per Thread Samples,Call Stacks,Filters)|Source*,Log)"));
     say("corrupt layout value: error %d, now %.*ls", e, STR_ARG(buf_str(&after)));
     check(ok && e == ERR_FORMAT && is_default, "a corrupt saved layout falls back to the default");
     SendMessageW(g_main, WM_APP_RELAYOUT, 0, 0);
 
     static const Str bads[] = {
-        STR_INIT(L"H0.95(Functions*,Callers,Callees,Call Stacks,Threads|Source*,Log)"),   // fraction out of range
-        STR_INIT(L"H0.50(Functions*,Functions,Callees,Call Stacks,Threads|Source*,Log)"), // a page twice
-        STR_INIT(L"H0.50(Functions*,Callers,Callees,Call Stacks,Threads|Source*)"),       // a page missing
-        STR_INIT(L"H0.50(Functions,Callers,Callees,Call Stacks,Threads|Source*,Log)"),    // no active tab
-        STR_INIT(L"V0.50(Functions*|Callers*|Callees*,Call Stacks,Threads,Source,Log)"),  // three nodes in a split
-        STR_INIT(L"H0.50(Functions*,Nope,Callees,Call Stacks,Threads|Source*,Log)"),      // unknown page
-        STR_INIT(L"H0.50(Functions*,Callers,Callees,Call Stacks,Threads|Source*,Log"),    // unclosed split
-        STR_INIT(L"V0.62|Functions*,Callers,Callees,Call Stacks,Threads|Source*,Log"),    // the old two-group form
-        STR_INIT(L"H0.50(Functions*|H0.50(Callers*|H0.50(Callees*|H0.50(Call Stacks*|Threads*,Source,Log))))"), // five groups
+        STR_INIT(L"H0.95(Functions*,Callers,Callees,Per Thread Samples,Call Stacks,Filters|Source*,Log)"),   // fraction out of range
+        STR_INIT(L"H0.50(Functions*,Functions,Callees,Per Thread Samples,Call Stacks,Filters|Source*,Log)"), // a page twice
+        STR_INIT(L"H0.50(Functions*,Callers,Callees,Per Thread Samples,Call Stacks,Filters|Source*)"),       // a page missing
+        STR_INIT(L"H0.50(Functions,Callers,Callees,Per Thread Samples,Call Stacks,Filters|Source*,Log)"),    // no active tab
+        STR_INIT(L"V0.50(Functions*|Callers*|Callees*,Per Thread Samples,Call Stacks,Filters,Source,Log)"),  // three nodes in a split
+        STR_INIT(L"H0.50(Functions*,Nope,Callees,Per Thread Samples,Call Stacks,Filters|Source*,Log)"),      // unknown page
+        STR_INIT(L"H0.50(Functions*,Callers,Callees,Per Thread Samples,Call Stacks,Filters|Source*,Log"),    // unclosed split
+        STR_INIT(L"V0.62|Functions*,Callers,Callees,Per Thread Samples,Call Stacks,Filters|Source*,Log"),    // the old two-group form
+        STR_INIT(L"H0.50(Functions*|H0.50(Callers*|H0.50(Callees*|H0.50(Call Stacks*|Filters*,Per Thread Samples,Source,Log))))"), // five groups
     };
     int rejected = 0;
     for (int i = 0; i < COUNTOF(bads); i++)

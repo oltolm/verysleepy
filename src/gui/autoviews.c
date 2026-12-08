@@ -446,7 +446,7 @@ void views_theme_test(void)
     COLORREF want_pane = g_dark ? CLR_EDIT : GetSysColor(COLOR_BTNFACE);
     static const struct { int page; int lists[2]; } pg[] = { { PAGE_FUNCTIONS, { 0, -1 } }, { PAGE_CALLERS, { 1, -1 } },
                                                               { PAGE_CALLEES, { 2, -1 } }, { PAGE_CALLSTACKS, { 3, -1 } },
-                                                              { PAGE_THREADS, { 4, 5 } } };
+                                                              { PAGE_SAMPLES, { 5, -1 } }, { PAGE_FILTERS, { 4, -1 } } };
     for (int p = 0; p < COUNTOF(pg); p++) {
         show_page(pg[p].page);
         Sleep(100);
@@ -462,12 +462,10 @@ void views_theme_test(void)
             bad += bk != want_bk || tx != want_tx || px != want_bk;
             sampled++;
         }
-        if (pg[p].page == PAGE_CALLSTACKS || pg[p].page == PAGE_FUNCTIONS || pg[p].page == PAGE_THREADS) {
+        if (pg[p].page == PAGE_CALLSTACKS || pg[p].page == PAGE_FILTERS) {
             RECT r;
             GetWindowRect(pages[pg[p].page].hwnd, &r);
             COLORREF px = pixel_of(pages[pg[p].page].hwnd, r.right - r.left - S(4), S(2));
-            if (pg[p].page == PAGE_THREADS)
-                px = pixel_of(pages[pg[p].page].hwnd, r.right - r.left - S(4), S(8));
             if (px != want_pane)
                 say("theme: pane %d pixel %06lX, wanted %06lX", pg[p].page, px, want_pane);
             bad += px != want_pane;
@@ -475,7 +473,7 @@ void views_theme_test(void)
         }
     }
     say("theme (%s): %d areas sampled, %d wrong", g_dark ? "dark" : "light", sampled, bad);
-    check(bad == 0 && sampled == 9, "every view repainted in the mode's colours after the switch");
+    check(bad == 0 && sampled == 8, "every view repainted in the mode's colours after the switch");
     show_page(PAGE_SOURCE);
     Sleep(100);
     check(source_colours_ok(), "the Source view has the new mode's colours after the switch");
@@ -1015,6 +1013,7 @@ void views_autotest(void)
     }
 
     // The name filter narrows the list; clearing it restores.
+    show_page(PAGE_FILTERS);
     SendMessageW(g_main, WM_APP_FOCUS, (WPARAM)fedit, 0);
     SendMessageW(fedit, WM_SETTEXT, 0, (LPARAM)L"spin");
     Sleep(500);
@@ -1058,7 +1057,7 @@ void views_autotest(void)
     Q tp = { 0 };
     on_ui(ui_thread_pick, &tp);
     if (tp.n[0] > 1 && tp.row >= 0) {
-        show_page(PAGE_THREADS);
+        show_page(PAGE_FILTERS);
         select_row(4, tp.row);
         Sleep(400);
         sync_ui();
@@ -1105,7 +1104,7 @@ void views_autotest(void)
         sync_ui();
         PostMessageW(g_main, WM_COMMAND, IDM_RESETROOT, 0);
         sync_ui();
-        show_page(PAGE_THREADS);
+        show_page(PAGE_FILTERS);
         select_row(4, tp.row);   // toggling the only selected row off is a click; select it, then clear below
         ListView_SetItemState(list_of(4), -1, 0, LVIS_SELECTED);
         Sleep(400);
@@ -1208,6 +1207,7 @@ void views_autotest(void)
         check(found, "the filter box suggests \"%.*ls\"", STR_ARG(wants[w].want));
     }
     // Typing shows the list.
+    show_page(PAGE_FILTERS);
     SendMessageW(g_main, WM_APP_FOCUS, (WPARAM)medit, 0);
     PostMessageW(medit, WM_CHAR, L's', 1);
     bool dropped = false;
@@ -1260,12 +1260,14 @@ void views_autotest(void)
     }
     say("%d dimmed rows of %d", dim, all);
 
-    // Keyboard: Tab moves between the filter box and the list.
-    SendMessageW(g_main, WM_APP_FOCUS, (WPARAM)flist, 0);
+    // Keyboard: Tab moves between the filter boxes.
+    show_page(PAGE_FILTERS);
+    SendMessageW(g_main, WM_APP_FOCUS, (WPARAM)fedit, 0);
     post_key(VK_TAB, 0);
     GUITHREADINFO gi = { .cbSize = sizeof gi };
     GetGUIThreadInfo(ui_thread, &gi);
-    check(gi.hwndFocus == fedit, "Tab in the function list moves to the filter box");
+    check(gi.hwndFocus == medit, "Tab in the function name box moves to the module box");
+    show_page(PAGE_FUNCTIONS);
 
     // Column widths and order are kept, as wx's lists keep them: a resize (the header's notification)
     // and a move (its end of drag) rewrite the list's saved text.
@@ -1311,8 +1313,8 @@ void views_autotest(void)
     shot(g_main, STR(L"main-callers"), 0);
     show_page(PAGE_CALLSTACKS);
     shot(g_main, STR(L"main-callstacks"), 0);
-    show_page(PAGE_THREADS);
-    shot(g_main, STR(L"main-threads"), 0);
+    show_page(PAGE_FILTERS);
+    shot(g_main, STR(L"main-filters"), 0);
     show_page(PAGE_FUNCTIONS);
 
     accessible_test();

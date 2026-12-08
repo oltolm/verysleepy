@@ -170,11 +170,11 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 
 ### Layout
 
-- [~] Panes: Main Views (Functions), Details (Averages, Call Stacks, Filters), Source / Log (Source, Log) — tab groups: Functions beside Callers, Callees, Call Stacks, Threads, above Source, Log
+- [~] Panes: Main Views (Functions), Details (Averages, Call Stacks, Filters), Source / Log (Source, Log) — tab groups: Functions beside Callers, Callees, Per Thread Samples, Call Stacks, Filters, above Source, Log
 - [~] Panes resize only; minimum sizes — a splitter per split, 10-90%; tabs move
 - [~] Tabs move and split — at most four groups
-- [~] Averages: Called From, Child Calls, Per Thread Samples — Callers and Callees are tabs; per-thread samples are on the Threads page
-- [~] Filters: the three boxes, then Threads — the boxes are above Functions; the thread filter is on the Threads page
+- [~] Averages: Called From, Child Calls, Per Thread Samples — Callers, Callees and Per Thread Samples are tabs
+- [x] Filters: the three boxes, then Threads
 
 ### Navigation
 
@@ -242,7 +242,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 
 ## 11. Filters (mainwin.cpp, threadsview.cpp)
 
-- [~] Function Name, Module, Source File boxes — edit boxes above Functions
+- [~] Function Name, Module, Source File boxes — labelled edit boxes, not a property grid
 - [x] Suggestions: function names and their `::` parts, files and their folders, modules
 - [~] A change applies the filters; not saved; reset on open — 200 ms after typing stops
 - [~] Threads: multi-select, TID 80, Thread Name 200; TID ascending; toggles — Name 240
