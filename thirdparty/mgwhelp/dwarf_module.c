@@ -220,12 +220,20 @@ static void push_frame(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l, Dwarf_Addr fir
     l->err = array_push(l->frames, f);
 }
 
-// Appends the frame of die if it is a function containing the address; for an inlined one, the
-// call site becomes the file and line of the next frame out. True when the walk stops.
-static bool find_inlined(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l)
+static bool walk_children(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l);
+
+// Walks into die only if code at the address can be below it: a namespace, or a function or block
+// whose ranges contain the address. Then appends the frame of a function: the innermost first; for
+// an inlined one, the call site becomes the file and line of the next frame out. True when the
+// walk stops.
+static bool visit(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l)
 {
     Dwarf_Half tag;
-    if (dwarf_tag(die, &tag, NULL) != DW_DLV_OK || (tag != DW_TAG_inlined_subroutine && tag != DW_TAG_subprogram))
+    if (dwarf_tag(die, &tag, NULL) != DW_DLV_OK)
+        return false;
+    if (tag == DW_TAG_namespace)
+        return walk_children(dbg, die, l);
+    if (tag != DW_TAG_inlined_subroutine && tag != DW_TAG_subprogram && tag != DW_TAG_lexical_block)
         return false;
 
     Dwarf_Addr low, high;
@@ -281,6 +289,9 @@ static bool find_inlined(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l)
             return false;
     }
 
+    bool inner = walk_children(dbg, die, l);
+    if (tag == DW_TAG_lexical_block)
+        return inner;
     if (tag == DW_TAG_subprogram) {
         push_frame(dbg, die, l, first);
         return true;
@@ -302,8 +313,8 @@ static bool find_inlined(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l)
     return true;
 }
 
-// find_inlined on every DIE below die, children before their parent. True when the walk stops.
-// What a child's subtree reads is given back before its sibling is read.
+// visit on each child of die. True when the walk stops. What a child's subtree reads is given
+// back before its sibling is read.
 static bool walk_children(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l)
 {
     Dwarf_Die child;
@@ -313,9 +324,7 @@ static bool walk_children(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l)
     for (;;) {
         {
             ARENA_SCOPE(subtree, l->scratch);
-            bool stop_children = walk_children(dbg, child, l);
-            bool stop = find_inlined(dbg, child, l);
-            if (stop_children || stop)
+            if (visit(dbg, child, l))
                 return true;
         }
         if (dwarf_siblingof_b(dbg, child, 1, l->scratch, &child, NULL) != DW_DLV_OK)
