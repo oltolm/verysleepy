@@ -575,15 +575,20 @@ static void test_dispatch(void)
     DestroyWindow(box);
 }
 
-// ---- Experiment: telling sent from posted with the WH_CALLWNDPROC hooks ---------------------------
+// ---- Experiment: telling sent from posted with hooks --------------------------------------------
 //
-// The hooks run around every message sent to this thread's windows, not around dispatched ones. A
-// stack of the sends in progress then says, in a window procedure, whether its message was sent.
-// It works, but not for the dispatcher: any message hook takes SendMessage off user32's fast
-// path, from about 70 ns to about 7 us (measured 2026-12-07, without other programs' global hooks).
+// Two ways, each checked on the same cases and timed:
+// - WH_CALLWNDPROC / WH_CALLWNDPROCRET run around every message sent to this thread's windows. A
+//   stack of the sends in progress says, in a window procedure, whether its message was sent. It
+//   takes SendMessage off user32's fast path: from about 70 ns to about 7 us (2026-12-07, without
+//   other programs' global hooks). Not for the dispatcher.
+// - WH_GETMESSAGE runs when a message loop takes a posted message from the queue. The window
+//   procedure that gets exactly that message, first, has a posted one; anything else was sent.
+//   SendMessage stays at about 50 ns; a posted message goes from about 3 to about 4.3 us.
 
 enum { PROBE_SEND = WM_APP + 50, PROBE_POST, PROBE_NEST, PROBE_INNER, PROBE_THREAD };
 enum { KIND_NONE, KIND_SENT, KIND_POSTED };
+enum { BY_SENDS, BY_RETRIEVED };
 
 typedef struct {
     HWND hwnd;
@@ -592,8 +597,11 @@ typedef struct {
     LPARAM lp;
 } Send;
 
+static int probe_by;
 static Send sends[64];
 static int nsends, send_overflow;
+static MSG retrieved;
+static bool retrieved_fresh;
 static int probe_kind[5], command_kind;   // per PROBE_* message, and the edit's EN_CHANGE
 static HWND probe;
 
@@ -617,10 +625,27 @@ static LRESULT CALLBACK on_sent(int code, WPARAM wp, LPARAM lp)
     return CallNextHookEx(NULL, code, wp, lp);
 }
 
+static LRESULT CALLBACK on_get(int code, WPARAM wp, LPARAM lp)
+{
+    if (code == HC_ACTION && wp == PM_REMOVE) {
+        retrieved = *(MSG *)lp;
+        retrieved_fresh = true;
+    }
+    return CallNextHookEx(NULL, code, wp, lp);
+}
+
 static LRESULT CALLBACK probe_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
-    const Send *top = nsends > 0 && nsends <= COUNTOF(sends) ? &sends[nsends - 1] : NULL;
-    int kind = top && top->hwnd == h && top->msg == m && top->wp == w && top->lp == l ? KIND_SENT : KIND_POSTED;
+    int kind;
+    if (probe_by == BY_SENDS) {
+        const Send *top = nsends > 0 && nsends <= COUNTOF(sends) ? &sends[nsends - 1] : NULL;
+        kind = top && top->hwnd == h && top->msg == m && top->wp == w && top->lp == l ? KIND_SENT : KIND_POSTED;
+    } else {
+        kind = retrieved_fresh && retrieved.hwnd == h && retrieved.message == m && retrieved.wParam == w &&
+               retrieved.lParam == l ? KIND_POSTED : KIND_SENT;
+        if (kind == KIND_POSTED)
+            retrieved_fresh = false;
+    }
     if (m >= PROBE_SEND && m <= PROBE_THREAD)
         probe_kind[m - PROBE_SEND] = kind;
     if (m == WM_COMMAND && HIWORD(w) == EN_CHANGE)
@@ -650,6 +675,22 @@ static double send_cost(HWND h, UINT msg, int n)
     return (double)(b.QuadPart - a.QuadPart) * 1e9 / (double)f.QuadPart / n;
 }
 
+// Nanoseconds per posted message to h, taken from the queue and dispatched, n times.
+static double post_cost(HWND h, int n)
+{
+    LARGE_INTEGER f, a, b;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&a);
+    for (int i = 0; i < n; i++) {
+        MSG msg;
+        PostMessageW(h, WM_NULL, 0, 0);
+        if (PeekMessageW(&msg, h, 0, 0, PM_REMOVE))
+            DispatchMessageW(&msg);
+    }
+    QueryPerformanceCounter(&b);
+    return (double)(b.QuadPart - a.QuadPart) * 1e9 / (double)f.QuadPart / n;
+}
+
 static void test_send_hook(void)
 {
     HINSTANCE inst = GetModuleHandleW(NULL);
@@ -661,42 +702,75 @@ static void test_send_hook(void)
         check(false, STR(L"create the send probe"));
         return;
     }
-    enum { N = 200000 };
+    enum { N = 200000, NP = 50000 };
     double plain_probe = send_cost(probe, WM_NULL, N), plain_edit = send_cost(edit, WM_GETTEXTLENGTH, N);
+    double plain_post = post_cost(probe, NP);
+    out_printf("no hook: SendMessage %.0f ns to our window, %.0f ns to an edit; a posted message %.0f ns",
+               plain_probe, plain_edit, plain_post);
 
     DWORD tid = GetCurrentThreadId();
-    HHOOK before = SetWindowsHookExW(WH_CALLWNDPROC, on_send, NULL, tid);
-    HHOOK after = SetWindowsHookExW(WH_CALLWNDPROCRET, on_sent, NULL, tid);
-    if (!before || !after) {
-        check(false, STR(L"install the WH_CALLWNDPROC hooks"));
-        return;
-    }
+    for (probe_by = BY_SENDS; probe_by <= BY_RETRIEVED; probe_by++) {
+        Str by = probe_by == BY_SENDS ? STR(L"WH_CALLWNDPROC") : STR(L"WH_GETMESSAGE");
+        HHOOK hooks[2] = { 0 };
+        if (probe_by == BY_SENDS) {
+            hooks[0] = SetWindowsHookExW(WH_CALLWNDPROC, on_send, NULL, tid);
+            hooks[1] = SetWindowsHookExW(WH_CALLWNDPROCRET, on_sent, NULL, tid);
+        } else {
+            hooks[0] = SetWindowsHookExW(WH_GETMESSAGE, on_get, NULL, tid);
+        }
+        BUF(what, 160);
+        if (!hooks[0] || (probe_by == BY_SENDS && !hooks[1])) {
+            buf_printf(&what, "%.*ls: install the hook", STR_ARG(by));
+            check(false, buf_str(&what));
+            continue;
+        }
+        for (int i = 0; i < COUNTOF(probe_kind); i++)
+            probe_kind[i] = KIND_NONE;
+        command_kind = KIND_NONE;
 
-    SendMessageW(probe, PROBE_SEND, 1, 2);
-    check(probe_kind[0] == KIND_SENT, STR(L"hook: a same-thread SendMessage reads as sent"));
-    PostMessageW(probe, PROBE_POST, 1, 2);
-    pump(10);
-    check(probe_kind[1] == KIND_POSTED, STR(L"hook: a posted message reads as posted"));
-    SetWindowTextW(edit, L"x");
-    check(command_kind == KIND_SENT, STR(L"hook: a control's notification to its parent (EN_CHANGE) reads as sent"));
-    SendMessageW(probe, PROBE_NEST, 0, 0);
-    check(probe_kind[2] == KIND_SENT && probe_kind[3] == KIND_POSTED,
-          STR(L"hook: a message posted and dispatched by a loop inside a send reads as posted"));
-    HANDLE t = CreateThread(NULL, 0, send_from_thread, probe, 0, NULL);
-    for (int i = 0; t && i < 50 && !probe_kind[4]; i++)
+        SendMessageW(probe, PROBE_SEND, 1, 2);
+        buf_clear(&what);
+        buf_printf(&what, "%.*ls: a same-thread SendMessage reads as sent", STR_ARG(by));
+        check(probe_kind[0] == KIND_SENT, buf_str(&what));
+
+        PostMessageW(probe, PROBE_POST, 1, 2);
         pump(10);
-    if (t) {
-        WaitForSingleObject(t, 1000);
-        CloseHandle(t);
-    }
-    check(probe_kind[4] == KIND_SENT, STR(L"hook: a send from another thread reads as sent"));
-    check(nsends == 0 && send_overflow == 0, STR(L"hook: every send is matched by its return"));
+        buf_clear(&what);
+        buf_printf(&what, "%.*ls: a posted message reads as posted", STR_ARG(by));
+        check(probe_kind[1] == KIND_POSTED, buf_str(&what));
 
-    double hooked_probe = send_cost(probe, WM_NULL, N), hooked_edit = send_cost(edit, WM_GETTEXTLENGTH, N);
-    out_printf("SendMessage, ns each: to our window %.0f, hooked %.0f; to an edit %.0f, hooked %.0f",
-               plain_probe, hooked_probe, plain_edit, hooked_edit);
-    UnhookWindowsHookEx(before);
-    UnhookWindowsHookEx(after);
+        SetWindowTextW(edit, probe_by == BY_SENDS ? L"x" : L"y");
+        buf_clear(&what);
+        buf_printf(&what, "%.*ls: a control's notification to its parent (EN_CHANGE) reads as sent", STR_ARG(by));
+        check(command_kind == KIND_SENT, buf_str(&what));
+
+        SendMessageW(probe, PROBE_NEST, 0, 0);
+        buf_clear(&what);
+        buf_printf(&what, "%.*ls: a message posted and dispatched by a loop inside a send reads as posted", STR_ARG(by));
+        check(probe_kind[2] == KIND_SENT && probe_kind[3] == KIND_POSTED, buf_str(&what));
+
+        HANDLE t = CreateThread(NULL, 0, send_from_thread, probe, 0, NULL);
+        for (int i = 0; t && i < 50 && !probe_kind[4]; i++)
+            pump(10);
+        if (t) {
+            WaitForSingleObject(t, 1000);
+            CloseHandle(t);
+        }
+        buf_clear(&what);
+        buf_printf(&what, "%.*ls: a send from another thread reads as sent", STR_ARG(by));
+        check(probe_kind[4] == KIND_SENT, buf_str(&what));
+
+        if (probe_by == BY_SENDS)
+            check(nsends == 0 && send_overflow == 0, STR(L"WH_CALLWNDPROC: every send is matched by its return"));
+
+        double hooked_probe = send_cost(probe, WM_NULL, N), hooked_edit = send_cost(edit, WM_GETTEXTLENGTH, N);
+        double hooked_post = post_cost(probe, NP);
+        out_printf("%.*ls: SendMessage %.0f ns to our window, %.0f ns to an edit; a posted message %.0f ns",
+                   STR_ARG(by), hooked_probe, hooked_edit, hooked_post);
+        for (int i = 0; i < COUNTOF(hooks); i++)
+            if (hooks[i])
+                UnhookWindowsHookEx(hooks[i]);
+    }
     DestroyWindow(probe);
 }
 
