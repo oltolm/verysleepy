@@ -12,7 +12,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Clang REQUIRED CONFIG)
 
-add_executable(region-tidy main.cpp RegionCheck.cpp)
+add_executable(region-tidy main.cpp Project.cpp RegionCheck.cpp StaleCheck.cpp)
 target_include_directories(region-tidy PRIVATE ${CLANG_INCLUDE_DIRS}
                                             ${LLVM_INCLUDE_DIRS})
 target_compile_options(region-tidy PRIVATE -fno-rtti -Wall -Wextra)
@@ -232,6 +232,52 @@ if(BUILD_TESTING)
         FIXTURES_REQUIRED learned
         PASS_REGULAR_EXPRESSION "cross/a.c:14:"
         FAIL_REGULAR_EXPRESSION "cross/a.c:7:")
+
+    # regions-stale: a pointer into a container's storage, read after the
+    # storage may have moved.
+    set(REGION_TIDY_STALE
+        "--config={CheckOptions: [{key: regions-stale.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+        "${REGION_TIDY_TEST_ROOT}/stale_wrong.c" -- -std=gnu11)
+
+    add_test(NAME stale_after_push
+        COMMAND region-tidy "--checks=-*,regions-stale" ${REGION_TIDY_STALE})
+    set_tests_properties(stale_after_push PROPERTIES
+        PASS_REGULAR_EXPRESSION "stale_wrong.c:22:[0-9]+: warning: 'first' may point into the storage 'list->items' had before it moved"
+        FAIL_REGULAR_EXPRESSION "stale_wrong.c:(31|40|114):")
+
+    add_test(NAME stale_local_list
+        COMMAND region-tidy "--checks=-*,regions-stale" ${REGION_TIDY_STALE})
+    set_tests_properties(stale_local_list PROPERTIES
+        PASS_REGULAR_EXPRESSION "stale_wrong.c:51:[0-9]+: warning: 'top' may point into the storage 'list.items'")
+
+    add_test(NAME stale_through_calls
+        COMMAND region-tidy "--checks=-*,regions-stale" ${REGION_TIDY_STALE})
+    set_tests_properties(stale_through_calls PROPERTIES
+        PASS_REGULAR_EXPRESSION "stale_wrong.c:75:[0-9]+: warning: 'first'.*stale_wrong.c:83:[0-9]+: warning: 's'.*stale_wrong.c:92:[0-9]+: warning: 's'")
+
+    add_test(NAME stale_on_one_path
+        COMMAND region-tidy "--checks=-*,regions-stale" ${REGION_TIDY_STALE})
+    set_tests_properties(stale_on_one_path PROPERTIES
+        PASS_REGULAR_EXPRESSION "stale_wrong.c:103:[0-9]+: warning: 'first'")
+
+    # What other files' functions do: learned in one run, used in the next.
+    set(REGION_TIDY_STALE_DIR "${CMAKE_CURRENT_BINARY_DIR}/stale-given")
+
+    add_test(NAME stale_cross_learn
+        COMMAND region-tidy "--checks=-*,regions-stale"
+                "--config={CheckOptions: [{key: regions-stale.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}, {key: regions-stale.GivenDirectory, value: '${REGION_TIDY_STALE_DIR}'}]}"
+                "${REGION_TIDY_TEST_ROOT}/stale/a.c" -- -std=c11)
+    set_tests_properties(stale_cross_learn PROPERTIES
+        FIXTURES_SETUP stale_given
+        FAIL_REGULAR_EXPRESSION "warning:")
+
+    add_test(NAME stale_cross_given
+        COMMAND region-tidy "--checks=-*,regions-stale"
+                "--config={CheckOptions: [{key: regions-stale.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}, {key: regions-stale.GivenDirectory, value: '${REGION_TIDY_STALE_DIR}'}]}"
+                "${REGION_TIDY_TEST_ROOT}/stale/b.c" -- -std=c11)
+    set_tests_properties(stale_cross_given PROPERTIES
+        FIXTURES_REQUIRED stale_given
+        PASS_REGULAR_EXPRESSION "stale/b.c:9:[0-9]+: warning: 'first' may point into the storage 'list->items'")
 
     add_test(NAME root_ignores_outside
         COMMAND region-tidy "--checks=-*,regions-unmarked"

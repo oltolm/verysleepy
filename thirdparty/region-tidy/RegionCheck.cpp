@@ -6,6 +6,8 @@
 //                         made where its mark says; nothing from a scratch
 //                         scope leaves it; only a region's owner empties it
 //   regions-unmarked  a pointer or container field with no mark
+//   regions-stale     a pointer into a container's storage read after the
+//                         storage may have moved (StaleCheck.cpp)
 //
 // What it knows of a value is local: where an arena push took it from, a
 // marked field it was read from, a local it was kept in. Owned regions are
@@ -14,6 +16,7 @@
 // known provenance; external boundaries need an explicit annotation.
 
 #include "RegionCheck.h"
+#include "Project.h"
 
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
@@ -187,24 +190,6 @@ void storeVocabulary(clang::tidy::ClangTidyCheck::OptionsView &options,
 
 bool isPointerish(QualType t);
 bool isArena(QualType t);
-
-/// The file a location is in, by its real path: every file that includes a
-/// header names it alike.
-std::string pathOf(const SourceManager &sm, SourceLocation loc)
-{
-        std::string path = sm.getFilename(loc).str();
-
-        if (auto ref = sm.getFileEntryRefForID(sm.getFileID(loc))) {
-                StringRef real = ref->getFileEntry().tryGetRealPathName();
-
-                if (!real.empty()) {
-                        path = real.str();
-                }
-        }
-
-        std::replace(path.begin(), path.end(), '\\', '/');
-        return path;
-}
 
 /// An arena held by value: the struct holding it owns that region.
 bool isArenaValue(QualType t)
@@ -2566,50 +2551,6 @@ class Walk : public RecursiveASTVisitor<Walk> {
         }
 };
 
-/// A spelling path in one form, for comparing clang's paths with the root
-/// CMake handed the check. Windows' filesystem is case-insensitive.
-std::string normalizedPath(StringRef path)
-{
-        std::string out = path.str();
-
-        std::replace(out.begin(), out.end(), '\\', '/');
-
-#ifdef _WIN32
-        std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
-                return (char)std::tolower(c);
-        });
-#endif
-
-        while (out.size() > 1 && out.back() == '/') {
-                out.pop_back();
-        }
-
-        return out;
-}
-
-bool within(StringRef path, StringRef root)
-{
-        return path == root ||
-               (path.starts_with(root) && path.size() > root.size() &&
-                path[root.size()] == '/');
-}
-
-bool inProject(const SourceManager &sm, SourceLocation loc,
-               const std::string &projectRoot)
-{
-        std::string file = normalizedPath(
-                sm.getFilename(sm.getSpellingLoc(loc)));
-
-        if (projectRoot.empty() || !within(file, projectRoot)) {
-                return false;
-        }
-
-        // Vendored sources are beneath the checkout but are not the project's code.
-        std::string thirdParty = projectRoot + "/" + vocab.vendor;
-
-        return !within(file, thirdParty);
-}
-
 } // namespace
 
 RegionCheck::RegionCheck(StringRef name, clang::tidy::ClangTidyContext *context)
@@ -2654,7 +2595,8 @@ void RegionCheck::check(const MatchFinder::MatchResult &result)
         const auto *fn = result.Nodes.getNodeAs<FunctionDecl>("fn");
 
         if (!fn || !fn->hasBody() ||
-            !inProject(*result.SourceManager, fn->getLocation(), projectRoot)) {
+            !inProject(*result.SourceManager, fn->getLocation(), projectRoot,
+                       vocab.vendor)) {
                 return;
         }
 
@@ -2945,7 +2887,7 @@ void RegionCheck::onEndOfTranslationUnit()
                         const FunctionDecl *c = key.first;
 
                         if (c->isExternallyVisible() &&
-                            inProject(*sm, c->getLocation(), projectRoot)) {
+                            inProject(*sm, c->getLocation(), projectRoot, vocab.vendor)) {
                                 lines.push_back("G\t" + c->getNameAsString() + "\t" +
                                                 std::to_string(key.second) + "\t" +
                                                 r + "\n");
@@ -2954,7 +2896,7 @@ void RegionCheck::onEndOfTranslationUnit()
 
                 for (const FunctionDecl *c : escaped) {
                         if (c->isExternallyVisible() &&
-                            inProject(*sm, c->getLocation(), projectRoot)) {
+                            inProject(*sm, c->getLocation(), projectRoot, vocab.vendor)) {
                                 lines.push_back("E\t" + c->getNameAsString() + "\n");
                         }
                 }
@@ -3136,7 +3078,7 @@ void UnmarkedCheck::check(const MatchFinder::MatchResult &result)
         const auto *f = result.Nodes.getNodeAs<FieldDecl>("field");
         const SourceManager &sm = *result.SourceManager;
 
-        if (!f || !inProject(sm, f->getLocation(), projectRoot) ||
+        if (!f || !inProject(sm, f->getLocation(), projectRoot, vocab.vendor) ||
             !isPointerish(f->getType()) || markOf(f).kind != Mark::None) {
                 return;
         }
@@ -3154,7 +3096,7 @@ void UnmarkedCheck::check(const MatchFinder::MatchResult &result)
         if (t->isPointerType()) {
                 if (const auto *rt = t->getPointeeType()->getAs<RecordType>()) {
                         if (!inProject(sm, rt->getDecl()->getLocation(),
-                                       projectRoot)) {
+                                       projectRoot, vocab.vendor)) {
                                 return;
                         }
                 }

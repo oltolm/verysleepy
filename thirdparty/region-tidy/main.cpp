@@ -12,14 +12,16 @@
 //
 // The build passes each check `ProjectRoot`, the absolute checkout directory;
 // declarations outside it and beneath its `third_party` are not the project's to
-// annotate. A direct invocation must pass both checks that option too.
+// annotate. A direct invocation must pass each check that option too.
 //
 // `regions` must stay clean, and `regions-unmarked` too: a new field
 // says where it points, and every store into one must have known provenance.
 // A mark on a parameter, local or function return expresses a boundary the
-// checker cannot infer.
+// checker cannot infer. `regions-stale` keeps a pointer into a container's
+// storage from being read after the container may have moved it.
 
 #include "RegionCheck.h"
+#include "StaleCheck.h"
 
 #include "clang-tidy/ClangTidyModule.h"
 #include "clang-tidy/tool/ClangTidyMain.h"
@@ -40,6 +42,7 @@ class Module : public clang::tidy::ClangTidyModule {
         {
                 factories.registerCheck<RegionCheck>("regions");
                 factories.registerCheck<UnmarkedCheck>("regions-unmarked");
+                factories.registerCheck<StaleCheck>("regions-stale");
         }
 };
 
