@@ -214,7 +214,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
     Dwarf_Unsigned htmp = 0;
     SCRATCH(scratch);
     /*  If it cannot begin, the allocations from it fail. */
-    (void)scratch_begin(NULL, 0, &scratch);
+    (void)scratch_begin(&line_context->lc_arena, 1, &scratch);
 
     if (bogus_bytes_ptr) *bogus_bytes_ptr = 0;
     if (bogus_bytes) *bogus_bytes= 0;
@@ -437,7 +437,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
         Dwarf_Unsigned directories_count = 0;
         Dwarf_Unsigned directories_malloc = 5;
         line_context->lc_include_directories =
-            _dwarf_arena_calloc(&dbg->de_arena, directories_malloc, sizeof(Dwarf_Small *));
+            _dwarf_arena_calloc(line_context->lc_arena, directories_malloc, sizeof(Dwarf_Small *));
         if (line_context->lc_include_directories == NULL) {
             _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
             return DW_DLV_ERROR;
@@ -447,7 +447,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             if (directories_count >= directories_malloc) {
                 Dwarf_Unsigned expand = 2 * directories_malloc;
                 Dwarf_Small **newdirs =
-                    _dwarf_arena_calloc(&dbg->de_arena, expand, sizeof(Dwarf_Small *));
+                    _dwarf_arena_calloc(line_context->lc_arena, expand, sizeof(Dwarf_Small *));
 
                 if (!newdirs) {
                     _dwarf_error_string(dbg, err, DW_DLE_ALLOC_FAIL,
@@ -507,7 +507,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             Dwarf_File_Entry currfile  = 0;
 
             currfile = (Dwarf_File_Entry)
-                _dwarf_arena_calloc(&dbg->de_arena, 1, sizeof(struct Dwarf_File_Entry_s));
+                _dwarf_arena_calloc(line_context->lc_arena, 1, sizeof(struct Dwarf_File_Entry_s));
             if (currfile == NULL) {
                 _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
                 return DW_DLV_ERROR;
@@ -698,7 +698,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             return DW_DLV_ERROR;
         }
         line_context->lc_include_directories =
-            _dwarf_arena_calloc(&dbg->de_arena, directories_count, sizeof(Dwarf_Small *));
+            _dwarf_arena_calloc(line_context->lc_arena, directories_count, sizeof(Dwarf_Small *));
         if (line_context->lc_include_directories == NULL) {
             _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
             return DW_DLV_ERROR;
@@ -834,7 +834,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
         for (i = 0; i < files_count; i++) {
             Dwarf_File_Entry curline = 0;
             curline = (Dwarf_File_Entry)
-                _dwarf_arena_calloc(&dbg->de_arena, 1, sizeof(struct Dwarf_File_Entry_s));
+                _dwarf_arena_calloc(line_context->lc_arena, 1, sizeof(struct Dwarf_File_Entry_s));
             if (curline == NULL) {
                 _dwarf_error_string(dbg, err, DW_DLE_ALLOC_FAIL,
                     "DW_DLE_ALLOC_FAIL: "
@@ -1097,7 +1097,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             return DW_DLV_ERROR;
         }
         line_context->lc_subprogs =
-            _dwarf_arena_calloc(&dbg->de_arena, subprogs_count,
+            _dwarf_arena_calloc(line_context->lc_arena, subprogs_count,
                 sizeof(struct Dwarf_Subprog_Entry_s));
         if (line_context->lc_subprogs == NULL) {
             _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
@@ -1287,7 +1287,7 @@ read_line_table_program(Dwarf_Debug dbg,
     /*  The chain; if it cannot begin, the allocations from it
         fail. */
     SCRATCH(scratch);
-    (void)scratch_begin(NULL, 0, &scratch);
+    (void)scratch_begin(&line_context->lc_arena, 1, &scratch);
 
     (void)orig_line_ptr;
     /*  Initialize the one state machine variable that depends on the
@@ -1379,7 +1379,7 @@ read_line_table_program(Dwarf_Debug dbg,
 
             if (dolines) {
                 curr_line =
-                    (Dwarf_Line) _dwarf_arena_calloc(&dbg->de_arena, 1,
+                    (Dwarf_Line) _dwarf_arena_calloc(line_context->lc_arena, 1,
         sizeof(struct Dwarf_Line_s));
                 if (curr_line == NULL) {
                     _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
@@ -1442,7 +1442,7 @@ read_line_table_program(Dwarf_Debug dbg,
             case DW_LNS_copy:{
 
                 if (dolines) {
-                    curr_line = (Dwarf_Line) _dwarf_arena_calloc(&dbg->de_arena, 1,
+                    curr_line = (Dwarf_Line) _dwarf_arena_calloc(line_context->lc_arena, 1,
         sizeof(struct Dwarf_Line_s));
                     if (curr_line == NULL) {
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
@@ -1893,7 +1893,7 @@ read_line_table_program(Dwarf_Debug dbg,
                 regs.lr_end_sequence = TRUE;
                 if (dolines) {
                     curr_line = (Dwarf_Line)
-                        _dwarf_arena_calloc(&dbg->de_arena, 1,
+                        _dwarf_arena_calloc(line_context->lc_arena, 1,
         sizeof(struct Dwarf_Line_s));
                     if (!curr_line) {
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
@@ -1964,7 +1964,7 @@ read_line_table_program(Dwarf_Debug dbg,
                 is_addr_set = TRUE;
                 if (doaddrs) {
                     /* SGI IRIX rqs processing only. */
-                    curr_line = (Dwarf_Line) _dwarf_arena_calloc(&dbg->de_arena, 1,
+                    curr_line = (Dwarf_Line) _dwarf_arena_calloc(line_context->lc_arena, 1,
         sizeof(struct Dwarf_Line_s));
                     if (!curr_line) {
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
@@ -2019,7 +2019,7 @@ read_line_table_program(Dwarf_Debug dbg,
                     Dwarf_Unsigned value = 0;
 
                     cur_file_entry = (Dwarf_File_Entry)
-                        _dwarf_arena_calloc(&dbg->de_arena, 1, sizeof(struct Dwarf_File_Entry_s));
+                        _dwarf_arena_calloc(line_context->lc_arena, 1, sizeof(struct Dwarf_File_Entry_s));
                     if (cur_file_entry == NULL) {
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                         return DW_DLV_ERROR;
@@ -2152,7 +2152,7 @@ read_line_table_program(Dwarf_Debug dbg,
         }
     }
     block_line = (Dwarf_Line *)
-        _dwarf_arena_calloc(&dbg->de_arena, line_count,
+        _dwarf_arena_calloc(line_context->lc_arena, line_count,
         sizeof(Dwarf_Ptr));
     if (block_line == NULL) {
         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);

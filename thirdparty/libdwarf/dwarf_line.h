@@ -243,6 +243,8 @@ struct Dwarf_Line_Context_s {
         as lc_include_directories[0] */
     Dwarf_Small *lc_compilation_directory;
     Dwarf_Debug lc_dbg;
+    /*  What the readers make for this context goes here. */
+    Arena *lc_arena;
     /*  zero table count is skeleton, or just missing names.
         1 is standard table.
         2 means two-level table (experimental)

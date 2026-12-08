@@ -562,8 +562,9 @@ dwarf_srcfiles(Dwarf_Die die,
 
     /* Horrible cast away const to match historical interfaces. */
     comp_dir = (Dwarf_Small *)const_comp_dir;
+    /*  Thrown away on return, so in the scratch. */
     line_context = (Dwarf_Line_Context)
-        _dwarf_arena_calloc(&dbg->de_arena, 1,
+        _dwarf_arena_calloc(scratch.arena, 1,
         sizeof(struct Dwarf_Line_Context_s));
     if (line_context == NULL) {
         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
@@ -571,6 +572,7 @@ dwarf_srcfiles(Dwarf_Die die,
     }
     line_context->lc_magic = DW_CONTEXT_MAGIC;
     line_context->lc_dbg = dbg;
+    line_context->lc_arena = scratch.arena;
     line_context->lc_new_style_access = FALSE;
     /*  We are in dwarf_srcfiles() */
     {
@@ -846,6 +848,7 @@ _dwarf_internal_srclines(Dwarf_Die die,
     }
     line_context->lc_magic = DW_CONTEXT_MAGIC;
     line_context->lc_dbg = dbg;
+    line_context->lc_arena = &dbg->de_arena;
     line_context->lc_new_style_access =
         (unsigned char)is_new_interface;
     line_context->lc_compilation_directory = comp_dir;
