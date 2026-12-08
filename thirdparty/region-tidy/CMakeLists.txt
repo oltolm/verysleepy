@@ -160,6 +160,15 @@ if(BUILD_TESTING)
     set_tests_properties(given_not_when_escaping PROPERTIES
         PASS_REGULAR_EXPRESSION "given_wrong.c:44:[0-9]+: warning: 'items' is in the region 'g.arena' names, but is given memory in the param:a's region")
 
+    # The context, named.
+    add_test(NAME vocabulary_context
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}, {key: ContextType, value: world}]}"
+                "${REGION_TIDY_TEST_ROOT}/context.c" -- -std=c11)
+    set_tests_properties(vocabulary_context PROPERTIES
+        PASS_REGULAR_EXPRESSION "context.c:25:[0-9]+: warning: 'kept' is in the context's region, but is given memory in the tick's region"
+        FAIL_REGULAR_EXPRESSION "context.c:19:")
+
     add_test(NAME root_ignores_outside
         COMMAND region-tidy "--checks=-*,regions-unmarked"
                 "--warnings-as-errors=regions*"

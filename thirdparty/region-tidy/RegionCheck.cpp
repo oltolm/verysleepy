@@ -51,12 +51,62 @@ struct Vocabulary {
                                           "arena_trim"};
         std::string vendor = "third_party"; // beneath the root, not ours
         bool unmarkedIsOwner = false; // an unmarked field is NG_IN(owner)
+        std::string scopeBegin = "arena_temp_begin"; // T s = f(a): a scope on a
+        std::string pushPrefix = "arena_push"; // f(a, ...): memory in a
+        std::string contextType = "eve"; // its arena, tick and commit regions
+        std::string contextArena = "eve_arena"; // f(...): the context's arena
+        std::string poolType = "eve_pool"; // f(&pool, ...): memory in the pool
+        // Held by value, yet pointing: a container
+        std::set<std::string> containers = {"chunks",     "table",
+                                            "eve_array",  "eve_batch",
+                                            "eve_pool",   "eve_schema",
+                                            "eve_trace"};
+        // f(&container, a): the container made in a
+        std::set<std::string> containerInits = {"chunks_init",
+                                                "chunks_init_default",
+                                                "table_init", "eve_list_init"};
+        // f(&container, ...): an element, where the container is
+        std::set<std::string> elementPrefixes = {"chunks_push", "chunks_at"};
+        std::string batchInit = "eve_batch_init"; // f(&batch, a): made in a
+        // x->batch = f(..., into, ...): made in the argument at its index
+        std::map<std::string, unsigned> batchMakers = {
+                {"eve_batch_consolidate", 2}, {"eve_batch_sort_on", 3}};
 };
 
 Vocabulary vocab;
 
+std::set<std::string> listed(StringRef list)
+{
+        std::set<std::string> out;
+
+        while (!list.empty()) {
+                auto part = list.split(';');
+
+                if (!part.first.trim().empty()) {
+                        out.insert(part.first.trim().str());
+                }
+
+                list = part.second;
+        }
+
+        return out;
+}
+
+std::string listing(const std::set<std::string> &names)
+{
+        std::string out;
+
+        for (const std::string &n : names) {
+                out += (out.empty() ? "" : ";") + n;
+        }
+
+        return out;
+}
+
 void readVocabulary(clang::tidy::ClangTidyCheck::OptionsView &options)
 {
+        Vocabulary ngapi;
+
         vocab.arenaType = options.getLocalOrGlobal("ArenaType", "arena").str();
         vocab.scopeType = options.getLocalOrGlobal("ScopeType", "").str();
         vocab.scratchBegin = options.getLocalOrGlobal("ScratchBegin", "").str();
@@ -64,38 +114,75 @@ void readVocabulary(clang::tidy::ClangTidyCheck::OptionsView &options)
                 options.getLocalOrGlobal("VendorDirectory", "third_party").str();
         vocab.unmarkedIsOwner =
                 options.getLocalOrGlobal("UnmarkedIsOwner", false);
+        vocab.emptying = listed(options.getLocalOrGlobal(
+                "EmptyingFunctions", listing(ngapi.emptying)));
+        vocab.scopeBegin =
+                options.getLocalOrGlobal("ScopeBegin", ngapi.scopeBegin).str();
+        vocab.pushPrefix =
+                options.getLocalOrGlobal("PushPrefix", ngapi.pushPrefix).str();
+        vocab.contextType =
+                options.getLocalOrGlobal("ContextType", ngapi.contextType).str();
+        vocab.contextArena =
+                options.getLocalOrGlobal("ContextArena", ngapi.contextArena)
+                        .str();
+        vocab.poolType =
+                options.getLocalOrGlobal("PoolType", ngapi.poolType).str();
+        vocab.containers = listed(options.getLocalOrGlobal(
+                "ContainerTypes", listing(ngapi.containers)));
+        vocab.containerInits = listed(options.getLocalOrGlobal(
+                "ContainerInits", listing(ngapi.containerInits)));
+        vocab.elementPrefixes = listed(options.getLocalOrGlobal(
+                "ElementFunctions", listing(ngapi.elementPrefixes)));
+        vocab.batchInit =
+                options.getLocalOrGlobal("BatchInit", ngapi.batchInit).str();
 
-        StringRef list = options.getLocalOrGlobal(
-                "EmptyingFunctions", "arena_clear;arena_release;arena_trim");
+        // `name:index;...`
+        std::string makers;
 
-        vocab.emptying.clear();
+        for (const auto &[name, at] : ngapi.batchMakers) {
+                makers += (makers.empty() ? "" : ";") + name + ":" +
+                          std::to_string(at);
+        }
 
-        while (!list.empty()) {
-                auto part = list.split(';');
+        vocab.batchMakers.clear();
 
-                if (!part.first.trim().empty()) {
-                        vocab.emptying.insert(part.first.trim().str());
+        for (const std::string &one :
+             listed(options.getLocalOrGlobal("BatchMakers", makers))) {
+                auto [name, at] = StringRef(one).split(':');
+                unsigned index = 0;
+
+                if (!at.getAsInteger(10, index)) {
+                        vocab.batchMakers[name.str()] = index;
                 }
-
-                list = part.second;
         }
 }
 
 void storeVocabulary(clang::tidy::ClangTidyCheck::OptionsView &options,
                      clang::tidy::ClangTidyOptions::OptionMap &map)
 {
-        std::string emptying;
+        std::string makers;
 
-        for (const std::string &n : vocab.emptying) {
-                emptying += (emptying.empty() ? "" : ";") + n;
+        for (const auto &[name, at] : vocab.batchMakers) {
+                makers += (makers.empty() ? "" : ";") + name + ":" +
+                          std::to_string(at);
         }
 
         options.store(map, "ArenaType", vocab.arenaType);
         options.store(map, "ScopeType", vocab.scopeType);
         options.store(map, "ScratchBegin", vocab.scratchBegin);
-        options.store(map, "EmptyingFunctions", emptying);
+        options.store(map, "EmptyingFunctions", listing(vocab.emptying));
         options.store(map, "VendorDirectory", vocab.vendor);
         options.store(map, "UnmarkedIsOwner", vocab.unmarkedIsOwner);
+        options.store(map, "ScopeBegin", vocab.scopeBegin);
+        options.store(map, "PushPrefix", vocab.pushPrefix);
+        options.store(map, "ContextType", vocab.contextType);
+        options.store(map, "ContextArena", vocab.contextArena);
+        options.store(map, "PoolType", vocab.poolType);
+        options.store(map, "ContainerTypes", listing(vocab.containers));
+        options.store(map, "ContainerInits", listing(vocab.containerInits));
+        options.store(map, "ElementFunctions", listing(vocab.elementPrefixes));
+        options.store(map, "BatchInit", vocab.batchInit);
+        options.store(map, "BatchMakers", makers);
 }
 
 bool isPointerish(QualType t);
@@ -199,7 +286,7 @@ std::string regionField(const FieldDecl *f)
         std::string t = recordName(f->getParent());
         std::string n = f->getName().str();
 
-        if (t == "eve") {
+        if (t == vocab.contextType) {
                 if (n == "arena") {
                         return "context";
                 }
@@ -411,7 +498,7 @@ bool isArena(QualType t)
         return rt && rt->getDecl()->getName() == vocab.arenaType;
 }
 
-/// `struct eve *`: the context, which is its own region.
+/// A pointer to the context, `struct eve *`, which is its own region.
 bool isContext(QualType t)
 {
         t = t.getCanonicalType();
@@ -422,7 +509,7 @@ bool isContext(QualType t)
 
         const auto *rt = t->getPointeeType()->getAs<RecordType>();
 
-        return rt && rt->getDecl()->getName() == "eve";
+        return rt && rt->getDecl()->getName() == vocab.contextType;
 }
 
 bool isPool(QualType t)
@@ -435,7 +522,7 @@ bool isPool(QualType t)
 
         const auto *rt = t->getPointeeType()->getAs<RecordType>();
 
-        return rt && rt->getDecl()->getName() == "eve_pool";
+        return rt && rt->getDecl()->getName() == vocab.poolType;
 }
 
 /// Where what a function returns points, when the function says:
@@ -473,11 +560,7 @@ bool isPointerish(QualType t)
         }
 
         if (const auto *rt = t->getAs<RecordType>()) {
-                StringRef n = rt->getDecl()->getName();
-
-                return n == "chunks" || n == "table" || n == "eve_array" ||
-                       n == "eve_batch" || n == "eve_pool" ||
-                       n == "eve_schema" || n == "eve_trace";
+                return vocab.containers.count(rt->getDecl()->getName().str()) > 0;
         }
 
         return false;
@@ -746,7 +829,7 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 if (const auto *call = dyn_cast<CallExpr>(strip(v->getInit()))) {
                         const FunctionDecl *fd = call->getDirectCallee();
 
-                        if (fd && fd->getName() == "arena_temp_begin" &&
+                        if (fd && fd->getName() == vocab.scopeBegin &&
                             call->getNumArgs() == 1) {
                                 scopeOn(call->getArg(0), call->getBeginLoc());
                                 scratch.insert(text(call->getArg(0)));
@@ -931,17 +1014,14 @@ class Walk : public RecursiveASTVisitor<Walk> {
                                         strip(b->getRHS()));
                                 const FunctionDecl *fd =
                                         call ? call->getDirectCallee() : nullptr;
-                                StringRef name = fd ? fd->getName() : StringRef();
+                                auto maker = fd ? vocab.batchMakers.find(
+                                                          fd->getName().str())
+                                                : vocab.batchMakers.end();
 
-                                if ((name == "eve_batch_consolidate" &&
-                                     call->getNumArgs() >= 3) ||
-                                    (name == "eve_batch_sort_on" &&
-                                     call->getNumArgs() >= 4)) {
-                                        size_t at = name == "eve_batch_sort_on"
-                                                            ? 3
-                                                            : 2;
-
-                                        madeIn(call, f, call->getArg(at), m);
+                                if (maker != vocab.batchMakers.end() &&
+                                    call->getNumArgs() > maker->second) {
+                                        madeIn(call, f,
+                                               call->getArg(maker->second), m);
                                 }
                         }
 
@@ -1100,7 +1180,7 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
                 StringRef n = fd->getName();
 
-                if (n == "eve_batch_init" && call->getNumArgs() >= 2) {
+                if (n == vocab.batchInit && call->getNumArgs() >= 2) {
                         if (const VarDecl *v = localOf(call->getArg(0))) {
                                 locals[v] = arenaRegion(call->getArg(1));
                         }
@@ -1111,8 +1191,7 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 }
 
                 // A container is made where its mark says.
-                if ((n == "chunks_init" || n == "chunks_init_default" ||
-                     n == "table_init" || n == "eve_list_init") &&
+                if (vocab.containerInits.count(n.str()) &&
                     call->getNumArgs() >= 2) {
                         const FieldDecl *f = fieldOf(call->getArg(0));
                         const MemberExpr *m = memberOf(call->getArg(0));
@@ -1795,7 +1874,7 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 if (const auto *call = dyn_cast<CallExpr>(strip(e))) {
                         const FunctionDecl *fd = call->getDirectCallee();
 
-                        if (fd && fd->getName() == "eve_arena") {
+                        if (fd && fd->getName() == vocab.contextArena) {
                                 return "context";
                         }
                 }
@@ -1841,11 +1920,17 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
                         StringRef n = fd->getName();
 
-                        if (n.starts_with("arena_push")) {
+                        if (n.starts_with(vocab.pushPrefix)) {
                                 return arenaRegion(call->getArg(0));
                         }
 
-                        if (n.starts_with("chunks_push") || n == "chunks_at") {
+                        bool element = false;
+
+                        for (const std::string &prefix : vocab.elementPrefixes) {
+                                element = element || n.starts_with(prefix);
+                        }
+
+                        if (element) {
                                 const Expr *arg = call->getArg(0);
                                 const MemberExpr *m = memberOf(arg);
                                 const FieldDecl *f = fieldOf(arg);
