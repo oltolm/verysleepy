@@ -673,7 +673,7 @@ struct Dwarf_Debug_s {
     int  de_fd;
     char de_owns_fd;
     Dwarf_Small de_ftype; /* DW_FTYPE_PE, ... */
-    char de_in_tdestroy; /* for de_alloc_tree  DW202309-001 */
+    char de_in_tdestroy; /* in _dwarf_free_debug  DW202309-001 */
     /* DW_PATHSOURCE_BASIC or MACOS or DEBUGLINK */
     Dwarf_Small de_path_source;
     Dwarf_Small de_preferred_load_type; /* DW_LOAD_PREF_MALLOC etc*/
@@ -743,7 +743,7 @@ struct Dwarf_Debug_s {
 
     /*  Keep track of allocations so a dwarf_finish call can clean up.
         Null till a tree is created */
-    void * de_alloc_tree;
+    struct Dwarf_Alloc_s *de_alloc;
 
     /*  These fields are used to process debug_frame section.
         Updated

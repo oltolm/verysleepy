@@ -50,7 +50,8 @@ target_include_directories(dwarf PUBLIC ${libdwarf})
 target_compile_definitions(dwarf PUBLIC LIBDWARF_BUILD LIBDWARF_STATIC)
 target_compile_options(dwarf PRIVATE -w)
 # zlib's uncompress() for .zdebug_* sections.
-target_link_libraries(dwarf PRIVATE miniz)
+set_target_properties(dwarf PROPERTIES C_STANDARD 23)
+target_link_libraries(dwarf PRIVATE miniz sleepybase)
 
 add_library(libiberty STATIC ${libiberty}/cp-demangle.c)
 target_compile_definitions(libiberty PRIVATE HAVE_STDLIB_H HAVE_STRING_H)

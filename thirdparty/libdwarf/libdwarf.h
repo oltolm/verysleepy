@@ -10059,26 +10059,6 @@ DW_API extern Dwarf_Cmdline_Options dwarf_cmdline_options;
 DW_API void dwarf_record_cmdline_options(
     Dwarf_Cmdline_Options dw_dd_options);
 
-/*!  @brief Eliminate libdwarf tracking of allocations
-    Independent of any Dwarf_Debug and applicable
-    to all whenever the setting is changed.
-    Defaults to non-zero.
-
-    @param dw_v
-    If zero passed in libdwarf will run somewhat faster
-    and  library memory allocations
-    will not all be tracked and dwarf_finish() will
-    be unable to free/dealloc some things.
-    User code can do the necessary deallocs
-    (as documented), but the normal guarantee
-    that libdwarf will clean up is revoked.
-    If non-zero passed in libdwarf will resume or
-    continue tracking allocations
-    @return
-    Returns the previous version of the flag.
-*/
-DW_API int dwarf_set_de_alloc_flag(int dw_v);
-
 /*!  @brief Eliminate libdwarf checking attribute duplication
 
     Independent of any Dwarf_Debug, this is sets a

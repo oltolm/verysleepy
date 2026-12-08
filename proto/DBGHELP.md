@@ -82,7 +82,9 @@ The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is un
    (conversions, demangling), `modules` (processes, modules, lookups), and `mgwhelp.c` with the
    exports alone.
 5. **libdwarf on arenas/pools**: its allocator first (per `Dwarf_Debug`), then the conventions as
-   far as they pay.
+   far as they pay. The allocator is done: a `Dwarf_Debug` and all `_dwarf_get_alloc` gives out live
+   in one arena, from pools by size class; a live list runs the destructors at finish. Errors made
+   without a `Dwarf_Debug` take one of a few static slots.
 
 Each stage: golden, ctest (the capture tests resolve DWARF frames, 32-bit targets too), `--auto`
 dark and light, a commit.

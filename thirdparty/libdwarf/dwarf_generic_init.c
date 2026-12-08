@@ -62,7 +62,6 @@ dwarf_finish(Dwarf_Debug dbg)
     _libdwarf_finish();
 #endif
     if (IS_INVALID_DBG(dbg)) {
-        _dwarf_free_static_errlist();
         return DW_DLV_OK;
     }
     if (dbg->de_obj_file) {

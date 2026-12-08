@@ -99,11 +99,18 @@ dwarf_error_creation(Dwarf_Debug dbg,
     dwarfstring_destructor(&m);
 }
 
-/*  In rare cases (bad object files) an error is created
-    via malloc with no dbg to attach it to.
-    We record a few of those and dealloc and flush
-    on any dwarf_finish()
-    We do not expect this except on corrupt objects. */
+void
+_dwarf_error_destructor(void *m)
+{
+    Dwarf_Error er = (Dwarf_Error)m;
+    dwarfstring *erm = (dwarfstring *)er->er_msg;
+    if (! erm) {
+        return;
+    }
+    dwarfstring_destructor(erm);
+    free(erm);
+    er->er_msg = 0;
+}
 
 void
 _dwarf_error(Dwarf_Debug dbg, Dwarf_Error * error,
@@ -156,18 +163,8 @@ _dwarf_error_string(Dwarf_Debug dbg, Dwarf_Error * error,
                     (unsigned long)errptr,
                     __LINE__,__FILE__);
 #endif /* DEBUG */
-            } else {
-                errptr->er_static_alloc = DE_MALLOC;
-
-#ifdef DEBUG
-                printf("libdwarf no dbg, add to static_err_list "
-                    "static DE_MALLOC alloc, addr"
-                    " 0x%lx line %d %s\n",
-                    (unsigned long)errptr,
-                    __LINE__,__FILE__);
-#endif /* DEBUG */
-                _dwarf_add_to_static_err_list(errptr);
             }
+
         }
 
         errptr->er_errval = errval;
