@@ -31,6 +31,7 @@ Err layout_restore(Str s);                              // like layout_parse; on
 Err layout_init(void);
 void layout(void);
 void sync_tabs(void);
+void layout_show_page(int page);   // to the front of its group, unless the focused page would go
 // On the calling fiber, until the button comes up (or Escape, or the fiber is cancelled).
 void drag_tab(const TabPress *press);
 void drag_splitter(void);

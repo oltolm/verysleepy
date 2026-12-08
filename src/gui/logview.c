@@ -2,6 +2,7 @@
 // in an arena; the UI thread is woken once per batch, appends them, and resets the arena.
 #include "logview.h"
 #include "cmdline.h"
+#include "views.h"
 
 enum { QUEUE_ARENA = 4 << 20, SCRATCH_ARENA = 1 << 20 };
 
@@ -13,6 +14,7 @@ static struct {
     DEQUE(Entry) queue;         // in arena
     int dropped;                // lines that did not fit since the last drain
     Arena scratch;              // UI thread: the line being appended
+    bool mid_line;              // UI thread: the page ends in a core fragment without its newline
 } lg;
 
 Err logview_init(void)
@@ -30,9 +32,10 @@ void log_line(Str s)
     HWND e = pages[PAGE_LOG].hwnd;
     ARENA_SCOPE(scope, &lg.scratch);
     Buf text;
-    if (buf_in_arena(&lg.scratch, s.len + 3, &text) != OK)
+    if (buf_in_arena(&lg.scratch, s.len + 5, &text) != OK)
         return;
-    buf_printf(&text, "%.*ls\r\n", STR_ARG(s));
+    buf_printf(&text, "%ls%.*ls\r\n", lg.mid_line ? L"\r\n" : L"", STR_ARG(s));
+    lg.mid_line = false;
     int n = GetWindowTextLengthW(e);
     SendMessageW(e, EM_SETSEL, n, n);
     SendMessageW(e, EM_REPLACESEL, FALSE, (LPARAM)buf_cstr(&text));
@@ -75,8 +78,45 @@ int logview_common(Msg *m)
         if (buf_in_arena(&lg.scratch, entry.text.len + 16, &line) != OK)
             continue;
         Str pre = prefix[entry.level >= 0 && entry.level < COUNTOF(prefix) ? entry.level : 2];
-        buf_printf(&line, "%.*ls%.*ls", STR_ARG(pre), STR_ARG(entry.text));
-        log_line(buf_str(&line));
+        Str text = entry.text;
+        while (text.len && (text.chars[text.len - 1] == L'\n' || text.chars[text.len - 1] == L'\r'))
+            text.len--;
+        if (pre.len) {
+            buf_printf(&line, "%.*ls%.*ls", STR_ARG(pre), STR_ARG(text));
+            log_line(buf_str(&line));
+            continue;
+        }
+        // Info comes in dbghelp's fragments, newlines their own, as wx shows them. Its backspaces
+        // (a percentage being rewritten): the first starts a line, the others are dots.
+        Buf frag;
+        if (buf_in_arena(&lg.scratch, entry.text.len * 2 + 1, &frag) != OK)
+            continue;
+        bool backspaced = false;
+        for (int i = 0; i < entry.text.len; i++) {
+            wchar_t c = entry.text.chars[i];
+            if (c == L'\b' && !backspaced) {
+                backspaced = true;
+                buf_put(&frag, STR(L"\r\n"));
+            } else if (c == L'\b') {
+                buf_putc(&frag, L'.');
+            } else if (c == L'\n') {
+                buf_put(&frag, STR(L"\r\n"));
+            } else if (c != L'\r') {
+                buf_putc(&frag, c);
+            }
+        }
+        HWND e = pages[PAGE_LOG].hwnd;
+        int n = GetWindowTextLengthW(e);
+        SendMessageW(e, EM_SETSEL, n, n);
+        SendMessageW(e, EM_REPLACESEL, FALSE, (LPARAM)buf_cstr(&frag));
+        if (frag.len)
+            lg.mid_line = frag.chars[frag.len - 1] != L'\n';
+        if (g_synthetic) {
+            buf_printf(&line, "-- log: %.*ls", STR_ARG(text));
+            out_buf(&line);
+        } else if ((g_cmdline.run.len || g_cmdline.pid) && !g_cmdline.quiet) {
+            out_line(text);   // as wx: one line per message on the console
+        }
     }
     if (lg.dropped) {
         BUF(line, 64);
@@ -88,4 +128,42 @@ int logview_common(Msg *m)
     arena_reset(&lg.arena, 0);
     ui_reply(m, 0);
     return 1;
+}
+
+// The page's context menu, as wx's: Copy, Select All, Clear Log (greyed when empty).
+LRESULT CALLBACK logview_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data)
+{
+    (void)id;
+    (void)data;
+    if (msg != WM_CONTEXTMENU)
+        return DefSubclassProc(h, msg, wp, lp);
+    POINT at = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+    if ((int)lp == -1) {   // the keyboard: at the window's corner
+        at = (POINT){ S(8), S(8) };
+        ClientToScreen(h, &at);
+    }
+    DWORD from = 0, to = 0;
+    SendMessageW(h, EM_GETSEL, (WPARAM)&from, (LPARAM)&to);
+    HMENU menu DEFER(defer_destroy_menu) = CreatePopupMenu();
+    if (!menu)
+        return 0;
+    AppendMenuW(menu, MF_STRING | (from == to ? MF_GRAYED : 0), IDM_LOG_COPY, L"&Copy");
+    AppendMenuW(menu, MF_STRING, IDM_LOG_SELECT_ALL, L"Select &All");
+    AppendMenuW(menu, MF_STRING | (GetWindowTextLengthW(h) == 0 ? MF_GRAYED : 0), IDM_LOG_CLEAR, L"Clear &Log");
+    int cmd;
+    if (g_synthetic && g_ctx_inject) {
+        cmd = g_ctx_inject;   // --auto: stands in for the user's choice
+        g_ctx_inject = 0;
+    } else {
+        cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, h, NULL);
+    }
+    if (cmd == IDM_LOG_COPY) {
+        SendMessageW(h, WM_COPY, 0, 0);
+    } else if (cmd == IDM_LOG_SELECT_ALL) {
+        SendMessageW(h, EM_SETSEL, 0, -1);
+    } else if (cmd == IDM_LOG_CLEAR) {
+        SetWindowTextW(h, L"");
+        lg.mid_line = false;
+    }
+    return 0;
 }

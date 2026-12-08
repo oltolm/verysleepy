@@ -2,6 +2,8 @@
 // direct function, on the UI thread only; the file is read on a pool thread and handed over by a message.
 #include "source.h"
 #include "logview.h"
+#include "statusbar.h"
+#include "open.h"
 #include "Scintilla.h"
 #include "SciLexer.h"
 #include "Lexilla.h"
@@ -525,6 +527,13 @@ int source_common(Msg *m)
     case WM_NOTIFY:
         if (!view || ((NMHDR *)m->lp)->hwndFrom != view)
             return 0;
+        const SCNotification *n = (const SCNotification *)m->lp;
+        // As wx: the status bar has the caret's line; not over a job's progress there.
+        if (n->nmhdr.code == SCN_UPDATEUI && (n->updated & SC_UPDATE_SELECTION) && have_loaded && !g_job_active) {
+            BUF(line, 32);
+            buf_printf(&line, "Line %d", (int)SCI(SCI_LINEFROMPOSITION, SCI(SCI_GETCURRENTPOS, 0, 0), 0) + 1);
+            status_detail(buf_str(&line));
+        }
         ui_reply(m, 0);
         return 1;
     case WM_COMMAND:

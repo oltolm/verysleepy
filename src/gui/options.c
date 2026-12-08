@@ -37,9 +37,11 @@ Err options_dialog(HWND owner)
     if (e != OK)
         return e;
 
-    // The dialog's copy of the settings in effect; OK keeps it and drops the command line's.
+    // The dialog's copy of the settings in effect. As wx's: what the command line gave is shown
+    // disabled, and OK keeps it for this run and saves only the rest.
     Settings cur;
     settings_effective(&g_settings, &cur);
+    unsigned given = g_cmdline.over.given;
     Strs paths;
     array_init(&paths, &arena);
     for (Str rest = cur.search_path; rest.len;) {
@@ -79,6 +81,7 @@ Err options_dialog(HWND owner)
         ui_row(p, UI_FIT, UI_PAD);
         ui_label(p, ui_id(STR(L"search label")), STR(L"Symbol search path:"));
         ui_row(p, UI_GROW(1), UI_PAD);
+        ui_enabled(p, !(given & OV_SEARCH_PATH));
         UiListEvent le = ui_list(p, ui_id(STR(L"paths")), &(UiList){
             .name = STR(L"Symbol search path"), .ncolumns = COUNTOF(path_columns), .columns = path_columns,
             .rows = paths.count, .version = version, .select = sel, .reveal = sel, .sort_col = -1,
@@ -87,20 +90,21 @@ Err options_dialog(HWND owner)
             sel = le.selected;
         ui_row(p, UI_FIT, UI_PAD);
         bool add = ui_button(p, ui_id(STR(L"add")), STR(L"Add..."));
-        ui_enabled(p, sel >= 0);
+        ui_enabled(p, !(given & OV_SEARCH_PATH) && sel >= 0);
         bool remove = ui_button(p, ui_id(STR(L"remove")), STR(L"Remove"));
-        ui_enabled(p, sel > 0);
+        ui_enabled(p, !(given & OV_SEARCH_PATH) && sel > 0);
         bool up = ui_button(p, ui_id(STR(L"up")), STR(L"Move Up"));
-        ui_enabled(p, sel >= 0 && sel < paths.count - 1);
+        ui_enabled(p, !(given & OV_SEARCH_PATH) && sel >= 0 && sel < paths.count - 1);
         bool down = ui_button(p, ui_id(STR(L"down")), STR(L"Move Down"));
         ui_enabled(p, true);
 
         ui_row(p, UI_FIT, UI_PAD);
+        ui_enabled(p, !(given & OV_USE_SERVER));
         ui_check(p, ui_id(STR(L"use server")), STR(L"Use symbol server"), &use_server);
         ui_row(p, UI_FIT, UI_PAD);
         ui_width(p, UI_PX(150));
         ui_label(p, ui_id(STR(L"cache label")), STR(L"Local cache directory:"));
-        ui_enabled(p, use_server);
+        ui_enabled(p, use_server && !(given & OV_CACHE));
         ui_edit(p, ui_id(STR(L"cache")), &cache, STR(L"Local cache directory"), STR(L""));
         ui_width(p, UI_PX(28));
         bool pick_cache = ui_button(p, ui_id(STR(L"pick cache")), STR(L"..."));
@@ -108,20 +112,22 @@ Err options_dialog(HWND owner)
         ui_row(p, UI_FIT, UI_PAD);
         ui_width(p, UI_PX(150));
         ui_label(p, ui_id(STR(L"server label")), STR(L"Symbol server location:"));
-        ui_enabled(p, use_server);
+        ui_enabled(p, use_server && !(given & OV_SERVER));
         ui_edit(p, ui_id(STR(L"server")), &server, STR(L"Symbol server location"), STR(L""));
         ui_enabled(p, true);
 
         ui_row(p, UI_FIT, UI_PAD);
         ui_width(p, UI_PX(150));
         ui_label(p, ui_id(STR(L"engine")), STR(L"MinGW DbgHelp engine:"));
+        ui_enabled(p, !(given & OV_USE_WINE));
         if (ui_radio(p, ui_id(STR(L"wine")), STR(L"Wine"), use_wine))
             use_wine = true;
         if (ui_radio(p, ui_id(STR(L"drmingw")), STR(L"Dr. MinGW"), !use_wine))
             use_wine = false;
         ui_row(p, UI_FIT, UI_PAD);
+        ui_enabled(p, !(given & OV_MINIDUMP));
         ui_check(p, ui_id(STR(L"minidump")), STR(L"Save minidump after"), &minidump);
-        ui_enabled(p, minidump);
+        ui_enabled(p, minidump && !(given & OV_MINIDUMP));
         ui_width(p, UI_PX(50));
         ui_edit(p, ui_id(STR(L"minidump seconds")), &seconds, STR(L"Seconds before the minidump"), STR(L""));
         ui_enabled(p, true);
@@ -131,7 +137,9 @@ Err options_dialog(HWND owner)
         ui_label(p, ui_id(STR(L"throttle label")),
                  STR(L"Sample rate: higher values are more accurate, lower ones cost the target less."));
         ui_row(p, UI_FIT, UI_PAD);
+        ui_enabled(p, !(given & OV_THROTTLE));
         ui_slider(p, ui_id(STR(L"throttle")), &throttle, 1, 100, STR(L"Sample rate"));
+        ui_enabled(p, true);
         BUF(value, 8);
         buf_printf(&value, "%d", throttle);
         ui_width(p, UI_PX(30));
@@ -203,18 +211,25 @@ Err options_dialog(HWND owner)
             ui_redraw(p);
             continue;
         }
+        // As wx: an overridden use-server leaves the cache and the server unsaved too.
         Settings s = g_settings;
-        if (str_copy(&g_settings_arena, buf_str(&joined), &s.search_path) != OK ||
-            str_copy(&g_settings_arena, str_trim(buf_str(&cache)), &s.cache) != OK ||
-            str_copy(&g_settings_arena, str_trim(buf_str(&server)), &s.server) != OK)
+        bool server_free = !(given & OV_USE_SERVER);
+        if ((!(given & OV_SEARCH_PATH) && str_copy(&g_settings_arena, buf_str(&joined), &s.search_path) != OK) ||
+            (server_free && !(given & OV_CACHE) &&
+             str_copy(&g_settings_arena, str_trim(buf_str(&cache)), &s.cache) != OK) ||
+            (server_free && !(given & OV_SERVER) &&
+             str_copy(&g_settings_arena, str_trim(buf_str(&server)), &s.server) != OK))
             return ERR_FULL;
-        s.use_server = use_server;
-        s.use_wine = use_wine;
-        s.save_minidump = minidump ? delay : -1;
-        s.throttle = throttle < 1 ? 1 : throttle > 100 ? 100 : throttle;
+        if (server_free)
+            s.use_server = use_server;
+        if (!(given & OV_USE_WINE))
+            s.use_wine = use_wine;
+        if (!(given & OV_MINIDUMP))
+            s.save_minidump = minidump ? delay : -1;
+        if (!(given & OV_THROTTLE))
+            s.throttle = throttle < 1 ? 1 : throttle > 100 ? 100 : throttle;
         s.appearance = appearance;
         g_settings = s;
-        g_cmdline.over = (Overrides){ 0 };
         if (settings_apply(&g_settings) != OK)
             log_line(sleepy_last_error());
         if (!g_mode_cmdline) {

@@ -102,7 +102,19 @@ void profile_autotest(void)
     check(threads && ListView_GetItemCount(threads) >= 3, "its threads are listed (%d)",
           threads ? ListView_GetItemCount(threads) : 0);
     check(threads && row_with(threads, 3, STR(L"main")) >= 0, "the thread names show");
-    Sleep(1200);   // an update of the CPU figures
+    HWND sel = FindWindowExW(pane, NULL, WC_BUTTONW, L"Profile &Selected");
+    check(sel && !IsWindowEnabled(sel), "Profile Selected waits for a selected thread");
+    int mrow = threads ? row_with(threads, 3, STR(L"main")) : -1;
+    if (mrow >= 0)
+        ListView_SetItemState(threads, mrow, LVIS_SELECTED, LVIS_SELECTED);
+    Sleep(300);   // the selection settles
+    sync_ui();
+    check(sel && IsWindowEnabled(sel), "a selected thread enables Profile Selected");
+    Sleep(1200);   // an update of the CPU figures, which sorts the threads again
+    sync_ui();
+    int still = threads ? ListView_GetNextItem(threads, -1, LVNI_SELECTED) : -1;
+    check(ListView_GetSelectedCount(threads) == 1 && still >= 0 && row_with(threads, 3, STR(L"main")) == still,
+          "the selected thread stays selected over the update");
     shot(dlg, STR(L"shot-picker"), 0);
     a11y_check(dlg, "picker");
     check(click(pane, L"Profile for set time (s)"), "the time limit check is there");
@@ -206,6 +218,21 @@ void profile_autotest(void)
     PostMessageW(slider, WM_KEYDOWN, VK_ESCAPE, 0);
     check(wait_for(&g_options_done, done + 2, 5000) && g_settings.throttle == 50, "Esc drops the change");
     check(wait_pane_dialog(L"" APPNAME L" - Profile", 5000) == dlg && IsWindowEnabled(dlg), "back in the picker");
+
+    // A setting from the command line: disabled at its value, and OK leaves it out of the saved ones (as wx).
+    g_cmdline.over.throttle = 30;
+    g_cmdline.over.given |= OV_THROTTLE;
+    click(pane_of_dialog(dlg), L"&Options...");
+    opt = wait_pane_dialog(L"Options", 5000);
+    opane = pane_of_dialog(opt);
+    slider = FindWindowExW(opane, NULL, TRACKBAR_CLASSW, NULL);
+    check(slider && !IsWindowEnabled(slider) && SendMessageW(slider, TBM_GETPOS, 0, 0) == 30,
+          "an overridden setting shows disabled, at its value");
+    click(opane, L"OK");
+    check(wait_for(&g_options_done, done + 3, 5000) && g_settings.throttle == 50 && (g_cmdline.over.given & OV_THROTTLE),
+          "OK keeps the override and the saved value (throttle %d)", g_settings.throttle);
+    g_cmdline.over = (Overrides){ 0 };
+    check(wait_pane_dialog(L"" APPNAME L" - Profile", 5000) == dlg && IsWindowEnabled(dlg), "back in the picker again");
     PostMessageW(FindWindowExW(pane_of_dialog(dlg), NULL, WC_LISTVIEWW, L"Processes"), WM_KEYDOWN, VK_ESCAPE, 0);
     for (int i = 0; i < 200 && g_pane_dialog; i++)
         Sleep(10);

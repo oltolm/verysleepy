@@ -11,6 +11,7 @@
 #include "theme.h"
 #include "source.h"
 #include "statusbar.h"
+#include "logview.h"
 #include "Scintilla.h"
 #include "SciLexer.h"
 
@@ -636,6 +637,19 @@ static void source_autotest(unsigned long long spin)
     Sleep(200);
     shot(g_main, STR(L"source-spin"), 0);
 
+    // As wx: the status bar's line follows the caret.
+    SendMessageW(sci, SCI_GOTOLINE, 2, 0);
+    Sleep(100);   // Scintilla tells of the move when it next paints
+    sync_ui();
+    BUF(part, 32);
+    int plen = LOWORD(SendMessageW(g_status, SB_GETTEXTLENGTHW, 1, 0));
+    if (plen < part.cap) {
+        SendMessageW(g_status, SB_GETTEXTW, 1, (LPARAM)part.chars);
+        part.len = plen;
+    }
+    check(str_eq(buf_str(&part), STR(L"Line 3")), "the status bar shows the caret's line");
+    SendMessageW(sci, SCI_GOTOLINE, (WPARAM)(q.n[0] - 1), 0);
+
     // A function further down the file is centred.
     r.name = STR(L"main");
     check(on_ui(ui_find, &r) >= 0 && r.addr, "the capture has a function named main");
@@ -876,10 +890,16 @@ void views_autotest(void)
     on_ui(ui_funcs_match, &q);
     check(q.bad == 0, "clicking Exclusive again starts descending");
 
-    // Focus spin by selecting its row; the other views follow.
+    // Focus spin by selecting its row; the other views follow, and Source comes to the front (as wx).
+    SendMessageW(g_main, WM_APP_FOCUS, (WPARAM)list_of(0), 0);
+    show_page(PAGE_LOG);
     Q r = { .list = 0 };
     r.name = STR(L"spin");
     select_row(0, (int)on_ui(ui_row_of, &r));
+    bool source_front = false;
+    for (int g = 0; g < ngroups; g++)
+        source_front |= groups[g].page[groups[g].active] == PAGE_SOURCE;
+    check(source_front, "selecting a function brings the Source page to the front");
     q.addr = spin;
     on_ui(ui_focus_match, &q);
     say("focus spin: callers %d, callees %d, frames %d, thread samples %d, source text \"%.*ls\"", q.n[1], q.n[2], q.n[3],
@@ -919,6 +939,15 @@ void views_autotest(void)
         on_ui(ui_state, &q);
         check(str_eq(q.name, buf_str(&caller)) && q.n[2] == cl.n[2],
               "selecting a caller selects that function in the list and leaves the other views");
+        // As wx: a list keeps its own selection when it is filled again.
+        click_header(1, 0);
+        int crow = ListView_GetNextItem(callers, -1, LVNI_SELECTED);
+        BUF(again, 256);
+        if (crow >= 0)
+            cell(callers, crow, 0, &again);
+        check(crow >= 0 && str_eq(buf_str(&again), buf_str(&caller)), "the caller stays selected over a sort of Callers");
+        click_header(1, 0);
+        click_header(1, 1);
         // ... Enter (as a double click does: LVN_ITEMACTIVATE) focuses it.
         SendMessageW(g_main, WM_APP_FOCUS, (WPARAM)callers, 0);
         NMITEMACTIVATE act = { .hdr = { callers, (UINT_PTR)GetDlgCtrlID(callers), LVN_ITEMACTIVATE }, .iItem = 0 };
@@ -1233,6 +1262,18 @@ void views_autotest(void)
     GUITHREADINFO gi = { .cbSize = sizeof gi };
     GetGUIThreadInfo(ui_thread, &gi);
     check(gi.hwndFocus == fedit, "Tab in the function list moves to the filter box");
+
+    // The Log page, as wx's: Clear Log in its context menu; dbghelp's backspaces become a new line, then dots.
+    HWND logw = pages[PAGE_LOG].hwnd;
+    g_ctx_inject = IDM_LOG_CLEAR;
+    SendMessageW(logw, WM_CONTEXTMENU, (WPARAM)logw, (LPARAM)-1);
+    check(GetWindowTextLengthW(logw) == 0, "Clear Log empties the Log page");
+    log_from_core(NULL, SLEEPY_LOG_INFO, (SleepyStr){ 7, L"a\bb\bc\n" });
+    log_from_core(NULL, SLEEPY_LOG_INFO, (SleepyStr){ 2, L"d\n" });
+    sync_ui();
+    BUF(logtext, 64);
+    text_of(logw, &logtext);
+    check(str_eq(buf_str(&logtext), STR(L"a\r\nb.c\r\nd\r\n")), "dbghelp's backspaces show as wx shows them");
 
     // The populated window in this mode.
     r.name = STR(L"spin");

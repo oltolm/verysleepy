@@ -10,3 +10,7 @@ void log_line(Str s);
 void log_from_core(void *ctx, int level, SleepyStr message);
 // WM_APP_LOG: appends the queued lines. Answers synchronously, never waits.
 int logview_common(Msg *m);
+
+enum { IDM_LOG_COPY = 320, IDM_LOG_SELECT_ALL, IDM_LOG_CLEAR };
+// The Log page's subclass: its context menu.
+LRESULT CALLBACK logview_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data);

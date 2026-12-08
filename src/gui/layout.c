@@ -152,6 +152,23 @@ void layout(void)
     status_layout();
 }
 
+// Brings a page to the front of its group, unless that hides the page with the keyboard focus.
+void layout_show_page(int page)
+{
+    for (int i = 0; i < ngroups; i++)
+        for (int j = 0; j < groups[i].n; j++) {
+            if (groups[i].page[j] != page || groups[i].active == j)
+                continue;
+            HWND front = pages[groups[i].page[groups[i].active]].hwnd, focus = GetFocus();
+            if (focus && (focus == front || IsChild(front, focus)))
+                return;
+            groups[i].active = j;
+            TabCtrl_SetCurSel(g_tabs[i], j);
+            layout();
+            return;
+        }
+}
+
 // ---- Layout string ---------------------------------------------------------
 
 // Layout string: <H|V><d.dd>|<group>[|<group>] where H is side by side, V stacked, d.dd the

@@ -50,6 +50,10 @@ typedef struct {
     SleepyProcesses procs;      // empty while a refresh runs
     SleepyProcThreads threads;
     Arena *pa, *ta;             // the row orders, and the sorts' scratch above them
+    Arena *sa;                  // tsel
+    ARRAY(unsigned) tsel;       // the selected threads, kept over a new sort
+    UiPane *pane;               // the thread list's, NULL before the dialog
+    UiId id_threads;
     ARRAY(int) porder;          // row -> index in procs
     ARRAY(int) torder;
     int psort, tsort;
@@ -122,9 +126,15 @@ static void sort_procs(Picker *pk)
     pk->pversion++;
 }
 
-// The selected process's threads again, sorted.
-static void load_threads(Picker *pk)
+// The selected process's threads again, sorted; keep: the selected ones stay selected.
+static void load_threads(Picker *pk, bool keep)
 {
+    arena_reset(pk->sa, 0);
+    array_init(&pk->tsel, pk->sa);
+    for (int r = 0; keep && pk->pane && r < pk->torder.count; r++)
+        if (ui_list_selected(pk->pane, pk->id_threads, r) &&
+            array_push(&pk->tsel, pk->threads.items[pk->torder.items[r]].tid) != OK)
+            break;
     pk->threads = (SleepyProcThreads){ 0 };
     if (pk->pid && sleepy_picker_threads(pk->picker, &pk->threads) != SLEEPY_OK)
         log_line(sleepy_last_error());
@@ -146,7 +156,19 @@ static void select_process(Picker *pk, unsigned pid)
         log_line(sleepy_last_error());
         pk->pid = 0;
     }
-    load_threads(pk);
+    load_threads(pk, false);
+}
+
+static bool thread_selected(void *ctx, int row)
+{
+    Picker *pk = ctx;
+    if (row < 0 || row >= pk->torder.count)
+        return false;
+    unsigned tid = pk->threads.items[pk->torder.items[row]].tid;
+    for (int i = 0; i < pk->tsel.count; i++)
+        if (pk->tsel.items[i] == tid)
+            return true;
+    return false;
 }
 
 static int row_of(const Picker *pk, unsigned pid)
@@ -348,12 +370,14 @@ static Err picker(Arena *arena, Request *rq)
         log_line(sleepy_last_error());
         return ERR_CORE;
     }
-    Arena pa DEFER(defer_arena_release) = { 0 }, ta DEFER(defer_arena_release) = { 0 };
-    if (arena_init(&pa, 1 << 20) != OK || arena_init(&ta, 1 << 20) != OK)
+    Arena pa DEFER(defer_arena_release) = { 0 }, ta DEFER(defer_arena_release) = { 0 },
+          sa DEFER(defer_arena_release) = { 0 };
+    if (arena_init(&pa, 1 << 20) != OK || arena_init(&ta, 1 << 20) != OK || arena_init(&sa, 256 << 10) != OK)
         return ERR_FULL;
-    Picker pk = { .picker = sp, .pa = &pa, .ta = &ta, .psort = 2, .tsort = 0 };
+    Picker pk = { .picker = sp, .pa = &pa, .ta = &ta, .sa = &sa, .psort = 2, .tsort = 0 };
     array_init(&pk.porder, &pa);
     array_init(&pk.torder, &ta);
+    array_init(&pk.tsel, &sa);
 
     Dialog d DEFER(defer_dialog) = { 0 };
     Err e = dialog_open(g_main, STR(L"" APPNAME L" - Profile"), 900, 520, false, &d);
@@ -384,6 +408,8 @@ static Err picker(Arena *arena, Request *rq)
     bool timed = false, first_refresh = true, refresh = true;
     int permille = -1;
     UiPane *p = d.pane;
+    pk.pane = p;
+    pk.id_threads = id_threads;
     for (;;) {
         if (refresh) {
             // The lists stay empty while it runs: what they show is not valid until it ends.
@@ -401,7 +427,7 @@ static Err picker(Arena *arena, Request *rq)
             if (e != OK)
                 return e;
         }
-        bool busy = thread != NULL, can_profile = !busy && pk.pid && !g_job_active;
+        bool busy = thread != NULL, can_profile = !busy && pk.pid && pk.torder.count && !g_job_active;
         ui_begin(p);
         ui_row(p, UI_FIT, UI_PAD);
         ui_width(p, UI_GROW(3));
@@ -417,7 +443,7 @@ static Err picker(Arena *arena, Request *rq)
         ui_width(p, UI_GROW(2));
         UiListEvent te = ui_list(p, id_threads, &(UiList){
             .name = STR(L"Threads"), .ncolumns = COUNTOF(thread_columns), .columns = thread_columns, .multi = true,
-            .rows = pk.torder.count, .version = pk.tversion, .paint = pk.paint, .reveal = -1,
+            .rows = pk.torder.count, .version = pk.tversion, .paint = pk.paint, .selected = thread_selected, .reveal = -1,
             .sort_col = pk.tsort, .sort_asc = pk.tasc, .cell = thread_cell, .ctx = &pk });
         ui_row(p, UI_FIT, UI_PAD);
         ui_enabled(p, !busy);
@@ -440,6 +466,10 @@ static Err picker(Arena *arena, Request *rq)
         bool launch = ui_button(p, id_launch, STR(L"&Launch..."));
         ui_enabled(p, can_profile);
         bool all = ui_button(p, id_all, STR(L"Profile &All"));
+        bool any_thread = false;   // as wx: Profile Selected waits for a selected thread
+        for (int r = 0; !any_thread && r < pk.torder.count; r++)
+            any_thread = ui_list_selected(p, id_threads, r);
+        ui_enabled(p, can_profile && any_thread);
         bool selected = ui_button(p, id_selected, STR(L"Profile &Selected"));
         ui_enabled(p, true);
         ui_row(p, UI_FIT, UI_PAD);
@@ -464,16 +494,14 @@ static Err picker(Arena *arena, Request *rq)
             } else {
                 pk.tasc = te.sort == pk.tsort ? !pk.tasc : te.sort == 3;
                 pk.tsort = te.sort;
-                load_threads(&pk);
+                load_threads(&pk, true);
             }
             ui_redraw(p);
         }
         if (update && !busy) {
             if (sleepy_picker_update(sp) != SLEEPY_OK || sleepy_picker_processes(sp, &pk.procs) != SLEEPY_OK)
                 log_line(sleepy_last_error());
-            pk.threads = (SleepyProcThreads){ 0 };
-            if (pk.pid && sleepy_picker_threads(sp, &pk.threads) != SLEEPY_OK)
-                log_line(sleepy_last_error());
+            load_threads(&pk, true);   // as wx: sorted again each second
             pk.paint++;
             ui_timer_start(p, id_update, UPDATE_MS);
             ui_redraw(p);
@@ -498,7 +526,7 @@ static Err picker(Arena *arena, Request *rq)
         }
 
         Msg *m = NULL;
-        bool act = launch || all || selected || pe.activated >= 0;
+        bool act = launch || all || selected || pe.activated >= 0 || te.activated >= 0;
         if (!act && ui_next(p, WANTS(wants), &m) != OK)
             return ERR_CANCELLED;
         if (m && m->msg == WM_CLOSE)
@@ -525,6 +553,8 @@ static Err picker(Arena *arena, Request *rq)
             } else if (work.kind == WORK_DOWNLOAD) {
                 buf_put(&status, STR(L"Symbols downloaded."));
             }
+            if (work.kind == WORK_DOWNLOAD)
+                load_threads(&pk, true);   // as wx: the thread list again after a download
             if (work.kind == WORK_REFRESH) {
                 // The lists were empty while it ran; the picker kept the selection if the process is still there.
                 pk.procs = (SleepyProcesses){ 0 };
@@ -571,7 +601,7 @@ static Err picker(Arena *arena, Request *rq)
             continue;
         rq->kind = REQ_ATTACH;
         rq->pid = pk.pid;
-        rq->follow = !selected && pe.activated < 0;
+        rq->follow = !selected && pe.activated < 0 && te.activated < 0;
         rq->ntids = 0;
         if (!rq->follow) {
             unsigned *tids = ARENA_NEW(arena, unsigned, pk.torder.count + 1);

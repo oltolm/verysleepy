@@ -7,6 +7,7 @@
 #include "dialogs.h"
 #include "logview.h"
 #include "views.h"
+#include "layout.h"
 #include "appinfo.h"
 
 Path g_job_path;
@@ -197,6 +198,8 @@ Err open_fiber(void *arg)
             continue;
         }
         SleepySession *owned DEFER(defer_free_session) = session;
+        if (kind == JOB_MINIDUMP)
+            layout_show_page(PAGE_LOG);   // as wx: the symbol loading shows there
 
         // Run the job on a worker thread and stay on this fiber until it is done.
         CRITICAL_SECTION lock DEFER(defer_delete_cs);

@@ -9,6 +9,7 @@
 #include "filedlg.h"
 #include "source.h"
 #include "complete.h"
+#include "layout.h"
 
 enum { NVIEWS = VC_SAMPLES + 1, R_ALL = (1 << NVIEWS) - 1 };
 #define R(v) (1u << (v))
@@ -78,6 +79,8 @@ typedef struct {
     unsigned version;                           // bumped when the rows or the selection below change
     int select;                                 // the selected row, as the views know it; -1 for none
     int reveal;                                 // the thread filter: the focused thread's row, once
+    bool has_sel;                               // a function list: its selected function, kept over a refresh
+    unsigned long long sel_fn;
 } List;
 
 #define LIST(title, cols, fields, pane, sort, asc) \
@@ -409,7 +412,7 @@ static void refresh(unsigned what)
 
     for (int v = VC_FUNCS; v <= VC_CALLEES; v++)
         if (what & R(v))
-            lists[v].select = st.has_focus ? row_of_fn(v, st.focus_fn) : -1;
+            lists[v].select = st.has_focus && lists[v].has_sel ? row_of_fn(v, lists[v].sel_fn) : -1;
     if (what & R(VC_STACK))
         lists[VC_STACK].select = -1;
     if (what & R(VC_TFILTER))
@@ -450,6 +453,8 @@ static void reset_state(void)
     buf_clear(&filter_file);
     ui_timer_stop(panes[P_FUNCS], id_filter_timer);
     ui_redraw(panes[P_FUNCS]);
+    for (int v = VC_FUNCS; v <= VC_CALLEES; v++)
+        lists[v].has_sel = false;
 }
 
 void views_after_job(int kind, bool ok)
@@ -528,7 +533,12 @@ static void inspect(unsigned long long addr, bool add_history)
             log_line(STR(L"out of memory for the history"));
         st.hpos = st.history.count - 1;
     }
+    for (int v = VC_FUNCS; v <= VC_CALLEES; v++) {
+        lists[v].has_sel = true;
+        lists[v].sel_fn = st.focus_fn;
+    }
     refresh(R_ALL & ~R(VC_TFILTER));
+    layout_show_page(PAGE_SOURCE);
 }
 
 // Only the source position moves; the other function lists select the same function.
@@ -541,10 +551,13 @@ static void focus_symbol(unsigned long long addr, int origin)
     st.src_addr = addr;
     for (int v = VC_FUNCS; v <= VC_CALLEES; v++)
         if (v != origin) {
+            lists[v].has_sel = true;
+            lists[v].sel_fn = f.function_address;
             lists[v].select = row_of_fn(v, f.function_address);
             show_lists(R(v));
         }
     show_source();
+    layout_show_page(PAGE_SOURCE);
 }
 
 // Double click on a thread's samples: that thread is the focused one in the filter list.
@@ -624,7 +637,6 @@ static void menu_text(Buf *out, Str format, Str name)
     }
 }
 
-static inline void defer_destroy_menu(HMENU *p) { if (*p) DestroyMenu(*p); }
 
 static void copy_row(int v, int row)
 {
@@ -827,6 +839,8 @@ static void list_frame(UiPane *p, int v, MenuRequest *menu)
     if (e.selected >= 0) {
         l->select = e.selected;
         row_of(v, e.selected, &r);
+        l->has_sel = r.has_fn;
+        l->sel_fn = r.fn;
         if (r.has_fn && v == VC_FUNCS)
             inspect(r.addr, true);
         else if (r.has_fn)
@@ -1075,6 +1089,8 @@ Err views_create(HINSTANCE inst)
     if (!pages[PAGE_LOG].hwnd)
         return ERR_WIN32;
     ui_acc_name(pages[PAGE_LOG].hwnd, STR(L"Log"));
+    if (!SetWindowSubclass(pages[PAGE_LOG].hwnd, logview_proc, 1, 0))
+        return ERR_WIN32;
     return OK;
 }
 

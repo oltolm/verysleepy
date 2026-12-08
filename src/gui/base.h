@@ -60,6 +60,7 @@ static inline void defer_end_paint(Paint *p) { if (p->hwnd) EndPaint(p->hwnd, &p
 static inline void defer_release_dc(WindowDC *p) { if (p->dc) ReleaseDC(p->hwnd, p->dc); }
 static inline void defer_close_handle(HANDLE *p) { if (*p && *p != INVALID_HANDLE_VALUE) CloseHandle(*p); }
 static inline void defer_close_key(HKEY *p) { if (*p) RegCloseKey(*p); }
+static inline void defer_destroy_menu(HMENU *p) { if (*p) DestroyMenu(*p); }
 static inline void defer_co_free(void *p) { CoTaskMemFree(*(void **)p); }
 static inline void defer_local_free(void *p) { if (*(void **)p) LocalFree(*(void **)p); }
 static inline void defer_leave(CRITICAL_SECTION **p) { if (*p) LeaveCriticalSection(*p); }

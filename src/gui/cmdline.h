@@ -6,8 +6,8 @@
 enum { OV_SEARCH_PATH = 1, OV_SERVER = 2, OV_CACHE = 4, OV_USE_SERVER = 8, OV_USE_WINE = 16, OV_MINIDUMP = 32,
        OV_THROTTLE = 64 };
 
-// Settings given for this run only: they win over the saved ones and are not saved. Options' OK
-// drops them, as wx's does.
+// Settings given for this run only: they win over the saved ones and are not saved. Options shows
+// them disabled, as wx's does.
 typedef struct {
     unsigned given;                   // OV_* bits
     Str search_path, server, cache;
