@@ -5,7 +5,7 @@
 
 enum {
     IDC_PAGE = 100,             // page i has id IDC_PAGE + i
-    IDC_TABS = 120,             // + group slot
+    IDC_TABS = 120,             // + group slot, in a dock's host
     IDC_STATUS = 130,
     IDC_PROGRESS,
     IDC_POPUP_TEXT = 140,
@@ -14,7 +14,7 @@ enum {
     IDC_DIALOG_PANE = 150,
     IDC_DIALOG_REFRESH,         // WM_COMMAND to a dialog: F5
     TIMER_TICK = 1,             // --auto: the heartbeat fiber
-    WM_APP_TABPRESS = WM_APP + 1,
+    WM_APP_TABPRESS = WM_APP + 1, // to a dock's host: wp: the group and tab pressed, lp: where (dock.c)
     WM_APP_SYNC = WM_APP + 2,     // --auto: sets g_sync once everything posted before it is handled
     WM_APP_DOCKKEY = WM_APP + 3,  // wp: F6 or an arrow key, lp: KM_* modifiers; posted by the message pump
     WM_APP_RELAYOUT = WM_APP + 4, // --auto: the docking state was changed from outside; rebuild tabs and layout
@@ -42,7 +42,6 @@ enum {
 };
 
 enum { PAGE_FUNCTIONS, PAGE_AVERAGES, PAGE_CALLSTACKS, PAGE_FILTERS, PAGE_SOURCE, PAGE_LOG, NPAGES };
-enum { MAX_GROUPS = 4 };   // tab groups the dock shows at most
 enum { PK_LIST, PK_TEXT, PK_PANE, PK_SOURCE };   // a list view, a read-only multi-line edit, a window holding controls (views.c), or Scintilla (source.c)
 typedef struct { Str title; HWND hwnd; int kind; } Page;
 extern Page pages[NPAGES];
@@ -53,7 +52,6 @@ extern int g_mode_cmdline;         // --light / --dark given: the Appearance set
 extern volatile int g_force_mode;  // --auto only: mode the next setting change applies, -1 for none
 extern HWND g_main, g_status, g_overlay;
 extern HWND volatile g_dialog;
-extern HWND g_tabs[MAX_GROUPS];
 extern HFONT g_font;
 extern int g_ticks;                // --auto: counted by the heartbeat fiber
 extern int g_ready;

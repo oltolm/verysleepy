@@ -287,8 +287,9 @@ static POINT center(RECT r)
 static void synth_drag_tab(int slot, int idx, POINT to, Str what)
 {
     RECT ir;
-    TabCtrl_GetItemRect(g_tabs[slot], idx, &ir);
-    POINT p = { r_tabs[slot].left + (ir.left + ir.right) / 2, r_tabs[slot].top + (ir.top + ir.bottom) / 2 };
+    TabCtrl_GetItemRect(dock_strip(g_dock, slot), idx, &ir);
+    RECT t = dock_strip_rect(g_dock, slot);
+    POINT p = { t.left + (ir.left + ir.right) / 2, t.top + (ir.top + ir.bottom) / 2 };
     say("drag tab %d of group %d", idx, slot);
     PostMessageW(g_main, WM_APP_TABPRESS, MAKEWPARAM(slot, idx), MAKELPARAM(p.x, p.y));
     drag_path(p, to, what);
@@ -297,33 +298,35 @@ static void synth_drag_tab(int slot, int idx, POINT to, Str what)
 static void docking_test(void)
 {
     // The default layout, then one group so the drags below start from the same state as the prototype's.
-    BUF(lb, LAYOUT_MAX);
+    BUF(lb, DOCK_TEXT_MAX);
     static const Str want = STR_INIT(L"V0.67(H0.67(Functions*|Averages*,Call Stacks,Filters)|Source*,Log)");
-    int same = layout_format(&lb) == OK && str_eq(buf_str(&lb), want);
+    int same = dock_format(g_dock, &lb) == OK && str_eq(buf_str(&lb), want);
     say("default layout %.*ls", STR_ARG(buf_str(&lb)));
     check(same, "the default layout is wx's: Functions beside the details, over Source/Log");
     shot(g_main, STR(L"shot-default"), 0);
 
     // A fixed, valid string: it parses.
-    (void)layout_parse(STR(L"Functions*,Averages,Call Stacks,Filters,Source,Log"));
+    (void)dock_parse(g_dock, STR(L"Functions*,Averages,Call Stacks,Filters,Source,Log"));
     SendMessageW(g_main, WM_APP_RELAYOUT, 0, 0);
     sync_ui();
-    synth_drag_tab(0, 1, (POINT){ r_group[0].right - S(10), center(r_group[0]).y }, STR(L""));
-    synth_drag_tab(0, 1, center(r_group[1]), STR(L""));
+    synth_drag_tab(0, 1, (POINT){ dock_group_rect(g_dock, 0).right - S(10), center(dock_group_rect(g_dock, 0)).y }, STR(L""));
+    synth_drag_tab(0, 1, center(dock_group_rect(g_dock, 1)), STR(L""));
 
     say("drag splitter");
-    POINT s = center(r_splitter[root]);
+    POINT s = center(dock_splitter_rect(g_dock));
+    RECT area = dock_area(g_dock);
     post_mouse(WM_LBUTTONDOWN, s);
-    drag_path(s, (POINT){ r_dock.left + (r_dock.right - r_dock.left) * 3 / 10, s.y }, STR(L""));
+    drag_path(s, (POINT){ area.left + (area.right - area.left) * 3 / 10, s.y }, STR(L""));
     shot(g_main, STR(L"shot-dispatch"), 0);
 
-    for (int slot = 0; slot < ngroups; slot++) {
-        int sel = TabCtrl_GetCurSel(g_tabs[slot]);
-        if (TabCtrl_GetItemCount(g_tabs[slot]) < 2)
+    for (int slot = 0; slot < dock_groups(g_dock); slot++) {
+        HWND strip = dock_strip(g_dock, slot);
+        int sel = TabCtrl_GetCurSel(strip);
+        if (TabCtrl_GetItemCount(strip) < 2)
             continue;
         RECT ir;
-        TabCtrl_GetItemRect(g_tabs[slot], sel == 0 ? 1 : 0, &ir);
-        SendMessageW(g_tabs[slot], WM_MOUSEMOVE, MK_AUTOPILOT, MAKELPARAM((ir.left + ir.right) / 2, (ir.top + ir.bottom) / 2));
+        TabCtrl_GetItemRect(strip, sel == 0 ? 1 : 0, &ir);
+        SendMessageW(strip, WM_MOUSEMOVE, MK_AUTOPILOT, MAKELPARAM((ir.left + ir.right) / 2, (ir.top + ir.bottom) / 2));
         say("hover a tab");
         break;
     }
@@ -331,25 +334,28 @@ static void docking_test(void)
 
     // Reorder inside group 1, insert into group 0 at a position, then to the end of group 0.
     RECT ir;
-    TabCtrl_GetItemRect(g_tabs[1], 0, &ir);
-    synth_drag_tab(1, 1, (POINT){ r_tabs[1].left + ir.left + S(3), center(r_tabs[1]).y }, STR(L"shot-reorder"));
-    TabCtrl_GetItemRect(g_tabs[0], 0, &ir);
-    synth_drag_tab(1, 0, (POINT){ r_tabs[0].left + ir.left + S(3), center(r_tabs[0]).y }, STR(L""));
-    synth_drag_tab(0, 0, (POINT){ r_tabs[0].right - S(10), center(r_tabs[0]).y }, STR(L""));
-    check(ngroups == 2, "tabs dock, split, reorder and move between groups");
+    RECT t = dock_strip_rect(g_dock, 1);
+    TabCtrl_GetItemRect(dock_strip(g_dock, 1), 0, &ir);
+    synth_drag_tab(1, 1, (POINT){ t.left + ir.left + S(3), center(t).y }, STR(L"shot-reorder"));
+    t = dock_strip_rect(g_dock, 0);
+    TabCtrl_GetItemRect(dock_strip(g_dock, 0), 0, &ir);
+    synth_drag_tab(1, 0, (POINT){ t.left + ir.left + S(3), center(t).y }, STR(L""));
+    t = dock_strip_rect(g_dock, 0);
+    synth_drag_tab(0, 0, (POINT){ t.right - S(10), center(t).y }, STR(L""));
+    check(dock_groups(g_dock) == 2, "tabs dock, split, reorder and move between groups");
 
     // Keys: F6 and Shift+F6 between the groups, Ctrl+Alt+arrows for the splitter.
     say("F6, F6, Shift+F6");
     post_key(VK_F6, 0);
     post_key(VK_F6, 0);
     post_key(VK_F6, KM_SHIFT);
-    float before = nodes[root].frac;
+    float before = dock_frac(g_dock);
     say("Ctrl+Alt+Right, Up (wrong axis), Left");
     post_key(VK_RIGHT, KM_CTRL | KM_ALT);
-    float moved = nodes[root].frac;
+    float moved = dock_frac(g_dock);
     post_key(VK_UP, KM_CTRL | KM_ALT);
     post_key(VK_LEFT, KM_CTRL | KM_ALT);
-    check(moved > before + 0.04f && nodes[root].frac < moved - 0.04f && nodes[root].frac < before + 0.001f,
+    check(moved > before + 0.04f && dock_frac(g_dock) < moved - 0.04f && dock_frac(g_dock) < before + 0.001f,
           "the keyboard moves the splitter along the split only");
     GUITHREADINFO gi = { .cbSize = sizeof gi };
     if (GetGUIThreadInfo(ui_thread, &gi))
@@ -361,8 +367,8 @@ static void docking_test(void)
 // Writes the settings to the test key, reads them back, and sees the corrupt layout fall back.
 static void settings_test(void)
 {
-    BUF(before, LAYOUT_MAX);
-    if (layout_format(&before) != OK) {
+    BUF(before, DOCK_TEXT_MAX);
+    if (dock_format(g_dock, &before) != OK) {
         check(false, "format the layout");
         return;
     }
@@ -407,9 +413,11 @@ static void settings_test(void)
     Settings loaded;
     settings_defaults(&loaded);
     ok = settings_save(&bad, true) == OK && settings_load(&loaded, true) == OK;
-    Err e = layout_restore(loaded.layout);
-    BUF(after, LAYOUT_MAX);
-    bool is_default = layout_format(&after) == OK && str_eq(buf_str(&after), STR(L"V0.67(H0.67(Functions*|Averages*,Call Stacks,Filters)|Source*,Log)"));
+    Err e = dock_parse(g_dock, loaded.layout);
+    if (e != OK)
+        dock_reset(g_dock);
+    BUF(after, DOCK_TEXT_MAX);
+    bool is_default = dock_format(g_dock, &after) == OK && str_eq(buf_str(&after), STR(L"V0.67(H0.67(Functions*|Averages*,Call Stacks,Filters)|Source*,Log)"));
     say("corrupt layout value: error %d, now %.*ls", e, STR_ARG(buf_str(&after)));
     check(ok && e == ERR_FORMAT && is_default, "a corrupt saved layout falls back to the default");
     SendMessageW(g_main, WM_APP_RELAYOUT, 0, 0);
@@ -427,12 +435,12 @@ static void settings_test(void)
     };
     int rejected = 0;
     for (int i = 0; i < COUNTOF(bads); i++)
-        rejected += layout_parse(bads[i]) == ERR_FORMAT;
+        rejected += dock_parse(g_dock, bads[i]) == ERR_FORMAT;
     check(rejected == COUNTOF(bads), "malformed layout strings are rejected");
 
     // Put the settings and the state back as they were for the rest of the run.
-    // before came from layout_format, so it parses.
-    (void)layout_parse(buf_str(&before));
+    // before came from dock_format, so it parses.
+    (void)dock_parse(g_dock, buf_str(&before));
     SendMessageW(g_main, WM_APP_RELAYOUT, 0, 0);
     g_settings.search_path = STR(L"");
     g_settings.throttle = 100;

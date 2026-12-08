@@ -22,7 +22,6 @@ int g_mode_forced, g_mode_cmdline;
 volatile int g_force_mode = -1;
 HWND g_main, g_status, g_overlay;
 HWND volatile g_dialog;
-HWND g_tabs[MAX_GROUPS];
 HFONT g_font;
 int g_ticks;
 int g_ready;
@@ -87,8 +86,8 @@ static Err set_fonts(void)
     g_font = font;
     SendMessageW(g_status, WM_SETFONT, (WPARAM)g_font, TRUE);
     SendMessageW(GetDlgItem(g_status, IDC_PROGRESS), WM_SETFONT, (WPARAM)g_font, TRUE);
-    for (int i = 0; i < 2; i++)
-        SendMessageW(g_tabs[i], WM_SETFONT, (WPARAM)g_font, TRUE);
+    dock_set_font(g_dock, g_font);
+    dock_set_font(g_averages, g_font);
     if (views_set_fonts(g_font) != OK)
         return ERR_WIN32;
     if (old)
@@ -119,10 +118,11 @@ static void save_settings(void)
         g_settings.w = r.right - r.left;
         g_settings.h = r.bottom - r.top;
     }
-    // Its own storage: the settings arena is reset around test loads.
-    static BUF(layout_text, LAYOUT_MAX);
-    buf_clear(&layout_text);
-    g_settings.layout = layout_format(&layout_text) == OK ? buf_str(&layout_text) : STR(L"");
+    // Their own storage: the settings arena is reset around test loads.
+    static BUF(layout_text, DOCK_TEXT_MAX);
+    static BUF(averages_text, DOCK_TEXT_MAX);
+    g_settings.layout = dock_format(g_dock, &layout_text) == OK ? buf_str(&layout_text) : STR(L"");
+    g_settings.layout_averages = dock_format(g_averages, &averages_text) == OK ? buf_str(&averages_text) : STR(L"");
     if (settings_save(&g_settings, g_settings_test) != OK)
         out_line(STR(L"-- could not write the settings"));
 }
@@ -142,6 +142,10 @@ int common(Msg *m)
     if (popup_common(m))   // the popup's links and DPI
         return 1;
     if (dialog_common(m))   // the pane dialogs' sizing, focus and DPI
+        return 1;
+    if (g_dock && dock_common(g_dock, m))   // the docks' tabs and splitters; none while the window is made
+        return 1;
+    if (g_averages && dock_common(g_averages, m))
         return 1;
     switch (m->msg) {
     case WM_MENUSELECT:
@@ -163,19 +167,6 @@ int common(Msg *m)
         if (m->hwnd == g_main)
             layout();
         return 1;
-    case WM_SETCURSOR:
-        if ((HWND)m->wp == g_main && LOWORD(m->lp) == HTCLIENT) {
-            POINT p;
-            GetCursorPos(&p);
-            ScreenToClient(g_main, &p);
-            int split = splitter_at(p);
-            if (split >= 0) {
-                SetCursor(LoadCursorW(NULL, nodes[split].vertical ? IDC_SIZENS : IDC_SIZEWE));
-                ui_reply(m, TRUE);
-                return 1;
-            }
-        }
-        return 0;
     case WM_DPICHANGED: {
         if (m->hwnd != g_main)
             return 0;
@@ -211,31 +202,6 @@ int common(Msg *m)
         else
             SetEvent(g_sync);
         return 1;
-    case WM_NOTIFY: {
-        NMHDR *nh = (NMHDR *)m->lp;
-        if (m->hwnd != g_main || nh->code != TCN_SELCHANGE)
-            return 0;
-        for (int i = 0; i < ngroups; i++)
-            if (nh->hwndFrom == g_tabs[i]) {
-                groups[i].active = TabCtrl_GetCurSel(g_tabs[i]);
-                layout();
-            }
-        return 1;
-    }
-    case WM_PARENTNOTIFY: {
-        // The tab control has not seen the press yet; the drag starts after it has.
-        if (m->hwnd != g_main || LOWORD(m->wp) != WM_LBUTTONDOWN)
-            return 0;
-        POINT p = { GET_X_LPARAM(m->lp), GET_Y_LPARAM(m->lp) };
-        for (int i = 0; i < ngroups; i++)
-            if (PtInRect(&r_tabs[i], p)) {
-                TCHITTESTINFO ht = { { p.x - r_tabs[i].left, p.y - r_tabs[i].top }, 0 };
-                int idx = TabCtrl_HitTest(g_tabs[i], &ht);
-                if (idx >= 0)
-                    PostMessageW(g_main, WM_APP_TABPRESS, MAKEWPARAM(i, idx), m->lp);
-            }
-        return 1;
-    }
     case WM_APPCOMMAND: {
         // The mouse's Back and Forward buttons, as the menu's commands.
         int cmd = GET_APPCOMMAND_LPARAM(m->lp);
@@ -246,8 +212,8 @@ int common(Msg *m)
         return 1;
     }
     case WM_APP_RELAYOUT:
-        sync_tabs();
         layout();
+        dock_relayout(g_averages);
         return 1;
     case WM_APP_SAVE_SETTINGS:
         save_settings();
@@ -271,60 +237,20 @@ int common(Msg *m)
 
 // ---- Application fibers ----------------------------------------------------
 
-// Fiber: the presses that start drags, and the docking keys.
+// Fiber: the docking keys. F6 / Shift+F6 go between the main window's groups; a splitter key
+// moves the innermost split around the focus that runs along the arrow.
 static Err idle(void *arg)
 {
     (void)arg;
-    const Want wants[] = {
-        { g_main, WM_APP_TABPRESS, WM_APP_TABPRESS, 0 },
-        { g_main, WM_LBUTTONDOWN, WM_LBUTTONDOWN, 0 },
-        { g_main, WM_APP_DOCKKEY, WM_APP_DOCKKEY, 0 },
-    };
+    const Want wants[] = { { g_main, WM_APP_DOCKKEY, WM_APP_DOCKKEY, 0 } };
     for (;;) {
         Msg *m = ui_wait(WANTS(wants));
         if (!m)
             return OK;
-        POINT p = { GET_X_LPARAM(m->lp), GET_Y_LPARAM(m->lp) };
-        switch (m->msg) {
-        case WM_APP_DOCKKEY: {
-            // F6 / Shift+F6 cycle the focus between the groups' active pages, as the dock shows
-            // them; Ctrl+Alt+arrow moves the splitter of the nearest split around the focused
-            // group that splits along the arrow by 5% of that split.
-            int vk = (int)m->wp, back = (int)m->lp & KM_SHIFT;
-            if (ngroups < 2 || GetCapture())
-                break;
-            int order[MAX_GROUPS], n = layout_order(order), cur = -1;
-            HWND focus = GetFocus();
-            for (int k = 0; k < n; k++) {
-                int i = order[k];
-                HWND pg = pages[groups[i].page[groups[i].active]].hwnd;
-                if (focus == g_tabs[i] || focus == pg || IsChild(pg, focus))
-                    cur = k;
-            }
-            if (vk == VK_F6) {
-                int next = order[cur < 0 ? (back ? n - 1 : 0) : (cur + (back ? n - 1 : 1)) % n];
-                SetFocus(pages[groups[next].page[groups[next].active]].hwnd);
-                break;
-            }
-            int split = split_around(order[cur < 0 ? 0 : cur], vk == VK_UP || vk == VK_DOWN);
-            if (split >= 0) {
-                float f = nodes[split].frac + (vk == VK_LEFT || vk == VK_UP ? -0.05f : 0.05f);
-                nodes[split].frac = f < 0.1f ? 0.1f : f > 0.9f ? 0.9f : f;
-                layout();
-            }
-            break;
-        }
-        case WM_APP_TABPRESS:
-            if (g_synthetic || (GetKeyState(VK_LBUTTON) & 0x8000))
-                drag_tab(&(TabPress){ LOWORD(m->wp), HIWORD(m->wp), p });   // m is not used after this
-            break;
-        case WM_LBUTTONDOWN: {
-            int split = splitter_at(p);
-            if (split >= 0)
-                drag_splitter(split);
-            break;
-        }
-        }
+        int vk = (int)m->wp;
+        bool back = m->lp & KM_SHIFT;
+        if (vk == VK_F6 || !dock_key(g_averages, vk, back))
+            dock_key(g_dock, vk, back);
     }
 }
 
@@ -356,16 +282,9 @@ static Err create_ui(int autorun)
     if (e != OK || !SetMenu(g_main, g_menu))
         return e != OK ? e : ERR_WIN32;
     dpi = GetDpiForWindow(g_main);
-    for (int i = 0; i < MAX_GROUPS; i++) {
-        g_tabs[i] = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_CLIPSIBLINGS,
-                                    0, 0, 0, 0, g_main, (HMENU)(INT_PTR)(IDC_TABS + i), inst, NULL);
-        if (!g_tabs[i])
-            return ERR_WIN32;
-        BUF(name, 16);
-        buf_printf(&name, "Tab group %d", i + 1);
-        ui_acc_name(g_tabs[i], buf_str(&name));
-    }
     e = views_create(inst);
+    if (e == OK)
+        e = layout_create();
     if (e != OK)
         return e;
     SendMessageW(pages[PAGE_LOG].hwnd, EM_SETLIMITTEXT, 0, 0);   // 0: as much as the control takes
@@ -379,12 +298,10 @@ static Err create_ui(int autorun)
     e = set_fonts();
     if (e != OK)
         return e;
-    if (g_settings.layout.len) {
-        e = layout_restore(g_settings.layout);
-        if (e != OK)
-            out_printf("-- the saved layout is not usable (error %d), using the default", e);
-    }
-    sync_tabs();
+    if (g_settings.layout.len && dock_parse(g_dock, g_settings.layout) != OK)
+        out_line(STR(L"-- the saved layout is not usable, using the default"));
+    if (g_settings.layout_averages.len && dock_parse(g_averages, g_settings.layout_averages) != OK)
+        out_line(STR(L"-- the saved Averages layout is not usable, using the default"));
     e = theme_apply(g_dark);
     if (e != OK)
         return e;
@@ -395,7 +312,7 @@ static Err create_ui(int autorun)
     layout();
     if (!g_cmdline.save.len)   // /o: the capture is saved, never shown
         ShowWindow(g_main, g_settings.maximized && !autorun ? SW_SHOWMAXIMIZED : SW_SHOW);
-    SetFocus(pages[groups[0].page[groups[0].active]].hwnd);
+    SetFocus(pages[dock_front(g_dock, 0)].hwnd);
     return OK;
 }
 
@@ -526,6 +443,10 @@ int main(void)
     }
     if (e == OK)
         e = scope_spawn(ui_root(), STR(L"idle"), idle, NULL);
+    if (e == OK)
+        e = scope_spawn(ui_root(), STR(L"dock"), dock_fiber, g_dock);
+    if (e == OK)
+        e = scope_spawn(ui_root(), STR(L"averages dock"), dock_fiber, g_averages);
     if (e == OK)
         e = scope_spawn(ui_root(), STR(L"menu"), menu_fiber, NULL);
     if (e == OK)

@@ -136,6 +136,7 @@ add_library(sleepy-objs OBJECT
   src/gui/cmdline.c
   src/gui/complete.c
   src/gui/dialogs.c
+  src/gui/dock.c
   src/gui/fiber.c
   src/gui/filedlg.c
   src/gui/layout.c

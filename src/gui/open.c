@@ -199,7 +199,7 @@ Err open_fiber(void *arg)
         }
         SleepySession *owned DEFER(defer_free_session) = session;
         if (kind == JOB_MINIDUMP)
-            layout_show_page(PAGE_LOG);   // as wx: the symbol loading shows there
+            dock_show_page(g_dock, PAGE_LOG, false);   // as wx: the symbol loading shows there
 
         // Run the job on a worker thread and stay on this fiber until it is done.
         CRITICAL_SECTION lock DEFER(defer_delete_cs);

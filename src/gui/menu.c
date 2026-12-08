@@ -296,9 +296,10 @@ Err menu_fiber(void *arg)
                 PostMessageW(g_main, WM_APP_JOB_REQ, JOB_COLLAPSE, 0);
             break;
         case IDM_RESETLAYOUT:
-            layout_reset();
-            sync_tabs();
+            dock_reset(g_dock);
+            dock_reset(g_averages);
             layout();
+            dock_relayout(g_averages);
             SetFocus(pages[PAGE_FUNCTIONS].hwnd);
             break;
         case IDM_DOCS:

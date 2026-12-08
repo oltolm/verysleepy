@@ -385,15 +385,15 @@ static COLORREF pixel_of(HWND h, int x, int y)
     return GetPixel(dc, x, y);
 }
 
+static LRESULT ui_show_page(void *arg)
+{
+    dock_show_page(g_dock, (int)(intptr_t)arg, true);
+    return 0;
+}
+
 static void show_page(int page)
 {
-    for (int g = 0; g < ngroups; g++)
-        for (int i = 0; i < groups[g].n; i++)
-            if (groups[g].page[i] == page) {
-                groups[g].active = i;
-                TabCtrl_SetCurSel(g_tabs[g], i);
-            }
-    SendMessageW(g_main, WM_APP_RELAYOUT, 0, 0);
+    SendMessageW(g_main, WM_APP_CALL, (WPARAM)(intptr_t)page, (LPARAM)(void *)ui_show_page);
     sync_ui();
 }
 
@@ -835,7 +835,7 @@ void views_autotest(void)
     Q q = { 0 };
     BUF(text, 600);
     say("view tests");
-    layout_reset();
+    dock_reset(g_dock);
     SendMessageW(g_main, WM_APP_RELAYOUT, 0, 0);
     sync_ui();
     show_page(PAGE_FUNCTIONS);
@@ -895,8 +895,8 @@ void views_autotest(void)
     r.name = STR(L"spin");
     select_row(0, (int)on_ui(ui_row_of, &r));
     bool source_front = false;
-    for (int g = 0; g < ngroups; g++)
-        source_front |= groups[g].page[groups[g].active] == PAGE_SOURCE;
+    for (int g = 0; g < dock_groups(g_dock); g++)
+        source_front |= dock_front(g_dock, g) == PAGE_SOURCE;
     check(source_front, "selecting a function brings the Source page to the front");
     q.addr = spin;
     on_ui(ui_focus_match, &q);

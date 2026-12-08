@@ -4,13 +4,9 @@
 #include "statusbar.h"
 #include "views.h"
 #include "source.h"
-#include "layout.h"
 #include "dialogs.h"
 
 HBRUSH g_br_main, g_br_edit, g_br_border, g_br_accent, g_br_hot;
-
-// Hot tab per tab control, -1 for none; passed to tab_proc as its dwRefData.
-static int tab_hot[MAX_GROUPS] = { -1, -1, -1, -1 };
 
 int theme_system_dark(void)
 {
@@ -27,7 +23,6 @@ LRESULT CALLBACK tab_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PT
     if (!g_dark)
         return DefSubclassProc(h, m, w, l);
     int *hot = (int *)ref;
-    const Group *g = &groups[hot - tab_hot];   // the strip of that group slot
     switch (m) {
     case WM_ERASEBKGND:
         return 1;
@@ -72,11 +67,13 @@ LRESULT CALLBACK tab_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PT
     Selected sel_font DEFER(defer_deselect) = { dc, SelectObject(dc, (HFONT)SendMessageW(h, WM_GETFONT, 0, 0)) };
     SetBkMode(dc, TRANSPARENT);
     int sel = TabCtrl_GetCurSel(h);
-    for (int i = 0, n = TabCtrl_GetItemCount(h); i < n && i < g->n; i++) {
+    for (int i = 0, n = TabCtrl_GetItemCount(h); i < n; i++) {
         RECT r;
-        if (!TabCtrl_GetItemRect(h, i, &r))
+        wchar_t text[64];
+        TCITEMW it = { .mask = TCIF_TEXT, .pszText = text, .cchTextMax = COUNTOF(text) };
+        if (!TabCtrl_GetItemRect(h, i, &r) || !TabCtrl_GetItem(h, i, &it))
             continue;
-        Str title = pages[g->page[i]].title;
+        Str title = str_from_win32(text, COUNTOF(text));
         r.top = 0;
         r.bottom = rc.bottom - 1;
         RECT edge = { r.right - 1, 0, r.right, r.bottom };
@@ -172,8 +169,6 @@ int theme_ctlcolor(Msg *m)
 Err theme_apply(int dark)
 {
     g_dark = dark;
-    for (int i = 0; i < MAX_GROUPS; i++)
-        tab_hot[i] = -1;
     BOOL on = dark;
     HWND dlg = g_dialog;
     const wchar_t *ctl = dark ? L"DarkMode_Explorer" : NULL;
@@ -182,9 +177,6 @@ Err theme_apply(int dark)
     menu_theme(dark);
     SetClassLongPtrW(g_main, GCLP_HBRBACKGROUND, (LONG_PTR)(dark ? g_br_main : (HBRUSH)(COLOR_BTNFACE + 1)));
     SetClassLongPtrW(g_overlay, GCLP_HBRBACKGROUND, (LONG_PTR)(dark ? g_br_accent : GetSysColorBrush(COLOR_HIGHLIGHT)));
-    for (int i = 0; i < MAX_GROUPS; i++)
-        if (!SetWindowSubclass(g_tabs[i], tab_proc, 1, (DWORD_PTR)&tab_hot[i]))
-            return ERR_WIN32;
     Err e = status_theme();
     if (e != OK)
         return e;

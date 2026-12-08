@@ -173,7 +173,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [~] Panes: Main Views (Functions), Details (Averages, Call Stacks, Filters), Source / Log (Source, Log) — tab groups: Functions beside Averages, Call Stacks, Filters, above Source, Log
 - [~] Panes resize only; minimum sizes — a splitter per split, 10-90%; tabs move
 - [~] Tabs move and split — at most four groups
-- [x] Averages: Called From, Child Calls, Per Thread Samples, stacked as wx had them before ef4d314
+- [x] Averages: Called From, Child Calls, Per Thread Samples, stacked as wx had them before ef4d314 — a dock of its own: tabs move and split, splitters drag, saved as NgLayoutAverages
 - [x] Filters: the three boxes, then Threads
 
 ### Navigation
