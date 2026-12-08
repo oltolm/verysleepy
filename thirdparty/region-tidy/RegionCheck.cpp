@@ -639,8 +639,12 @@ const FieldDecl *keptIn(ASTContext &ctx, const std::string &region)
 class Walk : public RecursiveASTVisitor<Walk> {
       public:
         Walk(clang::tidy::ClangTidyCheck &check, ASTContext &ctx,
-             const FunctionDecl *fn, Suggestions *suggestions = nullptr)
-                : check(check), ctx(ctx), fn(fn), suggestions(suggestions)
+             const FunctionDecl *fn, Suggestions *suggestions,
+             const Given &given, Given *learn,
+             const std::set<const FunctionDecl *> &callable)
+                : check(check), ctx(ctx), fn(fn), suggestions(suggestions),
+                  given(given), learn(learn), learning(learn != nullptr),
+                  callable(callable)
         {
         }
 
@@ -765,11 +769,13 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
                 if (!said.empty()) {
                         if (!r.empty() && !outlives(r, said)) {
-                                check.diag(v->getLocation(),
-                                           "'%0' says it points into %1, but "
-                                           "is initialized with memory in %2")
-                                        << v->getName() << show(said)
-                                        << show(r);
+                                if (!learning) {
+                                        check.diag(v->getLocation(),
+                                                   "'%0' says it points into %1, but "
+                                                   "is initialized with memory in %2")
+                                                << v->getName() << show(said)
+                                                << show(r);
+                                }
                         }
 
                         locals[v] = said;
@@ -874,12 +880,14 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
                         if (!said.empty()) {
                                 if (!src.empty() && !outlives(src, said)) {
-                                        check.diag(b->getOperatorLoc(),
-                                                   "'%0' says it points into "
-                                                   "%1, but is given memory "
-                                                   "in %2")
-                                                << v->getName() << show(said)
-                                                << show(src);
+                                        if (!learning) {
+                                                check.diag(b->getOperatorLoc(),
+                                                           "'%0' says it points into "
+                                                           "%1, but is given memory "
+                                                           "in %2")
+                                                        << v->getName() << show(said)
+                                                        << show(src);
+                                        }
                                 }
 
                                 locals[v] = said;
@@ -1003,12 +1011,14 @@ class Walk : public RecursiveASTVisitor<Walk> {
                                 Mark m = markOf(f);
 
                                 if (m.kind == Mark::In && m.name != "owner") {
-                                        check.diag(b->getOperatorLoc(),
-                                                   "cannot place memory stored "
-                                                   "in '%0' from %1")
-                                                << f->getName()
-                                                << strip(b->getRHS())
-                                                           ->getStmtClassName();
+                                        if (!learning) {
+                                                check.diag(b->getOperatorLoc(),
+                                                           "cannot place memory stored "
+                                                           "in '%0' from %1")
+                                                        << f->getName()
+                                                        << strip(b->getRHS())
+                                                                   ->getStmtClassName();
+                                        }
                                 }
                         }
 
@@ -1029,6 +1039,42 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
                 if (!fd) {
                         return true;
+                }
+
+                // What this call gives a function only this file calls, in
+                // its terms; "?" where it cannot tell.
+                const FunctionDecl *def = fd->getDefinition();
+
+                if (learn && def && callable.count(fd->getCanonicalDecl())) {
+                        for (unsigned i = 0; i < call->getNumArgs() &&
+                                             i < def->getNumParams();
+                             i++) {
+                                const Expr *a = call->getArg(i);
+
+                                if (!isPointerish(
+                                            def->getParamDecl(i)->getType())) {
+                                        continue;
+                                }
+
+                                std::string r = isArena(a->getType())
+                                                        ? arenaRegion(a)
+                                                        : valueRegion(a);
+
+                                r = r.empty() ? "?" : calleeTerms(r, def, call);
+
+                                auto key = std::make_pair(fd->getCanonicalDecl(),
+                                                          i);
+                                auto it = learn->find(key);
+
+                                if (it == learn->end()) {
+                                        (*learn)[key] = r;
+                                } else if (it->second != "?") {
+                                        it->second = r == "?"
+                                                             ? r
+                                                             : joined(it->second,
+                                                                      r);
+                                }
+                        }
                 }
 
                 StringRef n = fd->getName();
@@ -1054,11 +1100,13 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         std::string got = arenaRegion(call->getArg(1));
 
                         if (!want.empty() && !got.empty() && want != got) {
-                                check.diag(call->getBeginLoc(),
-                                           "'%0' is marked as in %1, but is "
-                                           "made in %2")
-                                        << f->getName() << show(want)
-                                        << show(got);
+                                if (!learning) {
+                                        check.diag(call->getBeginLoc(),
+                                                   "'%0' is marked as in %1, but is "
+                                                   "made in %2")
+                                                << f->getName() << show(want)
+                                                << show(got);
+                                }
                         }
 
                         return true;
@@ -1096,11 +1144,13 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         const FieldDecl *f = fieldOf(call->getArg(0));
 
                         if (f && markOf(f).kind == Mark::In) {
-                                check.diag(call->getBeginLoc(),
-                                           "%0 on '%1', a region lent to "
-                                           "'%2': only its owner empties it")
-                                        << n << f->getName()
-                                        << recordName(f->getParent());
+                                if (!learning) {
+                                        check.diag(call->getBeginLoc(),
+                                                   "%0 on '%1', a region lent to "
+                                                   "'%2': only its owner empties it")
+                                                << n << f->getName()
+                                                << recordName(f->getParent());
+                                }
                         }
 
                         return true;
@@ -1120,10 +1170,12 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         bool fits = arena ? want == got : outlives(got, want);
 
                         if (!want.empty() && !got.empty() && !fits) {
-                                check.diag(a->getBeginLoc(),
-                                           "'%0' takes %1, and is given %2")
-                                        << fd->getParamDecl(i)->getName()
-                                        << show(want) << show(got);
+                                if (!learning) {
+                                        check.diag(a->getBeginLoc(),
+                                                   "'%0' takes %1, and is given %2")
+                                                << fd->getParamDecl(i)->getName()
+                                                << show(want) << show(got);
+                                }
                         }
                 }
 
@@ -1192,14 +1244,18 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 std::string said = instantiatedReturnRegion(fn, nullptr);
 
                 if (got == "scope") {
-                        check.diag(r->getBeginLoc(),
-                                   "returns what a scratch scope holds, past "
-                                   "the scope");
+                        if (!learning) {
+                                check.diag(r->getBeginLoc(),
+                                           "returns what a scratch scope holds, past "
+                                           "the scope");
+                        }
                 } else if (!got.empty() && !said.empty() &&
                            !outlives(got, said)) {
-                        check.diag(r->getBeginLoc(),
-                                   "returns memory in %0, but says it is in %1")
-                                << show(got) << show(said);
+                        if (!learning) {
+                                check.diag(r->getBeginLoc(),
+                                           "returns memory in %0, but says it is in %1")
+                                        << show(got) << show(said);
+                        }
                 }
 
                 return true;
@@ -1210,6 +1266,10 @@ class Walk : public RecursiveASTVisitor<Walk> {
         ASTContext &ctx;
         const FunctionDecl *fn; // the one walked
         Suggestions *suggestions; // when suggesting marks
+        const Given &given; // what callers give, as learned
+        Given *learn; // what calls here give, when learning
+        bool learning; // quiet, then
+        const std::set<const FunctionDecl *> &callable; // only from this file
         std::set<std::string> scratch; // arenas a scope is open on, as written
         std::map<const VarDecl *, std::string> locals;
         // Canonical object path for a local struct copied from another.
@@ -1257,12 +1317,14 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 }
 
                 if (const FieldDecl *kept = keptIn(ctx, r)) {
-                        check.diag(at,
-                                   "a scratch scope on %0, where '%1.%2' is "
-                                   "kept: closing it takes back what a call "
-                                   "inside added there")
-                                << show(r) << recordName(kept->getParent())
-                                << kept->getName();
+                        if (!learning) {
+                                check.diag(at,
+                                           "a scratch scope on %0, where '%1.%2' is "
+                                           "kept: closing it takes back what a call "
+                                           "inside added there")
+                                        << show(r) << recordName(kept->getParent())
+                                        << kept->getName();
+                        }
                 }
         }
 
@@ -1278,9 +1340,11 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 std::string got = arenaRegion(arena);
 
                 if (!want.empty() && !got.empty() && want != got) {
-                        check.diag(call->getBeginLoc(),
-                                   "'%0' is marked as in %1, but is made in %2")
-                                << field->getName() << show(want) << show(got);
+                        if (!learning) {
+                                check.diag(call->getBeginLoc(),
+                                           "'%0' is marked as in %1, but is made in %2")
+                                        << field->getName() << show(want) << show(got);
+                        }
                 }
         }
 
@@ -1351,6 +1415,14 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
                 if (r.rfind("named:", 0) == 0) {
                         return "the region '" + r.substr(6) + "' names";
+                }
+
+                // `from:caller:region`
+                if (r.rfind("from:", 0) == 0) {
+                        size_t at = r.find(':', 5);
+
+                        return show(r.substr(at + 1)) + " in '" +
+                               r.substr(5, at - 5) + "'";
                 }
 
                 return "the " + r + "'s region";
@@ -1551,6 +1623,75 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 return raw;
         }
 
+        /// A region as a caller says it, `owned:pk.arena`, as callee `def`
+        /// does: `owned:p.arena` for `&pk` given as `p`. One it cannot say
+        /// is the caller's own.
+        std::string calleeTerms(const std::string &r, const FunctionDecl *def,
+                                const CallExpr *call)
+        {
+                if (r.rfind("either:", 0) == 0) {
+                        std::string out;
+
+                        for (const std::string &one : alternatives(r)) {
+                                std::string t = calleeTerms(one, def, call);
+
+                                out = out.empty() ? t : joined(out, t);
+                        }
+
+                        return out;
+                }
+
+                if (r == "context" || r == "host" || r == "null" ||
+                    r == "tick" || r == "commit") {
+                        return r;
+                }
+
+                for (const char *prefix : {"owned:", "named:"}) {
+                        if (r.rfind(prefix, 0) != 0) {
+                                continue;
+                        }
+
+                        std::string path = r.substr(6);
+                        std::string best;
+                        unsigned at = 0;
+
+                        for (unsigned j = 0; j < call->getNumArgs() &&
+                                             j < def->getNumParams();
+                             j++) {
+                                if (!def->getParamDecl(j)
+                                             ->getType()
+                                             ->isPointerType()) {
+                                        continue;
+                                }
+
+                                std::string key = objectKey(call->getArg(j));
+
+                                if (path.rfind(key + ".", 0) == 0 &&
+                                    key.size() > best.size()) {
+                                        best = key;
+                                        at = j;
+                                }
+                        }
+
+                        if (!best.empty()) {
+                                return prefix +
+                                       def->getParamDecl(at)->getName().str() +
+                                       path.substr(best.size());
+                        }
+                }
+
+                return "from:" + fn->getNameAsString() + ":" + r;
+        }
+
+        /// What the callers of the function walked give parameter `p`.
+        std::string givenTo(const ParmVarDecl *p)
+        {
+                auto it = given.find(std::make_pair(fn->getCanonicalDecl(),
+                                                    p->getFunctionScopeIndex()));
+
+                return it != given.end() ? it->second : "";
+        }
+
         std::string instantiatedReturnRegion(const FunctionDecl *fd,
                                              const CallExpr *call)
         {
@@ -1607,6 +1748,10 @@ class Walk : public RecursiveASTVisitor<Walk> {
                                 std::string r = instantiatedParamRegion(
                                         fn, p->getFunctionScopeIndex(),
                                         nullptr);
+
+                                if (r.empty()) {
+                                        r = givenTo(p);
+                                }
 
                                 return !r.empty() ? r
                                                   : "param:" +
@@ -1821,10 +1966,14 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
                         const auto *p = dyn_cast<ParmVarDecl>(v);
 
-                        return p ? instantiatedParamRegion(
-                                           fn, p->getFunctionScopeIndex(),
-                                           nullptr)
-                                 : "";
+                        if (!p) {
+                                return "";
+                        }
+
+                        std::string r = instantiatedParamRegion(
+                                fn, p->getFunctionScopeIndex(), nullptr);
+
+                        return !r.empty() ? r : givenTo(p);
                 }
 
                 return "";
@@ -1926,11 +2075,13 @@ class Walk : public RecursiveASTVisitor<Walk> {
                                     isPointerish(f->getType()) &&
                                     mark.kind == Mark::In &&
                                     mark.name != "owner") {
-                                        check.diag(e->getBeginLoc(),
-                                                   "cannot place memory stored "
-                                                   "in '%0' from %1")
-                                                << f->getName()
-                                                << inner->getStmtClassName();
+                                        if (!learning) {
+                                                check.diag(e->getBeginLoc(),
+                                                           "cannot place memory stored "
+                                                           "in '%0' from %1")
+                                                        << f->getName()
+                                                        << inner->getStmtClassName();
+                                        }
                                 }
 
                                 if (lhs && mark.kind == Mark::None) {
@@ -2020,10 +2171,12 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         return;
                 }
 
-                check.diag(at,
-                           "'%0' is in %1, but is given memory in %2, which "
-                           "goes first")
-                        << f->getName() << show(dst) << show(src);
+                if (!learning) {
+                        check.diag(at,
+                                   "'%0' is in %1, but is given memory in %2, which "
+                                   "goes first")
+                                << f->getName() << show(dst) << show(src);
+                }
         }
 
         /// Through a pointer handed in - `*out = ...`, `out->x = ...` -
@@ -2040,10 +2193,12 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         base ? dyn_cast<ParmVarDecl>(base->getDecl()) : nullptr;
 
                 if (p) {
-                        check.diag(at,
-                                   "hands what a scratch scope holds out "
-                                   "through '%0', past the scope")
-                                << p->getName();
+                        if (!learning) {
+                                check.diag(at,
+                                           "hands what a scratch scope holds out "
+                                           "through '%0', past the scope")
+                                        << p->getName();
+                        }
                 }
         }
 };
@@ -2134,10 +2289,8 @@ void RegionCheck::check(const MatchFinder::MatchResult &result)
 
         sm = result.SourceManager;
         langOpts = result.Context->getLangOpts();
-
-        Walk walk(*this, *result.Context, fn, suggest ? &suggestions : nullptr);
-
-        walk.TraverseStmt(fn->getBody());
+        astContext = result.Context;
+        functions.push_back(fn);
 }
 
 namespace {
@@ -2171,6 +2324,85 @@ std::string described(const std::string &kind)
 
 void RegionCheck::onEndOfTranslationUnit()
 {
+        // Functions only this file calls: static, their address not taken.
+        struct Uses : RecursiveASTVisitor<Uses> {
+                std::set<const DeclRefExpr *> called;
+                std::set<const FunctionDecl *> escaped;
+
+                bool VisitCallExpr(CallExpr *c)
+                {
+                        const Expr *callee = c->getCallee()->IgnoreParenImpCasts();
+
+                        if (const auto *d = dyn_cast<DeclRefExpr>(callee)) {
+                                called.insert(d);
+                        }
+
+                        return true;
+                }
+
+                bool VisitDeclRefExpr(DeclRefExpr *d)
+                {
+                        const auto *f = dyn_cast<FunctionDecl>(d->getDecl());
+
+                        if (f && !called.count(d)) {
+                                escaped.insert(f->getCanonicalDecl());
+                        }
+
+                        return true;
+                }
+        };
+
+        std::set<const FunctionDecl *> callable;
+        Given given;
+
+        if (astContext) {
+                Uses uses;
+
+                uses.TraverseDecl(astContext->getTranslationUnitDecl());
+
+                for (const FunctionDecl *fn : functions) {
+                        const FunctionDecl *c = fn->getCanonicalDecl();
+
+                        if (c->getStorageClass() == SC_Static &&
+                            !uses.escaped.count(c)) {
+                                callable.insert(c);
+                        }
+                }
+        }
+
+        // What their callers give them, through calls of calls too.
+        for (int round = 0; round < 4 && !callable.empty(); round++) {
+                Given learned;
+
+                for (const FunctionDecl *fn : functions) {
+                        Walk walk(*this, *astContext, fn, nullptr, given,
+                                  &learned, callable);
+
+                        walk.TraverseStmt(fn->getBody());
+                }
+
+                for (auto it = learned.begin(); it != learned.end();) {
+                        it = it->second == "?" ? learned.erase(it) : std::next(it);
+                }
+
+                if (learned == given) {
+                        break;
+                }
+
+                given = std::move(learned);
+        }
+
+        for (const FunctionDecl *fn : functions) {
+                Walk walk(*this, *astContext, fn,
+                          suggest ? &suggestions : nullptr, given, nullptr,
+                          callable);
+
+                walk.TraverseStmt(fn->getBody());
+        }
+
+        functions.clear();
+        astContext = nullptr;
+
         for (const auto &item : suggestions) {
                 const FieldSuggestions &s = item.second;
                 const FieldDecl *f = s.field;

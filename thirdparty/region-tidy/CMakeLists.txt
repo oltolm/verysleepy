@@ -143,6 +143,23 @@ if(BUILD_TESTING)
     set_tests_properties(handle_joins_arms PROPERTIES
         PASS_REGULAR_EXPRESSION "handle_wrong.c:50:[0-9]+: warning: 'items' is in one of")
 
+    # A parameter of a function only this file calls is what its callers
+    # give it.
+    set(REGION_TIDY_GIVEN
+        "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+        "${REGION_TIDY_TEST_ROOT}/given_wrong.c" -- -std=c11)
+
+    add_test(NAME given_from_callers
+        COMMAND region-tidy "--checks=-*,regions" ${REGION_TIDY_GIVEN})
+    set_tests_properties(given_from_callers PROPERTIES
+        PASS_REGULAR_EXPRESSION "given_wrong.c:30:[0-9]+: warning: 'items' is in the region 'g.arena' names, but is given memory in one of"
+        FAIL_REGULAR_EXPRESSION "given_wrong.c:(17|59):")
+
+    add_test(NAME given_not_when_escaping
+        COMMAND region-tidy "--checks=-*,regions" ${REGION_TIDY_GIVEN})
+    set_tests_properties(given_not_when_escaping PROPERTIES
+        PASS_REGULAR_EXPRESSION "given_wrong.c:44:[0-9]+: warning: 'items' is in the region 'g.arena' names, but is given memory in the param:a's region")
+
     add_test(NAME root_ignores_outside
         COMMAND region-tidy "--checks=-*,regions-unmarked"
                 "--warnings-as-errors=regions*"

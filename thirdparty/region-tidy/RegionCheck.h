@@ -19,6 +19,11 @@ struct FieldSuggestions {
 
 using Suggestions = std::map<std::string, FieldSuggestions>;
 
+/// What each parameter of a function only this file calls is given there,
+/// by function and index: its call sites joined, in the callee's terms.
+using Given = std::map<std::pair<const clang::FunctionDecl *, unsigned>,
+                       std::string>;
+
 /// A pointer stored where it can outlive what it points into (CODING 5).
 class RegionCheck : public clang::tidy::ClangTidyCheck {
       public:
@@ -37,6 +42,8 @@ class RegionCheck : public clang::tidy::ClangTidyCheck {
         std::string inMark; // InMark: the spelling of an in-mark, {} the region
         std::string hostMark; // HostMark
         Suggestions suggestions;
+        std::vector<const clang::FunctionDecl *> functions; // to walk
+        clang::ASTContext *astContext = nullptr;
         const clang::SourceManager *sm = nullptr;
         clang::LangOptions langOpts;
 };
