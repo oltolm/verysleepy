@@ -133,6 +133,21 @@ if(BUILD_TESTING)
     set_tests_properties(suggest_disagreement PROPERTIES
         PASS_REGULAR_EXPRESSION "vocabulary.c:29:[0-9]+: warning: stores into 'label' in 'model' do not agree")
 
+    # A literal's fields are stores too.
+    add_test(NAME suggest_literal_own_region
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [${REGION_TIDY_VOCABULARY}, {key: regions.Suggest, value: true}]}"
+                "${REGION_TIDY_TEST_ROOT}/vocabulary.c" -- -std=c11)
+    set_tests_properties(suggest_literal_own_region PROPERTIES
+        PASS_REGULAR_EXPRESSION "vocabulary.c:71:[0-9]+: warning: 'first' in 'pair' points into its struct's own region 'arena'")
+
+    add_test(NAME suggest_literal_owner
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [${REGION_TIDY_VOCABULARY}, {key: regions.Suggest, value: true}]}"
+                "${REGION_TIDY_TEST_ROOT}/vocabulary.c" -- -std=c11)
+    set_tests_properties(suggest_literal_owner PROPERTIES
+        PASS_REGULAR_EXPRESSION "vocabulary.c:72:[0-9]+: warning: 'second' in 'pair' points into wherever its holder is")
+
     # The scope struct and the scratch are scopes: their memory stays in.
     add_test(NAME vocabulary_scope_struct
         COMMAND region-tidy "--checks=-*,regions"
@@ -146,7 +161,7 @@ if(BUILD_TESTING)
                 "--config={CheckOptions: [${REGION_TIDY_VOCABULARY}]}"
                 "${REGION_TIDY_TEST_ROOT}/vocabulary.c" -- -std=c11)
     set_tests_properties(vocabulary_scratch_begin PROPERTIES
-        PASS_REGULAR_EXPRESSION "vocabulary.c:73:[0-9]+: warning: hands what a scratch scope holds out through 'h'")
+        PASS_REGULAR_EXPRESSION "vocabulary.c:91:[0-9]+: warning: hands what a scratch scope holds out through 'h'")
 
     # UnmarkedIsOwner: an unmarked field is its holder's, and checked so.
     add_test(NAME unmarked_is_owner_checks

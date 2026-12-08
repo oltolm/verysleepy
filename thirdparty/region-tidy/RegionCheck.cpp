@@ -708,6 +708,20 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         }
                 }
 
+                // `T v = { .f = x }`: a store into each field it names, held
+                // where no mark can say.
+                if (suggestions) {
+                        const Expr *r = strip(v->getInit());
+
+                        if (const auto *c = dyn_cast<CompoundLiteralExpr>(r)) {
+                                r = c->getInitializer();
+                        }
+
+                        if (const auto *list = dyn_cast<InitListExpr>(r)) {
+                                suggestInits(list, v->getName().str(), "");
+                        }
+                }
+
                 std::string r = valueRegion(v->getInit());
                 std::string said = declaredRegion(v);
 
@@ -774,6 +788,31 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
                 const Expr *lhs = strip(b->getLHS());
                 std::string src = valueRegion(b->getRHS());
+
+                // `*p = (T){ .f = x }`: a store into each field it names.
+                if (suggestions) {
+                        const Expr *r = strip(b->getRHS());
+
+                        if (const auto *c = dyn_cast<CompoundLiteralExpr>(r)) {
+                                r = c->getInitializer();
+                        }
+
+                        if (const auto *list = dyn_cast<InitListExpr>(r)) {
+                                std::string holder;
+                                const auto *u = dyn_cast<UnaryOperator>(lhs);
+
+                                if (u && u->getOpcode() == UO_Deref) {
+                                        holder = valueRegion(u->getSubExpr());
+                                } else if (const auto *a =
+                                                   dyn_cast<ArraySubscriptExpr>(lhs)) {
+                                        holder = valueRegion(a->getBase());
+                                } else if (const auto *m = dyn_cast<MemberExpr>(lhs)) {
+                                        holder = holderRegion(m);
+                                }
+
+                                suggestInits(list, objectKey(lhs), holder);
+                        }
+                }
 
                 // Kept in a local: the local is where the value is from -
                 // unless it says where it points, which each value given it
@@ -858,7 +897,9 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         if (f && suggestions && !annotated(f) &&
                             isPointerish(f->getType()) &&
                             !isArenaValue(f->getType())) {
-                                suggest(f, m, b->getRHS(), b->getOperatorLoc());
+                                suggest(f, objectKey(m->getBase()),
+                                        holderRegion(m), b->getRHS(),
+                                        b->getOperatorLoc());
                         }
 
                         // A field of a struct in a local: the struct holds it.
@@ -1714,7 +1755,65 @@ class Walk : public RecursiveASTVisitor<Walk> {
         /// What a store into an unmarked field says its mark would be: its
         /// struct's own region, its holder's, the host's - or a region no
         /// mark of its struct names.
-        void suggest(const FieldDecl *f, const MemberExpr *m, const Expr *rhs,
+        /// What an initializer gives the fields of an object at `key`, held
+        /// in `holder`: stores, as suggest takes them.
+        void suggestInits(const InitListExpr *list, const std::string &key,
+                          const std::string &holder)
+        {
+                if (!list->isSemanticForm()) {
+                        list = list->getSemanticForm();
+                }
+
+                const RecordDecl *r = list ? list->getType()->getAsRecordDecl()
+                                           : nullptr;
+
+                if (!r) {
+                        return;
+                }
+
+                unsigned i = 0;
+
+                for (const FieldDecl *f : r->fields()) {
+                        if (r->isUnion()) {
+                                f = list->getInitializedFieldInUnion();
+                        }
+
+                        if (!f || i >= list->getNumInits()) {
+                                break;
+                        }
+
+                        if (f->isUnnamedBitField()) {
+                                continue;
+                        }
+
+                        const Expr *e = list->getInit(i++);
+
+                        if (!e || isa<ImplicitValueInitExpr>(e)) {
+                                continue;
+                        }
+
+                        const Expr *inner = strip(e);
+
+                        if (const auto *c = dyn_cast<CompoundLiteralExpr>(inner)) {
+                                inner = c->getInitializer();
+                        }
+
+                        if (const auto *sub = dyn_cast<InitListExpr>(inner)) {
+                                suggestInits(sub, key + "." + f->getName().str(),
+                                             holder);
+                        } else if (!annotated(f) && isPointerish(f->getType()) &&
+                                   !isArenaValue(f->getType())) {
+                                suggest(f, key, holder, e, e->getBeginLoc());
+                        }
+
+                        if (r->isUnion()) {
+                                break;
+                        }
+                }
+        }
+
+        void suggest(const FieldDecl *f, const std::string &key,
+                     const std::string &holder, const Expr *rhs,
                      SourceLocation at)
         {
                 // An arena handle is the region it names.
@@ -1726,26 +1825,29 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 }
 
                 std::string kind;
-                std::string self = "owned:" + objectKey(m->getBase()) + ".";
+                std::string self = "owned:" + key + ".";
 
                 if (src.rfind(self, 0) == 0 &&
                     ownsRegionNamed(f->getParent(), src.substr(self.size()))) {
                         kind = "in:" + src.substr(self.size());
-                } else if (src == holderRegion(m)) {
+                } else if (!holder.empty() && src == holder) {
                         kind = "in:owner";
                 } else if (src == "host") {
                         kind = "host";
+                } else if (holder.empty()) {
+                        // Not its own region; its holder's, maybe.
+                        kind = "loose:" + show(src);
                 } else {
                         kind = "other:" + show(src);
                 }
 
                 const SourceManager &sm = ctx.getSourceManager();
                 SourceLocation spelled = sm.getSpellingLoc(f->getLocation());
-                std::string key = sm.getFilename(spelled).str() + ":" +
+                std::string where = sm.getFilename(spelled).str() + ":" +
                                   std::to_string(sm.getSpellingLineNumber(spelled)) +
                                   ":" +
                                   std::to_string(sm.getSpellingColumnNumber(spelled));
-                FieldSuggestions &s = (*suggestions)[key];
+                FieldSuggestions &s = (*suggestions)[where];
 
                 if (!s.field) {
                         s.field = f;
@@ -1911,6 +2013,10 @@ std::string described(const std::string &kind)
                 return "memory lent from outside";
         }
 
+        if (kind.rfind("loose:", 0) == 0) {
+                return kind.substr(6) + ", held where the checker cannot tell";
+        }
+
         return kind.substr(6); // other:
 }
 
@@ -1923,8 +2029,23 @@ void RegionCheck::onEndOfTranslationUnit()
                 const FieldDecl *f = s.field;
                 std::set<std::string> kinds;
 
+                std::set<std::string> firm;
+
                 for (const auto &store : s.stores) {
                         kinds.insert(store.first);
+
+                        if (store.first.rfind("loose:", 0) != 0) {
+                                firm.insert(store.first);
+                        }
+                }
+
+                // Loose stores alone say nothing; with its holder's they agree.
+                if (firm.empty()) {
+                        continue;
+                }
+
+                if (firm.size() == 1 && *firm.begin() == "in:owner") {
+                        kinds = firm;
                 }
 
                 if (kinds.size() > 1) {

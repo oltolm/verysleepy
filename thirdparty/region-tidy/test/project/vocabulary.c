@@ -65,6 +65,24 @@ void scoped(struct holder *h, Arena *a)
         h->keep = arena_push(a, 4, 1);
 }
 
+// Given its fields by a literal.
+struct pair {
+        Arena arena;
+        char *first; // from its own arena
+        struct node *second; // from where the pair is
+};
+
+struct pair *pair_new(Arena *a)
+{
+        struct pair *p = arena_push(a, sizeof *p, 8);
+
+        *p = (struct pair){
+                .first = arena_push(&p->arena, 4, 1),
+                .second = arena_push(a, sizeof *p->second, 8),
+        };
+        return p;
+}
+
 void scratched(struct holder *h)
 {
         Scratch sc = {0};
