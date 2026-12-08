@@ -1201,6 +1201,25 @@ Err ui_theme(int dark)
     return e;
 }
 
+void ui_dpi(int from, int to)
+{
+    LIST_FOR(it, &ui.panes) {
+        UiPane *p = LIST_ENTRY(it, UiPane, link);
+        p->applying++;   // the columns' DIP widths do not change
+        for (int i = 0; i < p->widgets.count; i++) {
+            Widget *w = p->widgets.items[i];
+            if (w->kind != W_LIST || !w->hwnd)
+                continue;
+            int n = Header_GetItemCount(ListView_GetHeader(w->hwnd));
+            for (int c = 0; c < n; c++)
+                ListView_SetColumnWidth(w->hwnd, c, MulDiv(ListView_GetColumnWidth(w->hwnd, c), to, from));
+        }
+        p->applying--;
+        if (p->tip)
+            SendMessageW(p->tip, TTM_SETMAXTIPWIDTH, 0, S(420));
+    }
+}
+
 Err ui_set_font(HFONT font)
 {
     LOGFONTW lf;

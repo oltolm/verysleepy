@@ -7,6 +7,7 @@
 #include "settings.h"
 #include "open.h"
 #include "statusbar.h"
+#include "views.h"
 
 HANDLE g_sync;
 volatile int g_synth_mods;
@@ -689,6 +690,43 @@ DWORD WINAPI autopilot(void *arg)
     }
     g_force_mode = -1;
     check(switched == 2, "the theme follows setting changes live, there and back");
+
+    // A synthetic DPI change of the main window: 144 dpi, then 96 again. Sizes follow; DIPs stay.
+    {
+        HWND fl = views_control(0);
+        int w0 = fl ? ListView_GetColumnWidth(fl, 0) : 0;
+        RECT s0;
+        GetWindowRect(g_status, &s0);
+        LOGFONTW f0 = { 0 }, f1 = { 0 };
+        GetObjectW(g_font, sizeof f0, &f0);
+        BUF(cols, COLS_CAP);
+        buf_put(&cols, buf_str(&g_settings.columns[COLS_FUNCTIONS]));
+        for (int k = 0; k < 2; k++) {
+            RECT mr, nr;
+            GetWindowRect(g_main, &mr);
+            nr = (RECT){ mr.left, mr.top, mr.left + (mr.right - mr.left) * (k == 0 ? 3 : 2) / (k == 0 ? 2 : 3),
+                         mr.top + (mr.bottom - mr.top) * (k == 0 ? 3 : 2) / (k == 0 ? 2 : 3) };
+            UINT d = k == 0 ? 144 : 96;
+            say("main window WM_DPICHANGED to %u dpi", d);
+            SendMessageW(g_main, WM_DPICHANGED, MAKEWPARAM(d, d), (LPARAM)&nr);
+            sync_ui();
+            Sleep(300);
+            int w = fl ? ListView_GetColumnWidth(fl, 0) : 0;
+            RECT s;
+            GetWindowRect(g_status, &s);
+            if (k == 0) {
+                GetObjectW(g_font, sizeof f1, &f1);
+                shot(g_main, STR(L"shot-main-144"), 0);
+                check(abs(w - w0 * 3 / 2) <= 2 && s.bottom - s.top > s0.bottom - s0.top && abs(f1.lfHeight) > abs(f0.lfHeight),
+                      "at 144 dpi the columns, the status bar and the font are larger (%d -> %d px)", w0, w);
+            } else {
+                GetObjectW(g_font, sizeof f1, &f1);
+                check(abs(w - w0) <= 1 && s.bottom - s.top == s0.bottom - s0.top && f1.lfHeight == f0.lfHeight,
+                      "back at 96 dpi the sizes are as before (%d px)", w);
+            }
+        }
+        check(str_eq(buf_str(&g_settings.columns[COLS_FUNCTIONS]), buf_str(&cols)), "the kept column widths (DIPs) did not change");
+    }
 
     // The user's own key is only read: the values must look like wx's (no write happens here).
     {

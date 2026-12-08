@@ -53,6 +53,8 @@ bool ui_tab_message(MSG *msg);
 Err ui_theme(int dark);
 // The font of every control, and its bold variant for list rows that ask for it.
 Err ui_set_font(HFONT font);
+// A DPI change (dpi is already to): the lists' columns are scaled, keeping their DIP widths.
+void ui_dpi(int from, int to);
 // The MSAA name of a window whose text is not its name.
 void ui_acc_name(HWND h, Str name);
 

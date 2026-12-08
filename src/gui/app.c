@@ -180,7 +180,9 @@ int common(Msg *m)
         if (m->hwnd != g_main)
             return 0;
         RECT *r = (RECT *)m->lp;
+        int from = dpi;
         dpi = HIWORD(m->wp);
+        ui_dpi(from, dpi);
         if (set_fonts() != OK)
             out_printf("-- keeping the old font, error %lu", GetLastError());
         source_dpi();
