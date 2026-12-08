@@ -45,6 +45,7 @@ extern Page pages[NPAGES];
 
 extern int g_dark;
 extern int g_mode_forced;          // --light / --dark given or a fixed Appearance setting: the system is ignored
+extern int g_mode_cmdline;         // --light / --dark given: the Appearance setting does not apply
 extern volatile int g_force_mode;  // --auto only: mode the next setting change applies, -1 for none
 extern HWND g_main, g_status, g_overlay;
 extern HWND volatile g_dialog;

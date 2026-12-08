@@ -4,6 +4,8 @@
 #include "dialogs.h"
 #include "profile.h"
 #include "open.h"
+#include "options.h"
+#include "settings.h"
 #include "appinfo.h"
 
 // The newest pane dialog once its title is title, NULL after ms.
@@ -156,6 +158,41 @@ void profile_autotest(void)
     dlg = wait_pane_dialog(L"" APPNAME L" - Profile", 5000);
     check(dlg && wait_for(&g_picker_refreshes, refreshes + 1, 10000), "the picker opens a third time");
     sync_ui();
+
+    // Options: OK keeps a slider and a radio change, Esc drops the next change.
+    say("Options");
+    bool wine = g_settings.use_wine;
+    int done = g_options_done;
+    check(click(pane_of_dialog(dlg), L"&Options..."), "Options is there");
+    HWND opt = wait_pane_dialog(L"Options", 5000);
+    check(opt && !IsWindowEnabled(dlg), "the Options dialog opens, modal over the picker");
+    HWND opane = pane_of_dialog(opt);
+    HWND slider = FindWindowExW(opane, NULL, TRACKBAR_CLASSW, NULL);
+    check(slider != NULL, "the sample rate slider is there");
+    if (slider) {
+        SendMessageW(slider, TBM_SETPOS, TRUE, 50);
+        PostMessageW(opane, WM_HSCROLL, TB_ENDTRACK, (LPARAM)slider);
+    }
+    sync_ui();
+    check(click(opane, wine ? L"Dr. MinGW" : L"Wine"), "the DbgHelp engine radios are there");
+    shot(opt, STR(L"shot-options"), 0);
+    check(click(opane, L"OK"), "OK is there");
+    bool closed = wait_for(&g_options_done, done + 1, 5000);
+    check(closed && g_settings.throttle == 50 && g_settings.use_wine == !wine, "OK keeps the changes (throttle %d)",
+          g_settings.throttle);
+    click(pane_of_dialog(dlg), L"&Options...");
+    opt = wait_pane_dialog(L"Options", 5000);
+    opane = pane_of_dialog(opt);
+    slider = FindWindowExW(opane, NULL, TRACKBAR_CLASSW, NULL);
+    check(slider && SendMessageW(slider, TBM_GETPOS, 0, 0) == 50, "the dialog shows the kept value");
+    if (slider) {
+        SendMessageW(slider, TBM_SETPOS, TRUE, 20);
+        PostMessageW(opane, WM_HSCROLL, TB_ENDTRACK, (LPARAM)slider);
+    }
+    sync_ui();
+    PostMessageW(slider, WM_KEYDOWN, VK_ESCAPE, 0);
+    check(wait_for(&g_options_done, done + 2, 5000) && g_settings.throttle == 50, "Esc drops the change");
+    check(wait_pane_dialog(L"" APPNAME L" - Profile", 5000) == dlg && IsWindowEnabled(dlg), "back in the picker");
     PostMessageW(FindWindowExW(pane_of_dialog(dlg), NULL, WC_LISTVIEWW, L"Processes"), WM_KEYDOWN, VK_ESCAPE, 0);
     for (int i = 0; i < 200 && g_pane_dialog; i++)
         Sleep(10);

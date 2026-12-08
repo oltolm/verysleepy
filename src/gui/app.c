@@ -17,7 +17,7 @@
 #include "profile.h"
 
 int g_dark = 1;
-int g_mode_forced;
+int g_mode_forced, g_mode_cmdline;
 volatile int g_force_mode = -1;
 HWND g_main, g_status, g_overlay;
 HWND volatile g_dialog;
@@ -435,7 +435,7 @@ int main(void)
         out_line(STR(L"-- could not read the settings"));
     if (autorun)
         g_settings.use_server = 0;   // tests must not reach for the network
-    g_mode_forced = forced_mode;
+    g_mode_forced = g_mode_cmdline = forced_mode;
     if (!forced_mode && g_settings.appearance != APPEAR_SYSTEM) {
         g_dark = g_settings.appearance == APPEAR_DARK;
         g_mode_forced = 1;

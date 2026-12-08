@@ -1,0 +1,224 @@
+// The Options dialog, as wx's: appearance, the symbol search path, symbol server and cache,
+// MinGW DbgHelp engine, minidump, sample rate.
+#include "options.h"
+#include "dialogs.h"
+#include "settings.h"
+#include "filedlg.h"
+#include "logview.h"
+#include "theme.h"
+
+volatile int g_options_done;
+
+static inline void defer_dialog(Dialog *d) { if (d->hwnd) dialog_close(d); }
+static inline void defer_count(volatile int **n) { (**n)++; }
+
+typedef ARRAY(Str) Strs;
+
+static const UiColumn path_columns[] = { { STR_INIT(L"Directory"), 440, false } };
+
+static void path_cell(void *ctx, int row, int col, Buf *out)
+{
+    (void)col;
+    Strs *paths = ctx;
+    if (row < paths->count)
+        buf_put(out, paths->items[row]);
+}
+
+Err options_dialog(HWND owner)
+{
+    volatile int *done DEFER(defer_count) = &g_options_done;
+    (void)done;
+    Arena arena DEFER(defer_arena_release) = { 0 };
+    if (arena_init(&arena, 1 << 20) != OK)
+        return ERR_FULL;
+    Dialog d DEFER(defer_dialog) = { 0 };
+    Err e = dialog_open(owner, STR(L"Options"), 520, 560, true, &d);
+    if (e != OK)
+        return e;
+
+    // The dialog's copy of the settings; OK hands it over.
+    Strs paths;
+    array_init(&paths, &arena);
+    for (Str rest = g_settings.search_path; rest.len;) {
+        int at = str_find_char(rest, L';');
+        Str one = str_trim(str_sub(rest, 0, at < 0 ? rest.len : at));
+        rest = at < 0 ? STR(L"") : str_sub(rest, at + 1, -1);
+        if (one.len && array_push(&paths, one) != OK)
+            return ERR_FULL;
+    }
+    int appearance = g_settings.appearance, throttle = g_settings.throttle;
+    bool use_server = g_settings.use_server, use_wine = g_settings.use_wine, minidump = g_settings.save_minidump >= 0;
+    BUF(cache, PATH_CAP);
+    BUF(server, 1024);
+    BUF(seconds, 12);
+    buf_put(&cache, g_settings.cache);
+    buf_put(&server, g_settings.server);
+    buf_printf(&seconds, "%d", minidump ? g_settings.save_minidump : 0);
+    BUF(status, 256);
+    int sel = paths.count ? 0 : -1;
+    unsigned version = 0;
+
+    static const FileDialog pick_dir = { FD_FOLDER, STR_INIT(L"Select a directory"), STR_INIT(L""), STR_INIT(L""),
+                                         STR_INIT(L""), STR_INIT(L"") };
+    const Want wants[] = { { d.hwnd, WM_CLOSE, WM_CLOSE, 0 }, { d.hwnd, WM_COMMAND, WM_COMMAND, IDOK } };
+    UiPane *p = d.pane;
+    for (;;) {
+        ui_begin(p);
+        ui_row(p, UI_FIT, UI_PAD);
+        ui_label(p, ui_id(STR(L"appearance")), STR(L"Appearance:"));
+        if (ui_radio(p, ui_id(STR(L"light")), STR(L"Light"), appearance == APPEAR_LIGHT))
+            appearance = APPEAR_LIGHT;
+        if (ui_radio(p, ui_id(STR(L"dark")), STR(L"Dark"), appearance == APPEAR_DARK))
+            appearance = APPEAR_DARK;
+        if (ui_radio(p, ui_id(STR(L"system")), STR(L"System"), appearance == APPEAR_SYSTEM))
+            appearance = APPEAR_SYSTEM;
+
+        ui_row(p, UI_FIT, UI_PAD);
+        ui_label(p, ui_id(STR(L"search label")), STR(L"Symbol search path:"));
+        ui_row(p, UI_GROW(1), UI_PAD);
+        UiListEvent le = ui_list(p, ui_id(STR(L"paths")), &(UiList){
+            .name = STR(L"Symbol search path"), .ncolumns = COUNTOF(path_columns), .columns = path_columns,
+            .rows = paths.count, .version = version, .select = sel, .reveal = sel, .sort_col = -1,
+            .cell = path_cell, .ctx = &paths });
+        if (le.selected >= 0)
+            sel = le.selected;
+        ui_row(p, UI_FIT, UI_PAD);
+        bool add = ui_button(p, ui_id(STR(L"add")), STR(L"Add..."));
+        ui_enabled(p, sel >= 0);
+        bool remove = ui_button(p, ui_id(STR(L"remove")), STR(L"Remove"));
+        ui_enabled(p, sel > 0);
+        bool up = ui_button(p, ui_id(STR(L"up")), STR(L"Move Up"));
+        ui_enabled(p, sel >= 0 && sel < paths.count - 1);
+        bool down = ui_button(p, ui_id(STR(L"down")), STR(L"Move Down"));
+        ui_enabled(p, true);
+
+        ui_row(p, UI_FIT, UI_PAD);
+        ui_check(p, ui_id(STR(L"use server")), STR(L"Use symbol server"), &use_server);
+        ui_row(p, UI_FIT, UI_PAD);
+        ui_width(p, UI_PX(150));
+        ui_label(p, ui_id(STR(L"cache label")), STR(L"Local cache directory:"));
+        ui_enabled(p, use_server);
+        ui_edit(p, ui_id(STR(L"cache")), &cache, STR(L"Local cache directory"), STR(L""));
+        ui_width(p, UI_PX(28));
+        bool pick_cache = ui_button(p, ui_id(STR(L"pick cache")), STR(L"..."));
+        ui_enabled(p, true);
+        ui_row(p, UI_FIT, UI_PAD);
+        ui_width(p, UI_PX(150));
+        ui_label(p, ui_id(STR(L"server label")), STR(L"Symbol server location:"));
+        ui_enabled(p, use_server);
+        ui_edit(p, ui_id(STR(L"server")), &server, STR(L"Symbol server location"), STR(L""));
+        ui_enabled(p, true);
+
+        ui_row(p, UI_FIT, UI_PAD);
+        ui_width(p, UI_PX(150));
+        ui_label(p, ui_id(STR(L"engine")), STR(L"MinGW DbgHelp engine:"));
+        if (ui_radio(p, ui_id(STR(L"wine")), STR(L"Wine"), use_wine))
+            use_wine = true;
+        if (ui_radio(p, ui_id(STR(L"drmingw")), STR(L"Dr. MinGW"), !use_wine))
+            use_wine = false;
+        ui_row(p, UI_FIT, UI_PAD);
+        ui_check(p, ui_id(STR(L"minidump")), STR(L"Save minidump after"), &minidump);
+        ui_enabled(p, minidump);
+        ui_width(p, UI_PX(50));
+        ui_edit(p, ui_id(STR(L"minidump seconds")), &seconds, STR(L"Seconds before the minidump"), STR(L""));
+        ui_enabled(p, true);
+        ui_label(p, ui_id(STR(L"seconds")), STR(L"seconds"));
+
+        ui_row(p, UI_FIT, UI_PAD);
+        ui_label(p, ui_id(STR(L"throttle label")),
+                 STR(L"Sample rate: higher values are more accurate, lower ones cost the target less."));
+        ui_row(p, UI_FIT, UI_PAD);
+        ui_slider(p, ui_id(STR(L"throttle")), &throttle, 1, 100, STR(L"Sample rate"));
+        BUF(value, 8);
+        buf_printf(&value, "%d", throttle);
+        ui_width(p, UI_PX(30));
+        ui_label(p, ui_id(STR(L"throttle value")), buf_str(&value));
+
+        ui_row(p, UI_FIT, UI_PAD);
+        ui_width(p, UI_GROW(1));
+        ui_label(p, ui_id(STR(L"status")), buf_str(&status));
+        bool ok = ui_button(p, ui_id(STR(L"ok")), STR(L"OK"));
+        bool cancel = ui_button(p, ui_id(STR(L"cancel")), STR(L"Cancel"));
+        ui_end(p);
+
+        if (add || pick_cache) {
+            Path path;
+            Err fe = filedlg_run(d.hwnd, &pick_dir, &path);
+            Str copy;
+            if (fe == OK && add && str_copy(&arena, path_str(&path), &copy) == OK && array_push(&paths, copy) == OK) {
+                sel = paths.count - 1;
+                version++;
+            } else if (fe == OK && pick_cache) {
+                buf_clear(&cache);
+                buf_put(&cache, path_str(&path));
+            } else if (fe != OK && fe != ERR_CANCELLED) {
+                log_line(STR(L"the folder dialog failed"));
+            }
+            ui_redraw(p);
+        }
+        if (remove && sel >= 0 && sel < paths.count) {
+            array_remove(&paths, sel);
+            sel = sel < paths.count ? sel : paths.count - 1;
+            version++;
+            ui_redraw(p);
+        }
+        if ((up && sel > 0) || (down && sel >= 0 && sel < paths.count - 1)) {
+            int other = up ? sel - 1 : sel + 1;
+            Str t = paths.items[sel];
+            paths.items[sel] = paths.items[other];
+            paths.items[other] = t;
+            sel = other;
+            version++;
+            ui_redraw(p);
+        }
+
+        Msg *m = NULL;
+        if (!ok && !cancel && ui_next(p, WANTS(wants), &m) != OK)
+            return ERR_CANCELLED;
+        if (cancel || (m && m->msg == WM_CLOSE))
+            return OK;
+        if (!ok && !m)
+            continue;
+
+        // OK (or Enter): check, then hand over and apply.
+        int delay = -1;
+        if (minidump && (str_to_int(str_trim(buf_str(&seconds)), &delay) != OK || delay < 0)) {
+            buf_clear(&status);
+            buf_put(&status, STR(L"The minidump delay must be a whole number of seconds."));
+            ui_redraw(p);
+            continue;
+        }
+        BUF(joined, 8192);   // cut when too long
+        for (int i = 0; i < paths.count; i++) {
+            if (i)
+                buf_putc(&joined, L';');
+            buf_put(&joined, paths.items[i]);
+        }
+        if (joined.over) {
+            buf_clear(&status);
+            buf_put(&status, STR(L"The symbol search path is too long."));
+            ui_redraw(p);
+            continue;
+        }
+        Settings s = g_settings;
+        if (str_copy(&g_settings_arena, buf_str(&joined), &s.search_path) != OK ||
+            str_copy(&g_settings_arena, str_trim(buf_str(&cache)), &s.cache) != OK ||
+            str_copy(&g_settings_arena, str_trim(buf_str(&server)), &s.server) != OK)
+            return ERR_FULL;
+        s.use_server = use_server;
+        s.use_wine = use_wine;
+        s.save_minidump = minidump ? delay : -1;
+        s.throttle = throttle < 1 ? 1 : throttle > 100 ? 100 : throttle;
+        s.appearance = appearance;
+        g_settings = s;
+        if (settings_apply(&g_settings) != OK)
+            log_line(sleepy_last_error());
+        if (!g_mode_cmdline) {
+            g_mode_forced = appearance != APPEAR_SYSTEM;
+            int dark = appearance == APPEAR_DARK ? 1 : appearance == APPEAR_LIGHT ? 0 : theme_system_dark();
+            if (dark != g_dark && theme_apply(dark) != OK)
+                log_line(STR(L"the theme switch failed"));
+        }
+        return OK;
+    }
+}

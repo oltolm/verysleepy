@@ -225,6 +225,7 @@ add_executable(verysleepy-ng WIN32
   src/gui/logview.c
   src/gui/menu.c
   src/gui/open.c
+  src/gui/options.c
   src/gui/profile.c
   src/gui/settings.c
   src/gui/source.c

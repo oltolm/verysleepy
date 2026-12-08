@@ -8,6 +8,7 @@
 #include "logview.h"
 #include "open.h"
 #include "appinfo.h"
+#include "options.h"
 
 volatile int g_picker_refreshes, g_sessions_done, g_session_state = -1;
 
@@ -366,7 +367,7 @@ static Err picker(Arena *arena, Request *rq)
                id_gap1 = ui_id(STR(L"gap 1")), id_timed = ui_id(STR(L"timed")), id_seconds = ui_id(STR(L"seconds")),
                id_gap2 = ui_id(STR(L"gap 2")), id_launch = ui_id(STR(L"launch")), id_all = ui_id(STR(L"all")),
                id_selected = ui_id(STR(L"selected")), id_status = ui_id(STR(L"status")),
-               id_bar = ui_id(STR(L"bar")), id_update = ui_id(STR(L"update"));
+               id_bar = ui_id(STR(L"bar")), id_update = ui_id(STR(L"update")), id_options = ui_id(STR(L"options"));
     const Want wants[] = {
         { d.hwnd, WM_CLOSE, WM_CLOSE, 0 },
         { d.hwnd, WM_COMMAND, WM_COMMAND, IDOK },
@@ -419,6 +420,8 @@ static Err picker(Arena *arena, Request *rq)
         refresh = ui_button(p, id_refresh, STR(L"Refresh"));
         ui_enabled(p, !busy && pk.pid);
         bool download = ui_button(p, id_download, STR(L"Download"));
+        ui_enabled(p, !busy);
+        bool options = ui_button(p, id_options, STR(L"&Options..."));
         ui_enabled(p, true);
         ui_width(p, UI_GROW(1));
         ui_label(p, id_gap1, STR(L""));
@@ -474,6 +477,11 @@ static Err picker(Arena *arena, Request *rq)
         if (refresh) {
             ui_redraw(p);
             continue;
+        }
+        if (options && !busy) {
+            if (options_dialog(d.hwnd) == ERR_CANCELLED)
+                return ERR_CANCELLED;
+            ui_redraw(p);
         }
         if (download && !busy && pk.pid) {
             work.pid = pk.pid;
