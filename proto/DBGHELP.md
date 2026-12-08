@@ -14,7 +14,7 @@ comes from and what it is written in change.
 | dwarfstack | oltolm fork, ced0a32 (C) | 2.0k built | `dwstModuleOpen`, `dwstModuleClose`, `dwstOfModuleW` |
 | libdwarf | 2.3.1 (C) | 61k built + 26k headers | object init on PE sections, DIEs, lines, aranges, inlines |
 | libiberty | `cp-demangle.c` (C) | 6.4k | `cplus_demangle_v3` |
-| zlib | submodule | 15 files | libdwarf: compressed debug sections |
+| zlib | submodule | 15 files | libdwarf: `.zdebug_*` sections |
 | zstd | 1.5.7, FetchContent at configure time | | libdwarf: zstd-compressed ELF sections, unreachable from PE |
 
 The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is unused: sleepy is
@@ -49,10 +49,15 @@ The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is un
    sizes. All 20 functions mgwhelp implements are called. The submodule's DLL wrote the
    expected text; every later stage keeps it identical. No compressed-section module: the PE
    toolchain cannot write one (`-gz`, `objcopy` and `ld` refuse).
-1. **Vendor as is.** `thirdparty/mgwhelp` (with the two common headers), `thirdparty/dwarfstack`,
-   `thirdparty/libdwarf` (the library sources and headers only), `thirdparty/libiberty`
-   (`cp-demangle.c`); our own CMake for them, 64-bit only, still forwarding to `dbghelpms.dll`.
-   zlib becomes miniz, zstd goes. The drmingw submodule goes.
+1. **Vendor as is** (done). `thirdparty/mgwhelp` (with `outdbg.h`, `paths.h` and `version.h`
+   from drmingw's common), `thirdparty/dwarfstack` (the library, not its own libdwarf and zlib),
+   `thirdparty/libdwarf` (the library's sources, flat, without the unbuilt `dwarf_frame_iter.c`),
+   `thirdparty/libiberty` (the demangler); each with its license and a `VERSION`. One CMake file,
+   `thirdparty/mgwhelp/CMakeLists.txt`, 64-bit only, still forwarding to `dbghelpms.dll`. As in
+   drmingw, only mgwhelp gets drmingw's definitions and options; the libraries are built plain.
+   libdwarf's `config.h` is written by hand; zlib becomes miniz, and libdwarf decompresses with
+   zlib alone (it wanted zstd too), reporting zstd-compressed sections as unsupported. The
+   drmingw submodule goes.
 2. **Cut** dwarfstack and libdwarf (decision 2), file by file, with `--gc-sections` and the
    linker's map showing what is unreached.
 3. **mgwhelp in C**: the process and module lists and the lookup cache in arenas; the 111

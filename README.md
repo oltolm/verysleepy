@@ -148,11 +148,7 @@ Changes before the repository's creation are available in its Git history.
 * [CMake](https://cmake.org/) 3.21 or newer
 * MSYS2 UCRT64 with Ninja, GCC, and [NSIS](https://nsis.sourceforge.io/)
 
-Third-party dependencies are Git submodules. Clone with `--recursive`, or initialize them after cloning:
-
-```sh
-git submodule update --init --recursive
-```
+Third-party code is vendored under `thirdparty/`, except Scintilla and Lexilla, which CMake downloads at configure time.
 
 Configure the `gcc64` preset in an MSYS2 UCRT64 shell and build the package target:
 

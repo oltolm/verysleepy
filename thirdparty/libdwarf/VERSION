@@ -1,0 +1,2 @@
+libdwarf 2.3.1 (b5ef10c9, 2026-03-04): src/lib/libdwarf, without dwarf_frame_iter.c.
+config.h written by hand; decompression with miniz's zlib API, without zstd.

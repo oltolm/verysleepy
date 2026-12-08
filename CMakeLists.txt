@@ -102,38 +102,23 @@ endif()
 
 configure_file("src/version.h.in" "${PROJECT_BINARY_DIR}/src/version.h" @ONLY)
 
-if(NOT EXISTS "${PROJECT_SOURCE_DIR}/thirdparty/drmingw/CMakeLists.txt")
-  message(FATAL_ERROR "thirdparty/drmingw is missing. Run git submodule update --init --recursive.")
-endif()
+add_subdirectory(thirdparty/mgwhelp)
 
-set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
-add_subdirectory(
-  "${PROJECT_SOURCE_DIR}/thirdparty/drmingw"
-  "${PROJECT_BINARY_DIR}/thirdparty/drmingw"
-  EXCLUDE_FROM_ALL
+# sleepy loads mgwhelp under the name it is shipped as, so stage a copy beside the
+# executable whenever it is rebuilt. The install rule renames it the same way. This
+# is driven by the output file rather than a POST_BUILD on sleepy, because sleepy
+# does not relink when mgwhelp alone changes, and the stale copy left behind then
+# gets loaded instead of the one just built.
+set(VERYSLEEPY_STAGED_MGWHELP "${PROJECT_BINARY_DIR}/dbghelpdr.dll")
+add_custom_command(
+  OUTPUT "${VERYSLEEPY_STAGED_MGWHELP}"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+          "$<TARGET_FILE:mgwhelp>" "${VERYSLEEPY_STAGED_MGWHELP}"
+  DEPENDS "$<TARGET_FILE:mgwhelp>"
+  COMMENT "Staging mgwhelp as dbghelpdr.dll"
+  VERBATIM
 )
-
-target_compile_options(mgwhelp PRIVATE -w)
-
-if(TARGET mgwhelp)
-  # sleepy loads mgwhelp under the name it is shipped as, so stage a copy beside the
-  # executable whenever it is rebuilt. The install rule renames it the same way. This
-  # is driven by the output file rather than a POST_BUILD on sleepy, because sleepy
-  # does not relink when mgwhelp alone changes, and the stale copy left behind then
-  # gets loaded instead of the one just built.
-  set(VERYSLEEPY_STAGED_MGWHELP "${PROJECT_BINARY_DIR}/dbghelpdr.dll")
-  add_custom_command(
-    OUTPUT "${VERYSLEEPY_STAGED_MGWHELP}"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "$<TARGET_FILE:mgwhelp>" "${VERYSLEEPY_STAGED_MGWHELP}"
-    DEPENDS "$<TARGET_FILE:mgwhelp>"
-    COMMENT "Staging mgwhelp as dbghelpdr.dll"
-    VERBATIM
-  )
-  add_custom_target(stage_mgwhelp ALL DEPENDS "${VERYSLEEPY_STAGED_MGWHELP}")
-else()
-  message(FATAL_ERROR "The drmingw submodule did not define the mgwhelp target.")
-endif()
+add_custom_target(stage_mgwhelp ALL DEPENDS "${VERYSLEEPY_STAGED_MGWHELP}")
 
 # The GUI (src/gui, C23; see proto/PORT.md). The C++ runtime and winpthread are linked
 # statically, so the exe needs only Windows DLLs and the dbghelp files staged beside it.
@@ -195,7 +180,6 @@ add_custom_command(
   COMMENT "Staging dbghelp runtime files"
   VERBATIM
 )
-# BUILD_TESTING is forced off above for drmingw, so enable CTest directly.
 enable_testing()
 add_subdirectory(tests)
 
@@ -206,7 +190,7 @@ install(TARGETS sleepy sleepy_com RUNTIME DESTINATION .)
 
 # dbghelpdr.dll parses DWARF and PE exports itself and forwards everything else,
 # CodeView/PDB included, to a real dbghelp. It imports that under the private name
-# dbghelpms.dll (see MGWHELP_DBGHELP_DLL in the drmingw submodule) rather than
+# dbghelpms.dll (see thirdparty/mgwhelp/CMakeLists.txt) rather than
 # dbghelp.dll, because a dbghelp.dll here would shadow the OS one for the whole
 # process and dbgeng.dll, which sleepy.exe imports, fails to load against an older
 # copy. dbghelp finds these beside itself: symsrv.dll for the symbol server,
