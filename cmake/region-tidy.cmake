@@ -63,6 +63,8 @@ set(options
   "{key: regions-unmarked.ProjectRoot, value: '${SOURCE_DIR}'}"
   "{key: regions-stale.ProjectRoot, value: '${SOURCE_DIR}'}"
   "{key: VendorDirectory, value: thirdparty}"
+  "{key: RewindFunctions, value: 'arena_reset:0:1\;arena_release:0'}"
+  "{key: MarkFunctions, value: 'arena_mark:0'}"
   "{key: ArenaType, value: Arena}"
   "{key: ScopeType, value: ArenaScope}"
   "{key: ScratchBegin, value: scratch_begin}"
@@ -95,7 +97,7 @@ endif()
 
 # The facts in a directory's .given files that changed from another's, by the check that reads
 # them and the name of the function they are about, `regions.name` or `stale.name`: each line is
-# `kind<TAB>name...`, G and E the regions check's, M, R and O regions-stale's.
+# `kind<TAB>name...`, G and E the regions check's, M, W, R and O regions-stale's.
 function(changed_facts before after out)
   foreach(side before after)
     file(GLOB learned "${${side}}/*.given")
