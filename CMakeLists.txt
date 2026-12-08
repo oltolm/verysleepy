@@ -49,8 +49,7 @@ set_target_properties(sleepybase PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON
 target_compile_options(sleepybase PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
 target_include_directories(sleepybase PUBLIC src/base src/core)
 
-# The core, with the C API (src/core/sleepyapi.h) that the GUI and tests use. Its C parts
-# (proto/CORE.md) and the C++ still to go.
+# The core (src/core, C23), with the C API (src/core/sleepyapi.h) that the GUI and tests use.
 add_library(sleepycore STATIC
   src/core/capture.c
   src/core/core.c
@@ -60,15 +59,12 @@ add_library(sleepycore STATIC
   src/core/session.c
   src/core/symbols.c
 )
-target_compile_features(sleepycore PUBLIC cxx_std_17)
 set_target_properties(sleepycore PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-target_compile_options(sleepycore PRIVATE
-  $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error>)
+target_compile_options(sleepycore PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
 target_compile_definitions(sleepycore PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
 target_include_directories(sleepycore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/core"
   PRIVATE "${PROJECT_BINARY_DIR}/src")
-target_link_libraries(sleepycore PUBLIC sleepybase dbgeng Shlwapi Winmm miniz)
-
+target_link_libraries(sleepycore PUBLIC sleepybase dbgeng winmm miniz)
 
 execute_process(
   COMMAND git rev-parse --short HEAD

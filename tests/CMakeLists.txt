@@ -120,7 +120,6 @@ add_test(NAME gui_ui COMMAND uitest)
 add_executable(apitest apitest.c)
 set_target_properties(apitest PROPERTIES
   C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
-  LINKER_LANGUAGE CXX
   RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 target_compile_options(apitest PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
 target_link_libraries(apitest PRIVATE sleepycore)
@@ -133,7 +132,6 @@ set_tests_properties(api_c PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 add_executable(goldentest goldentest.c)
 set_target_properties(goldentest PROPERTIES
   C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
-  LINKER_LANGUAGE CXX
   RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 target_compile_options(goldentest PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
 target_link_libraries(goldentest PRIVATE sleepycore)

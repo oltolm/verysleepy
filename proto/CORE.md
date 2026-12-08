@@ -62,8 +62,9 @@ strings, no CRT string functions, `-fsanitize=bounds`.
    the settings and the log. `sleepy_download_symbols` and the symbol engine's log are in
    `symbols.c`; a `Symbols` is reference counted for the picker's locate. `src/profiler` and
    `src/utils` are gone, and with them `guard()`, the exceptions and `bridge.h`.
-6. **CMake.** The core builds as C23 with the GUI's warnings; C++ is left only in Scintilla
-   and Lexilla (and drmingw until phase 8).
+6. **CMake** (done). The core builds as C23 with the GUI's warnings, and the C tests link it as
+   C. C++ is left in Scintilla and Lexilla, drmingw (until phase 8), and the capture tests'
+   harness and targets (`capturetest.cpp`, `spinsleep.cpp`, `spinlib.cpp`).
 
 Each stage: golden, api_c and capture tests, `--auto` dark and light, a commit.
 
