@@ -50,3 +50,6 @@ calls; short comments; no helper functions just to deduplicate; colours from VS 
       `main`, the window procedures, `scope_spawn`'s functions and the `WM_APP_CALL` functions.
       Before: rename the clashing statics (`cell` and `context_menu` in views.c and autoviews.c,
       `place` in layout.c and ui.c) and keep fiber.c's `say` clear of autopilot.h's `say` macro.
+      Measured and rejected instead: telling sent from posted at run time with `WH_CALLWNDPROC` /
+      `WH_CALLWNDPROCRET` hooks (uitest's `test_send_hook`). It is exact, controls' sends included,
+      but every SendMessage on the thread goes from about 70 ns to about 7 us.

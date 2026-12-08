@@ -575,6 +575,131 @@ static void test_dispatch(void)
     DestroyWindow(box);
 }
 
+// ---- Experiment: telling sent from posted with the WH_CALLWNDPROC hooks ---------------------------
+//
+// The hooks run around every message sent to this thread's windows, not around dispatched ones. A
+// stack of the sends in progress then says, in a window procedure, whether its message was sent.
+// It works, but not for the dispatcher: any message hook takes SendMessage off user32's fast
+// path, from about 70 ns to about 7 us (measured 2026-12-07, without other programs' global hooks).
+
+enum { PROBE_SEND = WM_APP + 50, PROBE_POST, PROBE_NEST, PROBE_INNER, PROBE_THREAD };
+enum { KIND_NONE, KIND_SENT, KIND_POSTED };
+
+typedef struct {
+    HWND hwnd;
+    UINT msg;
+    WPARAM wp;
+    LPARAM lp;
+} Send;
+
+static Send sends[64];
+static int nsends, send_overflow;
+static int probe_kind[5], command_kind;   // per PROBE_* message, and the edit's EN_CHANGE
+static HWND probe;
+
+static LRESULT CALLBACK on_send(int code, WPARAM wp, LPARAM lp)
+{
+    if (code == HC_ACTION) {
+        CWPSTRUCT *c = (CWPSTRUCT *)lp;
+        if (nsends < COUNTOF(sends))
+            sends[nsends] = (Send){ c->hwnd, c->message, c->wParam, c->lParam };
+        else
+            send_overflow++;
+        nsends++;
+    }
+    return CallNextHookEx(NULL, code, wp, lp);
+}
+
+static LRESULT CALLBACK on_sent(int code, WPARAM wp, LPARAM lp)
+{
+    if (code == HC_ACTION && nsends > 0)
+        nsends--;
+    return CallNextHookEx(NULL, code, wp, lp);
+}
+
+static LRESULT CALLBACK probe_proc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    const Send *top = nsends > 0 && nsends <= COUNTOF(sends) ? &sends[nsends - 1] : NULL;
+    int kind = top && top->hwnd == h && top->msg == m && top->wp == w && top->lp == l ? KIND_SENT : KIND_POSTED;
+    if (m >= PROBE_SEND && m <= PROBE_THREAD)
+        probe_kind[m - PROBE_SEND] = kind;
+    if (m == WM_COMMAND && HIWORD(w) == EN_CHANGE)
+        command_kind = kind;
+    if (m == PROBE_NEST) {
+        PostMessageW(h, PROBE_INNER, 0, 0);
+        pump(10);   // a message loop inside a send, as a modal one would be
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
+static DWORD WINAPI send_from_thread(void *arg)
+{
+    SendMessageW((HWND)arg, PROBE_THREAD, 0, 0);
+    return 0;
+}
+
+// Nanoseconds per SendMessage to h, n times.
+static double send_cost(HWND h, UINT msg, int n)
+{
+    LARGE_INTEGER f, a, b;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&a);
+    for (int i = 0; i < n; i++)
+        SendMessageW(h, msg, 0, 0);
+    QueryPerformanceCounter(&b);
+    return (double)(b.QuadPart - a.QuadPart) * 1e9 / (double)f.QuadPart / n;
+}
+
+static void test_send_hook(void)
+{
+    HINSTANCE inst = GetModuleHandleW(NULL);
+    WNDCLASSW wc = { .lpfnWndProc = probe_proc, .hInstance = inst, .lpszClassName = L"SendProbe" };
+    RegisterClassW(&wc);
+    probe = CreateWindowExW(0, L"SendProbe", L"", WS_OVERLAPPEDWINDOW, 0, 0, 200, 100, NULL, NULL, inst, NULL);
+    HWND edit = probe ? CreateWindowExW(0, WC_EDITW, L"", WS_CHILD | WS_VISIBLE, 0, 0, 100, 20, probe, NULL, inst, NULL) : NULL;
+    if (!edit) {
+        check(false, STR(L"create the send probe"));
+        return;
+    }
+    enum { N = 200000 };
+    double plain_probe = send_cost(probe, WM_NULL, N), plain_edit = send_cost(edit, WM_GETTEXTLENGTH, N);
+
+    DWORD tid = GetCurrentThreadId();
+    HHOOK before = SetWindowsHookExW(WH_CALLWNDPROC, on_send, NULL, tid);
+    HHOOK after = SetWindowsHookExW(WH_CALLWNDPROCRET, on_sent, NULL, tid);
+    if (!before || !after) {
+        check(false, STR(L"install the WH_CALLWNDPROC hooks"));
+        return;
+    }
+
+    SendMessageW(probe, PROBE_SEND, 1, 2);
+    check(probe_kind[0] == KIND_SENT, STR(L"hook: a same-thread SendMessage reads as sent"));
+    PostMessageW(probe, PROBE_POST, 1, 2);
+    pump(10);
+    check(probe_kind[1] == KIND_POSTED, STR(L"hook: a posted message reads as posted"));
+    SetWindowTextW(edit, L"x");
+    check(command_kind == KIND_SENT, STR(L"hook: a control's notification to its parent (EN_CHANGE) reads as sent"));
+    SendMessageW(probe, PROBE_NEST, 0, 0);
+    check(probe_kind[2] == KIND_SENT && probe_kind[3] == KIND_POSTED,
+          STR(L"hook: a message posted and dispatched by a loop inside a send reads as posted"));
+    HANDLE t = CreateThread(NULL, 0, send_from_thread, probe, 0, NULL);
+    for (int i = 0; t && i < 50 && !probe_kind[4]; i++)
+        pump(10);
+    if (t) {
+        WaitForSingleObject(t, 1000);
+        CloseHandle(t);
+    }
+    check(probe_kind[4] == KIND_SENT, STR(L"hook: a send from another thread reads as sent"));
+    check(nsends == 0 && send_overflow == 0, STR(L"hook: every send is matched by its return"));
+
+    double hooked_probe = send_cost(probe, WM_NULL, N), hooked_edit = send_cost(edit, WM_GETTEXTLENGTH, N);
+    out_printf("SendMessage, ns each: to our window %.0f, hooked %.0f; to an edit %.0f, hooked %.0f",
+               plain_probe, hooked_probe, plain_edit, hooked_edit);
+    UnhookWindowsHookEx(before);
+    UnhookWindowsHookEx(after);
+    DestroyWindow(probe);
+}
+
 int main(void)
 {
     out_init();
@@ -615,6 +740,7 @@ int main(void)
     test_diff();
     test_scopes();
     test_dispatch();
+    test_send_hook();
 
     fibers_shutdown();
     check(pane_unwound, STR(L"shutdown cancels the root: the pane's fiber returns through its cleanups"));
