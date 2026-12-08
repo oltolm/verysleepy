@@ -221,6 +221,38 @@ if(BUILD_TESTING)
     set_tests_properties(suggest_handle PROPERTIES
         PASS_REGULAR_EXPRESSION "vocabulary.c:98:[0-9]+: warning: 'items' in 'list' points into the arena its 'arena' points to: mark it NG_IN\\(arena\\)")
 
+    # Each file's suggestions written, then merged: a field's stores from
+    # every file that sees them, reported once.
+    set(REGION_TIDY_MERGED "${CMAKE_CURRENT_BINARY_DIR}/merged")
+
+    add_test(NAME merge_collect
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [${REGION_TIDY_VOCABULARY}, {key: regions.Suggest, value: true}, {key: regions.SuggestionsDirectory, value: '${REGION_TIDY_MERGED}'}]}"
+                "${REGION_TIDY_TEST_ROOT}/merge/a.c" "${REGION_TIDY_TEST_ROOT}/merge/b.c" -- -std=c11)
+    set_tests_properties(merge_collect PROPERTIES
+        FIXTURES_SETUP merged
+        FAIL_REGULAR_EXPRESSION "warning:")
+
+    add_test(NAME merge_disagrees
+        COMMAND region-tidy "--merge-suggestions=${REGION_TIDY_MERGED}")
+    set_tests_properties(merge_disagrees PROPERTIES
+        FIXTURES_REQUIRED merged
+        PASS_REGULAR_EXPRESSION "merge/shared.h:10:[0-9]+: warning: stores into 'label' in 'shared' do not agree")
+
+    add_test(NAME merge_suggests
+        COMMAND region-tidy "--merge-suggestions=${REGION_TIDY_MERGED}"
+                "--export-fixes=${REGION_TIDY_MERGED}.yaml")
+    set_tests_properties(merge_suggests PROPERTIES
+        FIXTURES_REQUIRED merged
+        FIXTURES_SETUP merged_fixes
+        PASS_REGULAR_EXPRESSION "merge/shared.h:9:[0-9]+: warning: 'name' in 'shared' points into its struct's own region 'arena': mark it NG_IN\\(arena\\)")
+
+    add_test(NAME merge_exports_fixes
+        COMMAND ${CMAKE_COMMAND} -E cat "${REGION_TIDY_MERGED}.yaml")
+    set_tests_properties(merge_exports_fixes PROPERTIES
+        FIXTURES_REQUIRED merged_fixes
+        PASS_REGULAR_EXPRESSION "ReplacementText: ' NG_IN\\(arena\\)'")
+
     # The scope struct and the scratch are scopes: their memory stays in.
     add_test(NAME vocabulary_scope_struct
         COMMAND region-tidy "--checks=-*,regions"

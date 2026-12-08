@@ -43,5 +43,23 @@ static clang::tidy::ClangTidyModuleRegistry::Add<region_tidy::Module>
 
 int main(int argc, const char **argv)
 {
+        // `--merge-suggestions=dir [--export-fixes=file]`
+        std::string merge;
+        std::string fixes;
+
+        for (int i = 1; i < argc; i++) {
+                llvm::StringRef a(argv[i]);
+
+                if (a.consume_front("--merge-suggestions=")) {
+                        merge = a.str();
+                } else if (a.consume_front("--export-fixes=")) {
+                        fixes = a.str();
+                }
+        }
+
+        if (!merge.empty()) {
+                return region_tidy::mergeSuggestions(merge, fixes);
+        }
+
         return clang::tidy::clangTidyMain(argc, argv);
 }

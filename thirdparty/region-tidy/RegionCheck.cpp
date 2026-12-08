@@ -20,6 +20,9 @@
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/ASTMatchers/ASTMatchFinder.h"
 #include "clang/Lex/Lexer.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
 #include <cctype>
@@ -97,6 +100,24 @@ void storeVocabulary(clang::tidy::ClangTidyCheck::OptionsView &options,
 
 bool isPointerish(QualType t);
 bool isArena(QualType t);
+
+/// The file a location is in, by its real path: every file that includes a
+/// header names it alike.
+std::string pathOf(const SourceManager &sm, SourceLocation loc)
+{
+        std::string path = sm.getFilename(loc).str();
+
+        if (auto ref = sm.getFileEntryRefForID(sm.getFileID(loc))) {
+                StringRef real = ref->getFileEntry().tryGetRealPathName();
+
+                if (!real.empty()) {
+                        path = real.str();
+                }
+        }
+
+        std::replace(path.begin(), path.end(), '\\', '/');
+        return path;
+}
 
 /// An arena held by value: the struct holding it owns that region.
 bool isArenaValue(QualType t)
@@ -2142,7 +2163,7 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
                 const SourceManager &sm = ctx.getSourceManager();
                 SourceLocation spelled = sm.getSpellingLoc(f->getLocation());
-                std::string where = sm.getFilename(spelled).str() + ":" +
+                std::string where = pathOf(sm, spelled) + ":" +
                                   std::to_string(sm.getSpellingLineNumber(spelled)) +
                                   ":" +
                                   std::to_string(sm.getSpellingColumnNumber(spelled));
@@ -2254,7 +2275,8 @@ RegionCheck::RegionCheck(StringRef name, clang::tidy::ClangTidyContext *context)
           projectRoot(normalizedPath(Options.get("ProjectRoot", ""))),
           suggest(Options.get("Suggest", false)),
           inMark(Options.get("InMark", "NG_IN({})").str()),
-          hostMark(Options.get("HostMark", "NG_HOST").str())
+          hostMark(Options.get("HostMark", "NG_HOST").str()),
+          suggestionsDirectory(Options.get("SuggestionsDirectory", "").str())
 {
         readVocabulary(Options);
 
@@ -2270,6 +2292,7 @@ RegionCheck::storeOptions(clang::tidy::ClangTidyOptions::OptionMap &options)
         Options.store(options, "Suggest", suggest);
         Options.store(options, "InMark", inMark);
         Options.store(options, "HostMark", hostMark);
+        Options.store(options, "SuggestionsDirectory", suggestionsDirectory);
         storeVocabulary(Options, options);
 }
 
@@ -2318,6 +2341,92 @@ std::string described(const std::string &kind)
         }
 
         return kind.substr(6); // other:
+}
+
+/// What a field's stores come to.
+struct Verdict {
+        enum Kind { Nothing, Disagree, NoMark, Mark } kind = Nothing;
+        std::string message;
+        std::string mark; // to give it
+};
+
+Verdict verdictOf(const std::set<std::string> &stored, const std::string &record,
+                  const std::string &field, bool handle,
+                  const std::string &inMark, const std::string &hostMark,
+                  bool unmarkedIsOwner)
+{
+        Verdict v;
+        std::set<std::string> kinds = stored;
+        std::set<std::string> firm;
+
+        for (const std::string &k : kinds) {
+                if (k.rfind("loose:", 0) != 0) {
+                        firm.insert(k);
+                }
+        }
+
+        // Loose stores alone say nothing; with its holder's they agree.
+        if (firm.empty()) {
+                return v;
+        }
+
+        if (firm.size() == 1 && *firm.begin() == "in:owner") {
+                kinds = firm;
+        }
+
+        // A handle may name any region: given several, it stays so.
+        if (kinds.size() > 1) {
+                if (handle) {
+                        return v;
+                }
+
+                std::string all;
+
+                for (const std::string &k : kinds) {
+                        all += (all.empty() ? "" : "; ") + described(k);
+                }
+
+                v.kind = Verdict::Disagree;
+                v.message = "stores into '" + field + "' in '" + record +
+                            "' do not agree where it points: " + all;
+                return v;
+        }
+
+        const std::string &kind = *kinds.begin();
+        std::string mark;
+
+        if (kind.rfind("in:", 0) == 0 || kind.rfind("via:", 0) == 0) {
+                mark = inMark;
+                size_t at = mark.find("{}");
+
+                if (at != std::string::npos) {
+                        mark.replace(at, 2, kind.substr(kind.find(':') + 1));
+                }
+        } else if (kind == "host") {
+                mark = hostMark;
+        }
+
+        if (mark.empty()) {
+                if (handle) {
+                        return v;
+                }
+
+                v.kind = Verdict::NoMark;
+                v.message = "no mark of '" + record + "' says where '" + field +
+                            "' points: it is given " + described(kind);
+                return v;
+        }
+
+        // Unmarked is the holder's already.
+        if (unmarkedIsOwner && kind == "in:owner") {
+                return v;
+        }
+
+        v.kind = Verdict::Mark;
+        v.mark = mark;
+        v.message = "'" + field + "' in '" + record + "' points into " +
+                    described(kind) + ": mark it " + mark;
+        return v;
 }
 
 } // namespace
@@ -2403,89 +2512,13 @@ void RegionCheck::onEndOfTranslationUnit()
         functions.clear();
         astContext = nullptr;
 
+        // Each field's stores: reported, or written for the merge.
+        std::string written;
+
         for (const auto &item : suggestions) {
                 const FieldSuggestions &s = item.second;
                 const FieldDecl *f = s.field;
-                std::set<std::string> kinds;
-
-                std::set<std::string> firm;
-
-                for (const auto &store : s.stores) {
-                        kinds.insert(store.first);
-
-                        if (store.first.rfind("loose:", 0) != 0) {
-                                firm.insert(store.first);
-                        }
-                }
-
-                // Loose stores alone say nothing; with its holder's they agree.
-                if (firm.empty()) {
-                        continue;
-                }
-
-                if (firm.size() == 1 && *firm.begin() == "in:owner") {
-                        kinds = firm;
-                }
-
-                // A handle may name any region: given several, it stays so.
                 bool handle = isArena(f->getType());
-
-                if (kinds.size() > 1 && handle) {
-                        continue;
-                }
-
-                if (kinds.size() > 1) {
-                        std::string all;
-
-                        for (const std::string &k : kinds) {
-                                all += (all.empty() ? "" : "; ") + described(k);
-                        }
-
-                        diag(f->getLocation(), "stores into '%0' in '%1' do not "
-                                               "agree where it points: %2")
-                                << f->getName() << recordName(f->getParent())
-                                << all;
-
-                        for (const auto &store : s.stores) {
-                                diag(store.second, "%0 here",
-                                     DiagnosticIDs::Note)
-                                        << described(store.first);
-                        }
-
-                        continue;
-                }
-
-                const std::string &kind = *kinds.begin();
-                std::string mark;
-
-                if (kind.rfind("in:", 0) == 0 || kind.rfind("via:", 0) == 0) {
-                        mark = inMark;
-                        size_t at = mark.find("{}");
-
-                        if (at != std::string::npos) {
-                                mark.replace(at, 2,
-                                             kind.substr(kind.find(':') + 1));
-                        }
-                } else if (kind == "host") {
-                        mark = hostMark;
-                }
-
-                if (mark.empty() && handle) {
-                        continue;
-                }
-
-                if (mark.empty()) {
-                        diag(f->getLocation(), "no mark of '%0' says where '%1' "
-                                               "points: it is given %2")
-                                << recordName(f->getParent()) << f->getName()
-                                << described(kind);
-                        continue;
-                }
-
-                // Unmarked is the holder's already.
-                if (vocab.unmarkedIsOwner && kind == "in:owner") {
-                        continue;
-                }
 
                 // After the declarator, or after the name when the declarator
                 // ends in a macro: within a macro's body, the definition.
@@ -2497,13 +2530,88 @@ void RegionCheck::onEndOfTranslationUnit()
                                 : Lexer::getLocForEndOfToken(
                                           sm->getSpellingLoc(f->getLocation()),
                                           0, *sm, langOpts);
-                auto d = diag(f->getLocation(),
-                              "'%0' in '%1' points into %2: mark it %3")
-                         << f->getName() << recordName(f->getParent())
-                         << described(kind) << mark;
 
-                if (after.isValid()) {
-                        d << FixItHint::CreateInsertion(after, " " + mark);
+                if (!suggestionsDirectory.empty()) {
+                        SourceLocation fix = after.isValid()
+                                                     ? sm->getSpellingLoc(after)
+                                                     : SourceLocation();
+
+                        written += "F\t" + item.first + "\t" +
+                                   recordName(f->getParent()) + "\t" +
+                                   f->getName().str() + "\t" +
+                                   (handle ? "1" : "0") + "\t" +
+                                   (fix.isValid() ? pathOf(*sm, fix) : "") +
+                                   "\t" +
+                                   (fix.isValid()
+                                            ? std::to_string(sm->getFileOffset(fix))
+                                            : "-1") +
+                                   "\n";
+
+                        for (const auto &store : s.stores) {
+                                SourceLocation at = sm->getExpansionLoc(store.second);
+
+                                written += "S\t" + item.first + "\t" +
+                                           store.first + "\t" + pathOf(*sm, at) +
+                                           ":" +
+                                           std::to_string(
+                                                   sm->getExpansionLineNumber(at)) +
+                                           ":" +
+                                           std::to_string(
+                                                   sm->getExpansionColumnNumber(at)) +
+                                           "\n";
+                        }
+
+                        continue;
+                }
+
+                std::set<std::string> kinds;
+
+                for (const auto &store : s.stores) {
+                        kinds.insert(store.first);
+                }
+
+                Verdict v = verdictOf(kinds, recordName(f->getParent()),
+                                      f->getName().str(), handle, inMark,
+                                      hostMark, vocab.unmarkedIsOwner);
+
+                if (v.kind == Verdict::Mark) {
+                        auto d = diag(f->getLocation(), "%0") << v.message;
+
+                        if (after.isValid()) {
+                                d << FixItHint::CreateInsertion(after,
+                                                                " " + v.mark);
+                        }
+                } else if (v.kind != Verdict::Nothing) {
+                        diag(f->getLocation(), "%0") << v.message;
+                }
+
+                if (v.kind == Verdict::Disagree) {
+                        for (const auto &store : s.stores) {
+                                diag(store.second, "%0 here",
+                                     DiagnosticIDs::Note)
+                                        << described(store.first);
+                        }
+                }
+        }
+
+        // One file in the directory for each translation unit, named for it.
+        if (!suggestionsDirectory.empty() && sm) {
+                std::string unit =
+                        pathOf(*sm, sm->getLocForStartOfFile(sm->getMainFileID()));
+                std::string path =
+                        suggestionsDirectory + "/" +
+                        std::to_string(std::hash<std::string>{}(unit)) + ".tsv";
+                std::error_code ec =
+                        llvm::sys::fs::create_directories(suggestionsDirectory);
+                llvm::raw_fd_ostream out(path, ec);
+
+                if (ec) {
+                        llvm::errs() << "region-tidy: cannot write " << path
+                                     << ": " << ec.message() << "\n";
+                } else {
+                        out << "O\t" << inMark << "\t" << hostMark << "\t"
+                            << (vocab.unmarkedIsOwner ? "1" : "0") << "\n"
+                            << written;
                 }
         }
 
@@ -2574,6 +2682,139 @@ void UnmarkedCheck::check(const MatchFinder::MatchResult &result)
 
         diag(f->getLocation(), "'%0' in '%1' does not say where it points")
                 << f->getName() << recordName(f->getParent());
+}
+
+int mergeSuggestions(const std::string &dir, const std::string &fixes)
+{
+        struct Field {
+                std::string record, name, fixFile;
+                long long fixOffset = -1;
+                bool handle = false;
+                std::set<std::pair<std::string, std::string>> stores;
+        };
+
+        std::map<std::string, Field> fields;
+        std::string inMark = "NG_IN({})";
+        std::string hostMark = "NG_HOST";
+        bool unmarkedIsOwner = false;
+        std::error_code ec;
+
+        for (llvm::sys::fs::directory_iterator it(dir, ec), end;
+             it != end && !ec; it.increment(ec)) {
+                if (!StringRef(it->path()).ends_with(".tsv")) {
+                        continue;
+                }
+
+                auto buffer = llvm::MemoryBuffer::getFile(it->path());
+
+                if (!buffer) {
+                        continue;
+                }
+
+                SmallVector<StringRef, 64> lines;
+
+                (*buffer)->getBuffer().split(lines, '\n', -1, false);
+
+                for (StringRef line : lines) {
+                        SmallVector<StringRef, 8> c;
+
+                        line.split(c, '\t');
+
+                        if (c[0] == "O" && c.size() == 4) {
+                                inMark = c[1].str();
+                                hostMark = c[2].str();
+                                unmarkedIsOwner = c[3] == "1";
+                        } else if (c[0] == "F" && c.size() == 7) {
+                                Field &f = fields[c[1].str()];
+
+                                f.record = c[2].str();
+                                f.name = c[3].str();
+                                f.handle = c[4] == "1";
+
+                                if (!c[5].empty()) {
+                                        f.fixFile = c[5].str();
+                                        c[6].getAsInteger(10, f.fixOffset);
+                                }
+                        } else if (c[0] == "S" && c.size() == 4) {
+                                fields[c[1].str()].stores.insert(
+                                        {c[2].str(), c[3].str()});
+                        }
+                }
+        }
+
+        if (ec) {
+                llvm::errs() << "region-tidy: cannot read " << dir << ": "
+                             << ec.message() << "\n";
+                return 1;
+        }
+
+        auto quoted = [](std::string s) {
+                for (size_t at = s.find('\''); at != std::string::npos;
+                     at = s.find('\'', at + 2)) {
+                        s.insert(at, "'");
+                }
+
+                return "'" + s + "'";
+        };
+        std::string yaml;
+
+        for (const auto &[where, f] : fields) {
+                std::set<std::string> kinds;
+
+                for (const auto &store : f.stores) {
+                        kinds.insert(store.first);
+                }
+
+                Verdict v = verdictOf(kinds, f.record, f.name, f.handle, inMark,
+                                      hostMark, unmarkedIsOwner);
+
+                if (v.kind == Verdict::Nothing) {
+                        continue;
+                }
+
+                llvm::outs() << where << ": warning: " << v.message
+                             << " [regions]\n";
+
+                if (v.kind == Verdict::Disagree) {
+                        for (const auto &store : f.stores) {
+                                llvm::outs() << store.second << ": note: "
+                                             << described(store.first)
+                                             << " here\n";
+                        }
+                }
+
+                if (v.kind == Verdict::Mark && !f.fixFile.empty()) {
+                        std::string at = std::to_string(f.fixOffset);
+
+                        yaml += "  - DiagnosticName: regions\n"
+                                "    DiagnosticMessage:\n"
+                                "      Message: " + quoted(v.message) + "\n"
+                                "      FilePath: " + quoted(f.fixFile) + "\n"
+                                "      FileOffset: " + at + "\n"
+                                "      Replacements:\n"
+                                "        - FilePath: " + quoted(f.fixFile) + "\n"
+                                "          Offset: " + at + "\n"
+                                "          Length: 0\n"
+                                "          ReplacementText: " +
+                                quoted(" " + v.mark) + "\n"
+                                "    Level: Warning\n";
+                }
+        }
+
+        if (!fixes.empty()) {
+                llvm::raw_fd_ostream out(fixes, ec);
+
+                if (ec) {
+                        llvm::errs() << "region-tidy: cannot write " << fixes
+                                     << ": " << ec.message() << "\n";
+                        return 1;
+                }
+
+                out << "---\nMainSourceFile: ''\nDiagnostics:"
+                    << (yaml.empty() ? " []\n" : "\n" + yaml) << "...\n";
+        }
+
+        return 0;
 }
 
 } // namespace region_tidy

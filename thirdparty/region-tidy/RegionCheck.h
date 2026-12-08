@@ -41,6 +41,9 @@ class RegionCheck : public clang::tidy::ClangTidyCheck {
         bool suggest; // Suggest: marks for unmarked fields, as fixes
         std::string inMark; // InMark: the spelling of an in-mark, {} the region
         std::string hostMark; // HostMark
+        // SuggestionsDirectory: where each file's suggestions are written for
+        // mergeSuggestions, not reported
+        std::string suggestionsDirectory;
         Suggestions suggestions;
         std::vector<const clang::FunctionDecl *> functions; // to walk
         clang::ASTContext *astContext = nullptr;
@@ -64,5 +67,10 @@ class UnmarkedCheck : public clang::tidy::ClangTidyCheck {
         std::string projectRoot;
         std::set<std::string> seen;
 };
+
+/// The suggestions each file wrote to `dir`, merged by field and reported;
+/// their marks written to `fixes` too, if named, as clang-apply-replacements
+/// takes them.
+int mergeSuggestions(const std::string &dir, const std::string &fixes);
 
 } // namespace region_tidy
