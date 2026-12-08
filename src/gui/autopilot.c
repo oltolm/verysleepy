@@ -1,5 +1,7 @@
 // --auto: screenshots, posted mouse input, the sync handshake and the scenario thread.
+#define COBJMACROS
 #include "autopilot.h"
+#include <oleacc.h>
 #include "layout.h"
 #include "menu.h"
 #include "settings.h"
@@ -141,6 +143,45 @@ int wait_for(volatile int *counter, int n, int ms)
     for (int i = 0; i < ms / 10 && *counter < n; i++)
         Sleep(10);
     return *counter >= n;
+}
+
+typedef struct { int unnamed, total; } A11yCount;
+
+static BOOL CALLBACK a11y_one(HWND h, LPARAM lp)
+{
+    A11yCount *c = (A11yCount *)lp;
+    BUF(cls, 32);
+    buf_wrote(&cls, GetClassNameW(h, buf_room(&cls), buf_room_len(&cls)));
+    if (!IsWindowVisible(h) || str_eq(buf_str(&cls), STR(L"SysHeader32")))
+        return TRUE;   // hidden, or a list's own header, which names its columns
+    c->total++;
+    IAccessible *acc = NULL;
+    BSTR name = NULL;
+    VARIANT self = { .vt = VT_I4, .lVal = CHILDID_SELF };
+    bool named = SUCCEEDED(AccessibleObjectFromWindow(h, OBJID_CLIENT, &IID_IAccessible, (void **)&acc)) && acc &&
+                 IAccessible_get_accName(acc, self, &name) == S_OK && name && SysStringLen(name) > 0;
+    if (!named) {
+        c->unnamed++;
+        say("a11y: no name for a %.*ls, id %d", STR_ARG(buf_str(&cls)), GetDlgCtrlID(h));
+    }
+    SysFreeString(name);
+    if (acc)
+        IAccessible_Release(acc);
+    return TRUE;
+}
+
+void a11y_check(HWND root, const char *what)
+{
+    HRESULT com = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    A11yCount c = { 0, 0 };
+    if (root) {
+        a11y_one(root, (LPARAM)&c);
+        EnumChildWindows(root, a11y_one, (LPARAM)&c);
+    }
+    if (SUCCEEDED(com))
+        CoUninitialize();
+    check(root && c.unnamed == 0, "a11y: every visible window of the %s has a name (%d of %d)", what,
+          c.total - c.unnamed, c.total);
 }
 
 static int wait_dialog(int open, int ms)
@@ -598,6 +639,7 @@ DWORD WINAPI autopilot(void *arg)
     Sleep(500);
     HWND dlg = g_dialog;
     shot(dlg, STR(L"shot-about"), 0);
+    a11y_check(dlg, "About box");
 
     // Synthetic DPI changes: 1.5x the size at 144 dpi, then back to 96.
     for (int k = 0; k < 2; k++) {

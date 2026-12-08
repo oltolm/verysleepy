@@ -1,6 +1,7 @@
 // Status bar and its progress bar. The texts live here; the control gets copies for light mode
 // and accessibility, and dark mode paints from here.
 #include "statusbar.h"
+#include "ui.h"
 #include "theme.h"
 
 static HWND progress;
@@ -16,6 +17,7 @@ Err status_create(void)
                                0, 0, 0, 0, g_main, (HMENU)(INT_PTR)IDC_STATUS, inst, NULL);
     if (!g_status)
         return ERR_WIN32;
+    ui_acc_name(g_status, STR(L"Status"));
     progress = CreateWindowExW(0, PROGRESS_CLASSW, L"", WS_CHILD | PBS_SMOOTH,
                                0, 0, 0, 0, g_status, (HMENU)(INT_PTR)IDC_PROGRESS, inst, NULL);
     if (!progress)

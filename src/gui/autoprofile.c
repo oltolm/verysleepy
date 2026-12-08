@@ -104,6 +104,7 @@ void profile_autotest(void)
     check(threads && row_with(threads, 3, STR(L"main")) >= 0, "the thread names show");
     Sleep(1200);   // an update of the CPU figures
     shot(dlg, STR(L"shot-picker"), 0);
+    a11y_check(dlg, "picker");
     check(click(pane, L"Profile for set time (s)"), "the time limit check is there");
     HWND seconds = FindWindowExW(pane, NULL, WC_EDITW, NULL);
     if (seconds)
@@ -117,6 +118,7 @@ void profile_autotest(void)
     Sleep(400);
     if (cap)
         shot(cap, STR(L"shot-capture"), 0);
+    a11y_check(cap, "capture window");
     bool ended = wait_for(&g_sessions_done, sessions + 1, 30000);
     check(ended && g_session_state == SLEEPY_DONE, "the capture stops at the time limit (state %d)", g_session_state);
     check(wait_for(&g_jobs_done, jobs + 1, 30000) && g_job_result == SLEEPY_OK && g_capture,
@@ -140,6 +142,7 @@ void profile_autotest(void)
         SendMessageW(command, WM_SETTEXT, 0, (LPARAM)buf_cstr(&cmd));
     sync_ui();
     shot(launch, STR(L"shot-launch"), 0);
+    a11y_check(launch, "launch dialog");
     sessions = g_sessions_done;
     jobs = g_jobs_done;
     g_cmdline.delay_s = 60;   // as /d:60, which a launch from the picker takes too
@@ -185,6 +188,7 @@ void profile_autotest(void)
     sync_ui();
     check(click(opane, wine ? L"Dr. MinGW" : L"Wine"), "the DbgHelp engine radios are there");
     shot(opt, STR(L"shot-options"), 0);
+    a11y_check(opt, "Options dialog");
     check(click(opane, L"OK"), "OK is there");
     bool closed = wait_for(&g_options_done, done + 1, 5000);
     check(closed && g_settings.throttle == 50 && g_settings.use_wine == !wine, "OK keeps the changes (throttle %d)",

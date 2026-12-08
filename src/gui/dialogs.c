@@ -35,7 +35,7 @@ void popup(int kind, Str title, Str heading, Str body)
     HWND dlg = CreateWindowExW(0, L"VerySleepyDialog", buf_cstr(&wtitle), style, mr.left + 40, mr.top + 40, 100, 100,
                                owner, NULL, inst, NULL);
     // Sizes, fonts and positions are set by the loop below, at the popup's own DPI.
-    HWND icon = CreateWindowExW(0, WC_STATICW, L"", WS_CHILD | WS_VISIBLE | SS_ICON, 0, 0, 0, 0, dlg,
+    HWND icon = CreateWindowExW(0, WC_STATICW, L"", WS_CHILD | (kind != POPUP_INFO ? WS_VISIBLE : 0) | SS_ICON, 0, 0, 0, 0, dlg,
                                 (HMENU)(INT_PTR)IDC_POPUP_ICON, inst, NULL);
     HWND head = CreateWindowExW(0, WC_STATICW, buf_cstr(&wheading), WS_CHILD | (about ? WS_VISIBLE : 0) | SS_NOPREFIX,
                                 0, 0, 0, 0, dlg, (HMENU)(INT_PTR)IDC_POPUP_TITLE, inst, NULL);
@@ -44,6 +44,8 @@ void popup(int kind, Str title, Str heading, Str body)
                                  (HMENU)(INT_PTR)IDC_POPUP_TEXT, inst, NULL);
     HWND ok = CreateWindowExW(0, WC_BUTTONW, L"OK", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
                               0, 0, 0, 0, dlg, (HMENU)IDOK, inst, NULL);
+    if (icon)
+        ui_acc_name(icon, about ? STR(L"" APPNAME) : STR(L"Error"));
     if (!dlg || !icon || !head || !label || !ok) {
         if (dlg)
             DestroyWindow(dlg);

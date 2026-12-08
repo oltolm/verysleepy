@@ -354,6 +354,7 @@ static Err create_ui(int autorun)
                                     0, 0, 0, 0, g_main, (HMENU)(INT_PTR)(IDC_TABS + i), inst, NULL);
         if (!g_tabs[i])
             return ERR_WIN32;
+        ui_acc_name(g_tabs[i], i == 0 ? STR(L"Tab group 1") : STR(L"Tab group 2"));
     }
     e = views_create(inst);
     if (e != OK)

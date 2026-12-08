@@ -102,9 +102,9 @@ add_test(NAME rejects_run_with_attach COMMAND $<TARGET_FILE:capturetest>
   --sleepy $<TARGET_FILE:sleepy_com> --target $<TARGET_FILE:spinsleep> --mode run
   --arg /a:1 --out unused.sleepy --exit 255 --timeout 15)
 
-# The same through the new GUI's command line. --test-settings: its settings go to a test key,
+# The same through the new GUI's console build. --test-settings: its settings go to a test key,
 # removed at exit, not the user's.
-set(NG_TEST $<TARGET_FILE:capturetest> --sleepy $<TARGET_FILE:verysleepy-ng> --arg --test-settings)
+set(NG_TEST $<TARGET_FILE:capturetest> --sleepy $<TARGET_FILE:verysleepy-ng-com> --arg --test-settings)
 foreach(mode run attach)
   add_test(NAME ng_${mode}_all_threads COMMAND ${NG_TEST} --target $<TARGET_FILE:spinsleep> --arg /t:3
     --mode ${mode} --out ng_${mode}_all_threads.sleepy

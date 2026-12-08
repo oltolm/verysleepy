@@ -17,6 +17,7 @@ typedef struct {
     HWND hwnd;                      // NULL for a timer
     unsigned frame;                 // the last frame that declared it
     bool shown, enabled, multi;
+    bool blank;                     // a label without text: it keeps its place, its window hidden
     unsigned long long text_hash;   // of the text last applied
     int text_w;                     // its width in pixels; -1: measure again
     UiSize width;                   // as the last frame declared it
@@ -486,6 +487,14 @@ static void place(UiPane *p)
             int room = width - pad - x;
             int cx = w->px < room ? w->px : room > 0 ? room : 0;
             RECT at = { x, y + (row->px - h) / 2, x + cx, y + (row->px - h) / 2 + h };
+            if (w->blank) {   // a nameless window would only confuse a screen reader
+                if (dw && w->shown)
+                    dw = DeferWindowPos(dw, w->hwnd, NULL, 0, 0, 0, 0,
+                                        SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                w->shown = false;
+                x += w->px + gap;
+                continue;
+            }
             if (dw && (!w->shown || p->created || !EqualRect(&at, &w->at)))   // only what moved, appeared or reordered
                 dw = DeferWindowPos(dw, w->hwnd, after, at.left, at.top, cx, h,
                                     SWP_NOACTIVATE | SWP_SHOWWINDOW | (p->created ? 0 : SWP_NOZORDER));
@@ -609,8 +618,10 @@ void ui_label(UiPane *p, UiId id, Str text)
 {
     bool fresh;
     Widget *w = declare(p, id, W_LABEL, 0, &fresh);
-    if (w)
+    if (w) {
         apply_text(p, w, text);
+        w->blank = text.len == 0;
+    }
 }
 
 bool ui_button(UiPane *p, UiId id, Str text)

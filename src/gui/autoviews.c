@@ -1249,4 +1249,5 @@ void views_autotest(void)
     show_page(PAGE_FUNCTIONS);
 
     accessible_test();
+    a11y_check(g_main, "main window");
 }

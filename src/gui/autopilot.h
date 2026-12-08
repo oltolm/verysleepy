@@ -27,6 +27,8 @@ void menu_key(UINT vk);
 int in_menu_mode(void);
 int wait_for(volatile int *counter, int n, int ms);
 void text_of(HWND h, Buf *out);      // the window's text, replacing out (len from the call's result)
+// Checks that root and every visible window under it have an MSAA name, as a screen reader asks.
+void a11y_check(HWND root, const char *what);
 void status_of(Buf *out);            // the status bar's text, replacing out
 // The view tests: run on the scenario thread, after the open tests.
 void views_autotest(void);
