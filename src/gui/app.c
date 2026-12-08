@@ -22,7 +22,7 @@ int g_mode_forced, g_mode_cmdline;
 volatile int g_force_mode = -1;
 HWND g_main, g_status, g_overlay;
 HWND volatile g_dialog;
-HWND g_tabs[2];
+HWND g_tabs[MAX_GROUPS];
 HFONT g_font;
 int g_ticks;
 int g_ready;
@@ -169,8 +169,9 @@ int common(Msg *m)
             POINT p;
             GetCursorPos(&p);
             ScreenToClient(g_main, &p);
-            if (PtInRect(&r_splitter, p)) {
-                SetCursor(LoadCursorW(NULL, split_vertical ? IDC_SIZENS : IDC_SIZEWE));
+            int split = splitter_at(p);
+            if (split >= 0) {
+                SetCursor(LoadCursorW(NULL, nodes[split].vertical ? IDC_SIZENS : IDC_SIZEWE));
                 ui_reply(m, TRUE);
                 return 1;
             }
@@ -287,24 +288,29 @@ static Err idle(void *arg)
         POINT p = { GET_X_LPARAM(m->lp), GET_Y_LPARAM(m->lp) };
         switch (m->msg) {
         case WM_APP_DOCKKEY: {
-            // F6 / Shift+F6 cycle the focus between the groups' active pages;
-            // Ctrl+Alt+arrow along the split moves the splitter by 5% of the dock.
+            // F6 / Shift+F6 cycle the focus between the groups' active pages, as the dock shows
+            // them; Ctrl+Alt+arrow moves the splitter of the nearest split around the focused
+            // group that splits along the arrow by 5% of that split.
             int vk = (int)m->wp, back = (int)m->lp & KM_SHIFT;
             if (ngroups < 2 || GetCapture())
                 break;
+            int order[MAX_GROUPS], n = layout_order(order), cur = -1;
+            HWND focus = GetFocus();
+            for (int k = 0; k < n; k++) {
+                int i = order[k];
+                HWND pg = pages[groups[i].page[groups[i].active]].hwnd;
+                if (focus == g_tabs[i] || focus == pg || IsChild(pg, focus))
+                    cur = k;
+            }
             if (vk == VK_F6) {
-                HWND focus = GetFocus();
-                int cur = -1;
-                for (int i = 0; i < ngroups; i++) {
-                    HWND pg = pages[groups[i].page[groups[i].active]].hwnd;
-                    if (focus == g_tabs[i] || focus == pg || IsChild(pg, focus))
-                        cur = i;
-                }
-                int next = cur < 0 ? (back ? ngroups - 1 : 0) : (cur + (back ? ngroups - 1 : 1)) % ngroups;
+                int next = order[cur < 0 ? (back ? n - 1 : 0) : (cur + (back ? n - 1 : 1)) % n];
                 SetFocus(pages[groups[next].page[groups[next].active]].hwnd);
-            } else if (split_vertical ? (vk == VK_UP || vk == VK_DOWN) : (vk == VK_LEFT || vk == VK_RIGHT)) {
-                float f = split_frac + (vk == VK_LEFT || vk == VK_UP ? -0.05f : 0.05f);
-                split_frac = f < 0.1f ? 0.1f : f > 0.9f ? 0.9f : f;
+                break;
+            }
+            int split = split_around(order[cur < 0 ? 0 : cur], vk == VK_UP || vk == VK_DOWN);
+            if (split >= 0) {
+                float f = nodes[split].frac + (vk == VK_LEFT || vk == VK_UP ? -0.05f : 0.05f);
+                nodes[split].frac = f < 0.1f ? 0.1f : f > 0.9f ? 0.9f : f;
                 layout();
             }
             break;
@@ -313,10 +319,12 @@ static Err idle(void *arg)
             if (g_synthetic || (GetKeyState(VK_LBUTTON) & 0x8000))
                 drag_tab(&(TabPress){ LOWORD(m->wp), HIWORD(m->wp), p });   // m is not used after this
             break;
-        case WM_LBUTTONDOWN:
-            if (PtInRect(&r_splitter, p))
-                drag_splitter();
+        case WM_LBUTTONDOWN: {
+            int split = splitter_at(p);
+            if (split >= 0)
+                drag_splitter(split);
             break;
+        }
         }
     }
 }
@@ -349,12 +357,14 @@ static Err create_ui(int autorun)
     if (e != OK || !SetMenu(g_main, g_menu))
         return e != OK ? e : ERR_WIN32;
     dpi = GetDpiForWindow(g_main);
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < MAX_GROUPS; i++) {
         g_tabs[i] = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_CLIPSIBLINGS,
                                     0, 0, 0, 0, g_main, (HMENU)(INT_PTR)(IDC_TABS + i), inst, NULL);
         if (!g_tabs[i])
             return ERR_WIN32;
-        ui_acc_name(g_tabs[i], i == 0 ? STR(L"Tab group 1") : STR(L"Tab group 2"));
+        BUF(name, 16);
+        buf_printf(&name, "Tab group %d", i + 1);
+        ui_acc_name(g_tabs[i], buf_str(&name));
     }
     e = views_create(inst);
     if (e != OK)

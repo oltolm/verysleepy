@@ -41,6 +41,7 @@ enum {
 };
 
 enum { PAGE_FUNCTIONS, PAGE_CALLERS, PAGE_CALLEES, PAGE_CALLSTACKS, PAGE_THREADS, PAGE_SOURCE, PAGE_LOG, NPAGES };
+enum { MAX_GROUPS = 4 };   // tab groups the dock shows at most
 enum { PK_LIST, PK_TEXT, PK_PANE, PK_SOURCE };   // a list view, a read-only multi-line edit, a window holding controls (views.c), or Scintilla (source.c)
 typedef struct { Str title; HWND hwnd; int kind; } Page;
 extern Page pages[NPAGES];
@@ -51,7 +52,7 @@ extern int g_mode_cmdline;         // --light / --dark given: the Appearance set
 extern volatile int g_force_mode;  // --auto only: mode the next setting change applies, -1 for none
 extern HWND g_main, g_status, g_overlay;
 extern HWND volatile g_dialog;
-extern HWND g_tabs[2];
+extern HWND g_tabs[MAX_GROUPS];
 extern HFONT g_font;
 extern int g_ticks;                // --auto: counted by the heartbeat fiber
 extern int g_ready;

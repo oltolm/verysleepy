@@ -10,7 +10,7 @@
 HBRUSH g_br_main, g_br_edit, g_br_border, g_br_accent, g_br_hot;
 
 // Hot tab per tab control, -1 for none; passed to tab_proc as its dwRefData.
-static int tab_hot[2] = { -1, -1 };
+static int tab_hot[MAX_GROUPS] = { -1, -1, -1, -1 };
 
 int theme_system_dark(void)
 {
@@ -27,7 +27,7 @@ LRESULT CALLBACK tab_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PT
     if (!g_dark)
         return DefSubclassProc(h, m, w, l);
     int *hot = (int *)ref;
-    const Group *g = &groups[hot - tab_hot];   // the strip of group slot 0 or 1
+    const Group *g = &groups[hot - tab_hot];   // the strip of that group slot
     switch (m) {
     case WM_ERASEBKGND:
         return 1;
@@ -127,7 +127,8 @@ int theme_ctlcolor(Msg *m)
 Err theme_apply(int dark)
 {
     g_dark = dark;
-    tab_hot[0] = tab_hot[1] = -1;
+    for (int i = 0; i < MAX_GROUPS; i++)
+        tab_hot[i] = -1;
     BOOL on = dark;
     HWND dlg = g_dialog;
     const wchar_t *ctl = dark ? L"DarkMode_Explorer" : NULL;
@@ -136,7 +137,7 @@ Err theme_apply(int dark)
     menu_theme(dark);
     SetClassLongPtrW(g_main, GCLP_HBRBACKGROUND, (LONG_PTR)(dark ? g_br_main : (HBRUSH)(COLOR_BTNFACE + 1)));
     SetClassLongPtrW(g_overlay, GCLP_HBRBACKGROUND, (LONG_PTR)(dark ? g_br_accent : GetSysColorBrush(COLOR_HIGHLIGHT)));
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < MAX_GROUPS; i++)
         if (!SetWindowSubclass(g_tabs[i], tab_proc, 1, (DWORD_PTR)&tab_hot[i]))
             return ERR_WIN32;
     Err e = status_theme(dark);

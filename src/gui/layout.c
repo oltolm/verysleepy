@@ -1,4 +1,4 @@
-// Clay layout of the main window, the two-group docking state, and the drag fibers.
+// Clay layout of the main window, the docking tree, and the drag fibers.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
@@ -9,15 +9,12 @@
 #include "statusbar.h"
 #include "source.h"
 
-// Default: the lists on top, Source and Log below, as the wx window has them (Functions and
-// the details beside each other there; two groups cannot show three areas).
-Group groups[2] = { { { PAGE_FUNCTIONS, PAGE_CALLERS, PAGE_CALLEES, PAGE_CALLSTACKS, PAGE_THREADS }, 5, 0 },
-                    { { PAGE_SOURCE, PAGE_LOG }, 2, 0 } };
-int ngroups = 2;
-int split_vertical = 1;
-float split_frac = 0.62f;
+Group groups[MAX_GROUPS];
+int ngroups;
+Node nodes[MAX_NODES];
+int nnodes, root;
 
-RECT r_dock, r_splitter, r_group[2], r_tabs[2];
+RECT r_dock, r_node[MAX_NODES], r_splitter[MAX_NODES], r_group[MAX_GROUPS], r_tabs[MAX_GROUPS];
 
 
 static void clay_error(Clay_ErrorData e)
@@ -27,6 +24,7 @@ static void clay_error(Clay_ErrorData e)
 
 Err layout_init(void)
 {
+    layout_reset();
     Clay_SetMaxElementCount(64);
     uint32_t need = Clay_MinMemorySize();
     void *mem = VirtualAlloc(NULL, need, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
@@ -39,7 +37,7 @@ Err layout_init(void)
 
 void sync_tabs(void)
 {
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < MAX_GROUPS; i++) {
         TabCtrl_DeleteAllItems(g_tabs[i]);
         if (i >= ngroups)
             continue;
@@ -71,6 +69,34 @@ static HDWP hide(HDWP dw, HWND h)
                           SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_HIDEWINDOW);
 }
 
+// A node and what is under it, sized by its split.
+static void declare(int n, Clay_Sizing sizing)
+{
+    const Node *nd = &nodes[n];
+    if (nd->group >= 0) {
+        int i = nd->group;
+        CLAY({ .id = CLAY_IDI("group", i), .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = sizing } }) {
+            CLAY({ .id = CLAY_IDI("tabs", i),
+                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(S(26)) } } }) {}
+            CLAY({ .id = CLAY_IDI("page", i),
+                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } } }) {}
+        }
+        return;
+    }
+    Clay_Sizing first = { CLAY_SIZING_PERCENT(nd->frac), CLAY_SIZING_GROW(0) };
+    Clay_Sizing bar = { CLAY_SIZING_FIXED(S(6)), CLAY_SIZING_GROW(0) };
+    if (nd->vertical) {
+        first = (Clay_Sizing){ first.height, first.width };
+        bar = (Clay_Sizing){ bar.height, bar.width };
+    }
+    CLAY({ .id = CLAY_IDI("node", n),
+           .layout = { .layoutDirection = nd->vertical ? CLAY_TOP_TO_BOTTOM : CLAY_LEFT_TO_RIGHT, .sizing = sizing } }) {
+        declare(nd->first, first);
+        CLAY({ .id = CLAY_IDI("splitter", n), .layout = { .sizing = bar } }) {}
+        declare(nd->second, (Clay_Sizing){ CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) });
+    }
+}
+
 // The whole layout is declared again from state; native windows follow it.
 void layout(void)
 {
@@ -83,27 +109,8 @@ void layout(void)
     CLAY({ .id = CLAY_ID("root"),
            .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM,
                        .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } } }) {
-        CLAY({ .id = CLAY_ID("dock"),
-               .layout = { .layoutDirection = split_vertical ? CLAY_TOP_TO_BOTTOM : CLAY_LEFT_TO_RIGHT,
-                           .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } } }) {
-            for (int i = 0; i < ngroups; i++) {
-                Clay_SizingAxis along = ngroups == 2 && i == 0 ? CLAY_SIZING_PERCENT(split_frac) : CLAY_SIZING_GROW(0);
-                Clay_Sizing bar = { CLAY_SIZING_FIXED(S(6)), CLAY_SIZING_GROW(0) };
-                Clay_Sizing grp = { along, CLAY_SIZING_GROW(0) };
-                if (split_vertical) {
-                    bar = (Clay_Sizing){ bar.height, bar.width };
-                    grp = (Clay_Sizing){ grp.height, grp.width };
-                }
-                if (i == 1)
-                    CLAY({ .id = CLAY_ID("splitter"), .layout = { .sizing = bar } }) {}
-                CLAY({ .id = CLAY_IDI("group", i),
-                       .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = grp } }) {
-                    CLAY({ .id = CLAY_IDI("tabs", i),
-                           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(S(26)) } } }) {}
-                    CLAY({ .id = CLAY_IDI("page", i),
-                           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } } }) {}
-                }
-            }
+        CLAY({ .id = CLAY_ID("dock"), .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } } }) {
+            declare(root, (Clay_Sizing){ CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) });
         }
         CLAY({ .id = CLAY_ID("status"),
                .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(S(24)) } } }) {}
@@ -111,10 +118,14 @@ void layout(void)
     Clay_EndLayout();
 
     r_dock = rect_of(CLAY_ID("dock"));
-    r_splitter = ngroups == 2 ? rect_of(CLAY_ID("splitter")) : (RECT){ 0, 0, 0, 0 };
+    for (int n = 0; n < MAX_NODES; n++) {
+        bool split = n < nnodes && nodes[n].group < 0;
+        r_node[n] = split ? rect_of(CLAY_IDI("node", n)) : (RECT){ 0, 0, 0, 0 };
+        r_splitter[n] = split ? rect_of(CLAY_IDI("splitter", n)) : (RECT){ 0, 0, 0, 0 };
+    }
     HDWP dw = BeginDeferWindowPos(16);
     dw = place(dw, g_status, rect_of(CLAY_ID("status")));
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < MAX_GROUPS; i++) {
         if (i < ngroups) {
             r_group[i] = rect_of(CLAY_IDI("group", i));
             r_tabs[i] = rect_of(CLAY_IDI("tabs", i));
@@ -153,94 +164,251 @@ void layout_show_page(int page)
         }
 }
 
+// ---- The tree --------------------------------------------------------------
+
+static int leaf_of(int group)
+{
+    for (int n = 0; n < nnodes; n++)
+        if (nodes[n].group == group)
+            return n;
+    return -1;
+}
+
+static int parent_of(int node)
+{
+    for (int n = 0; n < nnodes; n++)
+        if (nodes[n].group < 0 && (nodes[n].first == node || nodes[n].second == node))
+            return n;
+    return -1;
+}
+
+static int order_under(int n, int order[MAX_GROUPS], int k)
+{
+    if (nodes[n].group >= 0) {
+        order[k] = nodes[n].group;
+        return k + 1;
+    }
+    return order_under(nodes[n].second, order, order_under(nodes[n].first, order, k));
+}
+
+int layout_order(int order[MAX_GROUPS])
+{
+    return order_under(root, order, 0);
+}
+
+int splitter_at(POINT p)
+{
+    for (int n = 0; n < nnodes; n++)
+        if (nodes[n].group < 0 && PtInRect(&r_splitter[n], p))
+            return n;
+    return -1;
+}
+
+int split_around(int group, int vertical)
+{
+    int n = parent_of(leaf_of(group));
+    while (n >= 0 && nodes[n].vertical != vertical)
+        n = parent_of(n);
+    return n;
+}
+
+// The last node moves into the freed one, so nodes[0..nnodes) stay in use.
+static void free_node(int n)
+{
+    int last = --nnodes;
+    if (n == last)
+        return;
+    nodes[n] = nodes[last];
+    for (int k = 0; k < nnodes; k++)
+        if (nodes[k].group < 0) {
+            if (nodes[k].first == last)
+                nodes[k].first = n;
+            if (nodes[k].second == last)
+                nodes[k].second = n;
+        }
+    if (root == last)
+        root = n;
+}
+
+// An empty group goes, and its split with it: the other side takes the split's place.
+static void remove_group(int group)
+{
+    int leaf = leaf_of(group), parent = parent_of(leaf);
+    int other = nodes[parent].first == leaf ? nodes[parent].second : nodes[parent].first;
+    nodes[parent] = nodes[other];
+    free_node(leaf > other ? leaf : other);
+    free_node(leaf > other ? other : leaf);
+    int last = --ngroups;
+    if (group != last) {
+        groups[group] = groups[last];
+        nodes[leaf_of(last)].group = group;
+    }
+}
+
 // ---- Layout string ---------------------------------------------------------
 
-// Layout string: <H|V><d.dd>|<group>[|<group>] where H is side by side, V stacked, d.dd the
-// split fraction (0.10-0.90), and a group is page titles separated by commas, the active one
-// followed by '*'. Example: V0.62|Functions,Callers*|Source,Log*. Every page appears exactly once.
-// It is stored in the registry (settings.c) under its own value, written on exit.
+// Layout string: a node, which is a split <H|V><d.dd>(<node>|<node>), H side by side and V
+// stacked, d.dd the first node's share (0.10-0.90); or a group, page titles separated by commas,
+// the active one followed by '*'. Example: V0.67(H0.67(Functions*|Callers*,Callees)|Source*,Log).
+// Every page appears exactly once. It is stored in the registry (settings.c) under its own value,
+// written on exit.
 
-void layout_reset(void)
+static void format_node(Buf *out, int n)
 {
-    groups[0] = (Group){ { PAGE_FUNCTIONS, PAGE_CALLERS, PAGE_CALLEES, PAGE_CALLSTACKS, PAGE_THREADS }, 5, 0 };
-    groups[1] = (Group){ { PAGE_SOURCE, PAGE_LOG }, 2, 0 };
-    ngroups = 2;
-    split_vertical = 1;
-    split_frac = 0.62f;
+    const Node *nd = &nodes[n];
+    if (nd->group < 0) {
+        int hund = (int)(nd->frac * 100 + 0.5f);
+        buf_printf(out, "%c%d.%02d(", nd->vertical ? 'V' : 'H', hund / 100, hund % 100);
+        format_node(out, nd->first);
+        buf_putc(out, L'|');
+        format_node(out, nd->second);
+        buf_putc(out, L')');
+        return;
+    }
+    const Group *g = &groups[nd->group];
+    for (int j = 0; j < g->n; j++) {
+        if (j)
+            buf_putc(out, L',');
+        buf_put(out, pages[g->page[j]].title);
+        if (j == g->active)
+            buf_putc(out, L'*');
+    }
 }
 
 Err layout_format(Buf *out)
 {
-    int hund = (int)(split_frac * 100 + 0.5f);
     buf_clear(out);
-    buf_printf(out, "%c%d.%02d", split_vertical ? 'V' : 'H', hund / 100, hund % 100);
-    for (int i = 0; i < ngroups; i++)
-        for (int j = 0; j < groups[i].n; j++) {
-            buf_putc(out, j == 0 ? L'|' : L',');
-            buf_put(out, pages[groups[i].page[j]].title);
-            if (j == groups[i].active)
-                buf_putc(out, L'*');
-        }
+    format_node(out, root);
     return buf_err(out);
+}
+
+typedef struct {
+    Str s;
+    int at;
+    Group groups[MAX_GROUPS];
+    Node nodes[MAX_NODES];
+    int ngroups, nnodes, seen[NPAGES];
+} Parse;
+
+static bool digit(wchar_t c)
+{
+    return c >= L'0' && c <= L'9';
+}
+
+// The node at p->at, added to p; -1 when the string is not one.
+static int parse_node(Parse *p)
+{
+    Str s = p->s;
+    int i = p->at;
+    if (p->nnodes == MAX_NODES)
+        return -1;
+    if (i + 6 <= s.len && (s.chars[i] == L'H' || s.chars[i] == L'V') && digit(s.chars[i + 1]) &&
+        s.chars[i + 2] == L'.' && digit(s.chars[i + 3]) && digit(s.chars[i + 4]) && s.chars[i + 5] == L'(') {
+        int hund = (s.chars[i + 1] - L'0') * 100 + (s.chars[i + 3] - L'0') * 10 + (s.chars[i + 4] - L'0');
+        if (hund < 10 || hund > 90)
+            return -1;
+        int n = p->nnodes++;
+        p->at = i + 6;
+        int first = parse_node(p);
+        if (first < 0 || p->at >= s.len || s.chars[p->at] != L'|')
+            return -1;
+        p->at++;
+        int second = parse_node(p);
+        if (second < 0 || p->at >= s.len || s.chars[p->at] != L')')
+            return -1;
+        p->at++;
+        p->nodes[n] = (Node){ -1, s.chars[i] == L'V', hund / 100.0f, first, second };
+        return n;
+    }
+    if (p->ngroups == MAX_GROUPS)
+        return -1;
+    Group *g = &p->groups[p->ngroups];
+    *g = (Group){ { 0 }, 0, -1 };
+    for (;;) {
+        int start = i;
+        while (i < s.len && s.chars[i] != L',' && s.chars[i] != L'|' && s.chars[i] != L'*' && s.chars[i] != L'(' &&
+               s.chars[i] != L')')
+            i++;
+        Str name = str_sub(s, start, i - start);
+        int page = 0;
+        while (page < NPAGES && !str_eq(pages[page].title, name))
+            page++;
+        if (page == NPAGES || p->seen[page]++)
+            return -1;
+        if (i < s.len && s.chars[i] == L'*') {
+            if (g->active >= 0)
+                return -1;
+            g->active = g->n;
+            i++;
+        }
+        g->page[g->n++] = page;
+        if (i < s.len && s.chars[i] == L',') {
+            i++;
+            continue;
+        }
+        break;
+    }
+    if (g->active < 0)
+        return -1;
+    p->at = i;
+    int n = p->nnodes++;
+    p->nodes[n] = (Node){ .group = p->ngroups++ };
+    return n;
 }
 
 Err layout_parse(Str s)
 {
-    if (s.len < 7 || (s.chars[0] != L'H' && s.chars[0] != L'V') || s.chars[2] != L'.' || s.chars[5] != L'|')
+    Parse p = { .s = s };
+    if (parse_node(&p) != 0 || p.at != s.len)
         return ERR_FORMAT;
-    if (s.chars[1] < L'0' || s.chars[1] > L'9' || s.chars[3] < L'0' || s.chars[3] > L'9' ||
-        s.chars[4] < L'0' || s.chars[4] > L'9')
-        return ERR_FORMAT;
-    int hund = (s.chars[1] - L'0') * 100 + (s.chars[3] - L'0') * 10 + (s.chars[4] - L'0');
-    if (hund < 10 || hund > 90)
-        return ERR_FORMAT;
-
-    Group g[2] = { { { 0 }, 0, -1 }, { { 0 }, 0, -1 } };
-    int ng = 0, seen[NPAGES] = { 0 };
-    int i = 6;
-    for (;;) {
-        if (ng == 2)
+    for (int page = 0; page < NPAGES; page++)
+        if (!p.seen[page])
             return ERR_FORMAT;
-        for (;;) {
-            int start = i;
-            while (i < s.len && s.chars[i] != L',' && s.chars[i] != L'|' && s.chars[i] != L'*')
-                i++;
-            Str name = str_sub(s, start, i - start);
-            int p = 0;
-            while (p < NPAGES && !str_eq(pages[p].title, name))
-                p++;
-            if (p == NPAGES || seen[p]++)
-                return ERR_FORMAT;
-            if (i < s.len && s.chars[i] == L'*') {
-                if (g[ng].active >= 0)
-                    return ERR_FORMAT;
-                g[ng].active = g[ng].n;
-                i++;
-            }
-            g[ng].page[g[ng].n++] = p;
-            if (i < s.len && s.chars[i] == L',') {
-                i++;
-                continue;
-            }
-            break;
-        }
-        if (g[ng++].active < 0)
-            return ERR_FORMAT;
-        if (i == s.len)
-            break;
-        if (s.chars[i] != L'|')
-            return ERR_FORMAT;
-        i++;
-    }
-    for (int p = 0; p < NPAGES; p++)
-        if (!seen[p])
-            return ERR_FORMAT;
-    groups[0] = g[0];
-    groups[1] = ng == 2 ? g[1] : (Group){ { 0 }, 0, 0 };
-    ngroups = ng;
-    split_vertical = s.chars[0] == L'V';
-    split_frac = hund / 100.0f;
+    mem_copy(groups, p.groups, sizeof groups);
+    mem_copy(nodes, p.nodes, sizeof nodes);
+    ngroups = p.ngroups;
+    nnodes = p.nnodes;
+    root = 0;
     return OK;
+}
+
+// A layout as code: TABS a group of pages, the first in front; BESIDE and STACKED two nodes,
+// the first taking frac of the length.
+typedef struct Dock {
+    int vertical;
+    float frac;
+    const struct Dock *first, *second;
+    int page[NPAGES], n;
+} Dock;
+#define TABS(...) (&(const Dock){ .page = { __VA_ARGS__ }, .n = sizeof((int[]){ __VA_ARGS__ }) / sizeof(int) })
+#define BESIDE(f, a, b) (&(const Dock){ .frac = (f), .first = (a), .second = (b) })
+#define STACKED(f, a, b) (&(const Dock){ .vertical = 1, .frac = (f), .first = (a), .second = (b) })
+
+// wx's: Functions beside the details, over Source and Log.
+static const Dock *const default_layout =
+    STACKED(0.67f, BESIDE(0.67f, TABS(PAGE_FUNCTIONS), TABS(PAGE_CALLERS, PAGE_CALLEES, PAGE_CALLSTACKS, PAGE_THREADS)),
+            TABS(PAGE_SOURCE, PAGE_LOG));
+
+static int build(const Dock *d)
+{
+    int n = nnodes++;
+    if (!d->first) {
+        Group *g = &groups[ngroups];
+        *g = (Group){ .n = d->n };
+        for (int j = 0; j < d->n; j++)
+            g->page[j] = d->page[j];
+        nodes[n] = (Node){ .group = ngroups++ };
+        return n;
+    }
+    int first = build(d->first), second = build(d->second);
+    nodes[n] = (Node){ -1, d->vertical, d->frac, first, second };
+    return n;
+}
+
+void layout_reset(void)
+{
+    ngroups = nnodes = 0;
+    root = build(default_layout);
 }
 
 Err layout_restore(Str s)
@@ -256,7 +424,8 @@ Err layout_restore(Str s)
 enum { DROP_NONE, DROP_INTO, DROP_SPLIT, DROP_REORDER };
 enum { EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, EDGE_BOTTOM };
 
-// REORDER: insert before tab pos of group slot; r is the insertion marker.
+// REORDER: insert before tab pos of group slot; r is the insertion marker. SPLIT: a new group
+// at that edge of group slot.
 typedef struct {
     int kind, slot, edge, pos;
     RECT r;
@@ -292,18 +461,9 @@ static Drop drop_at(POINT p, int src)
         RECT g = r_group[i];
         if (!PtInRect(&g, p))
             continue;
-        if (ngroups == 2) {
-            if (i != src) {
-                d.kind = DROP_INTO;
-                d.slot = i;
-                d.r = g;
-            }
-            return d;
-        }
-        if (groups[src].n < 2)
-            return d;
         int w = g.right - g.left, h = g.bottom - g.top;
         d.r = g;
+        d.slot = i;
         if (p.x < g.left + w / 4) {
             d.edge = EDGE_LEFT;
             d.r.right = g.left + w / 2;
@@ -317,9 +477,15 @@ static Drop drop_at(POINT p, int src)
             d.edge = EDGE_BOTTOM;
             d.r.top = g.top + h / 2;
         } else {
+            // The middle: into the group, unless it is the one the tab comes from.
+            d.r = g;
+            if (i != src)
+                d.kind = DROP_INTO;
             return d;
         }
-        d.kind = DROP_SPLIT;
+        // An edge: a new group there, if there is room for one and the tab leaves one behind.
+        if (ngroups < MAX_GROUPS && (i != src || groups[src].n > 1))
+            d.kind = DROP_SPLIT;
         return d;
     }
     return d;
@@ -346,23 +512,18 @@ static void apply_drop(int src, int idx, Drop d)
         t->n++;
         t->active = pos;
     } else {
-        Group fresh = { { page }, 1, 0 };
-        split_vertical = d.edge == EDGE_TOP || d.edge == EDGE_BOTTOM;
-        split_frac = 0.5f;
-        if (d.edge == EDGE_LEFT || d.edge == EDGE_TOP) {
-            groups[1] = groups[0];
-            groups[0] = fresh;
-        } else {
-            groups[1] = fresh;
-        }
-        ngroups = 2;
+        // The target's leaf becomes a split of it and the new group.
+        int leaf = leaf_of(d.slot), fresh = ngroups++;
+        int kept = nnodes++, added = nnodes++;
+        bool before = d.edge == EDGE_LEFT || d.edge == EDGE_TOP;
+        groups[fresh] = (Group){ { page }, 1, 0 };
+        nodes[kept] = nodes[leaf];
+        nodes[added] = (Node){ .group = fresh };
+        nodes[leaf] = (Node){ -1, d.edge == EDGE_TOP || d.edge == EDGE_BOTTOM, 0.5f, before ? added : kept,
+                              before ? kept : added };
     }
-    if (groups[0].n == 0) {
-        groups[0] = groups[1];
-        ngroups = 1;
-    } else if (ngroups == 2 && groups[1].n == 0) {
-        ngroups = 1;
-    }
+    if (groups[src].n == 0)
+        remove_group(src);
     sync_tabs();
     layout();
 }
@@ -420,8 +581,8 @@ void drag_tab(const TabPress *p)
         SetFocus(focus);
 }
 
-// Move the splitter with the mouse until the button comes up.
-void drag_splitter(void)
+// Move a split's splitter with the mouse until the button comes up.
+void drag_splitter(int split)
 {
     SetCapture(g_main);
     const Want wants[] = {
@@ -434,10 +595,12 @@ void drag_splitter(void)
         if (!m || m->msg != WM_MOUSEMOVE)
             break;
         POINT p = { GET_X_LPARAM(m->lp), GET_Y_LPARAM(m->lp) };
-        float len = split_vertical ? r_dock.bottom - r_dock.top : r_dock.right - r_dock.left;
-        float at = split_vertical ? p.y - r_dock.top : p.x - r_dock.left;
-        split_frac = at / len < 0.1f ? 0.1f : at / len > 0.9f ? 0.9f : at / len;
-        SetCursor(LoadCursorW(NULL, split_vertical ? IDC_SIZENS : IDC_SIZEWE));
+        Node *nd = &nodes[split];
+        RECT r = r_node[split];
+        float len = nd->vertical ? r.bottom - r.top : r.right - r.left;
+        float at = nd->vertical ? p.y - r.top : p.x - r.left;
+        nd->frac = at / len < 0.1f ? 0.1f : at / len > 0.9f ? 0.9f : at / len;
+        SetCursor(LoadCursorW(NULL, nd->vertical ? IDC_SIZENS : IDC_SIZEWE));
         layout();
     }
     if (GetCapture() == g_main)
