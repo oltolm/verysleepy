@@ -1,0 +1,3 @@
+region-tidy from ngapi 4143294 (2026-12-04), third_party/region-tidy.
+Modified: a configurable vocabulary (ArenaType, ScopeType, ScratchBegin,
+EmptyingFunctions, VendorDirectory), regions.Suggest and UnmarkedIsOwner.

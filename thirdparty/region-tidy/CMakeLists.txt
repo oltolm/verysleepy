@@ -1,0 +1,165 @@
+# region-tidy, the region checker (CODING 5): its own project, built with
+# the clang it checks for, against that clang's libraries.
+#
+#   cmake -S third_party/region-tidy -B build/region-tidy -G Ninja \
+#         -DCMAKE_CXX_COMPILER=C:/msys64/clang64/bin/clang++.exe
+#   cmake --build build/region-tidy
+cmake_minimum_required(VERSION 3.20)
+project(region-tidy CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(Clang REQUIRED CONFIG)
+
+add_executable(region-tidy main.cpp RegionCheck.cpp)
+target_include_directories(region-tidy PRIVATE ${CLANG_INCLUDE_DIRS}
+                                            ${LLVM_INCLUDE_DIRS})
+target_compile_options(region-tidy PRIVATE -fno-rtti -Wall -Wextra)
+target_link_libraries(region-tidy PRIVATE clangTidyMain clangTidy clangTidyUtils)
+
+include(CTest)
+
+if(BUILD_TESTING)
+    set(REGION_TIDY_TEST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/test/project")
+    set(REGION_TIDY_TEST_CONFIG
+        "--config={CheckOptions: [{key: regions-unmarked.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}")
+
+    add_test(NAME root_checks_inside
+        COMMAND region-tidy "--checks=-*,regions-unmarked"
+                "${REGION_TIDY_TEST_CONFIG}"
+                "${REGION_TIDY_TEST_ROOT}/unmarked.c" -- -std=c11)
+    set_tests_properties(root_checks_inside PROPERTIES
+        PASS_REGULAR_EXPRESSION "does not say where it points")
+
+    add_test(NAME batch_checks_arena
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+                "${REGION_TIDY_TEST_ROOT}/batch_wrong.c" -- -std=c11)
+    set_tests_properties(batch_checks_arena PROPERTIES
+        PASS_REGULAR_EXPRESSION "marked as in.*but is made")
+
+    # A scope on the arena a field is kept in is reported; one on an arena
+    # nothing is kept in is not.
+    add_test(NAME scope_checks_kept
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+                "${REGION_TIDY_TEST_ROOT}/scope_wrong.c" -- -std=c11)
+    set_tests_properties(scope_checks_kept PROPERTIES
+        PASS_REGULAR_EXPRESSION "scope_wrong.c:28:[0-9]+: warning: a scratch scope on .*'owner.log' is kept"
+        FAIL_REGULAR_EXPRESSION "scope_wrong.c:37:")
+
+    add_test(NAME provenance_checks_instances
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+                "${REGION_TIDY_TEST_ROOT}/provenance_wrong.c" -- -std=c11)
+    set_tests_properties(provenance_checks_instances PROPERTIES
+        PASS_REGULAR_EXPRESSION "provenance_wrong.c:33:19: warning:.*'to.arena'.*'from.arena'"
+        FAIL_REGULAR_EXPRESSION "provenance_wrong.c:37:")
+
+    add_test(NAME provenance_checks_conditional_join
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+                "${REGION_TIDY_TEST_ROOT}/provenance_wrong.c" -- -std=c11)
+    set_tests_properties(provenance_checks_conditional_join PROPERTIES
+        PASS_REGULAR_EXPRESSION "provenance_wrong.c:49:19: warning:.*context.*tick")
+
+    add_test(NAME provenance_checks_branch_join
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+                "${REGION_TIDY_TEST_ROOT}/provenance_wrong.c" -- -std=c11)
+    set_tests_properties(provenance_checks_branch_join PROPERTIES
+        PASS_REGULAR_EXPRESSION "provenance_wrong.c:66:19: warning:.*context.*tick")
+
+    add_test(NAME provenance_rejects_unknown
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+                "${REGION_TIDY_TEST_ROOT}/provenance_wrong.c" -- -std=c11)
+    set_tests_properties(provenance_rejects_unknown PROPERTIES
+        PASS_REGULAR_EXPRESSION "provenance_wrong.c:25:19: warning: cannot place memory stored in 'value'")
+
+    # A marked local is held to its mark at each value given it.
+    add_test(NAME provenance_checks_marked_local
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+                "${REGION_TIDY_TEST_ROOT}/provenance_wrong.c" -- -std=c11)
+    set_tests_properties(provenance_checks_marked_local PROPERTIES
+        PASS_REGULAR_EXPRESSION "provenance_wrong.c:76:[0-9]+: warning: 'value' says it points into.*context.*tick")
+
+    # An element of a marked array field is where the mark says.
+    add_test(NAME provenance_places_marked_element
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+                "${REGION_TIDY_TEST_ROOT}/provenance_wrong.c" -- -std=c11)
+    set_tests_properties(provenance_places_marked_element PROPERTIES
+        PASS_REGULAR_EXPRESSION "provenance_wrong.c:25:"
+        FAIL_REGULAR_EXPRESSION "provenance_wrong.c:89:")
+
+    add_test(NAME root_ignores_outside
+        COMMAND region-tidy "--checks=-*,regions-unmarked"
+                "--warnings-as-errors=regions*"
+                "--config={CheckOptions: [{key: regions-unmarked.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}/elsewhere'}]}"
+                "${REGION_TIDY_TEST_ROOT}/unmarked.c" -- -std=c11)
+
+    add_test(NAME root_ignores_third_party
+        COMMAND region-tidy "--checks=-*,regions-unmarked"
+                "--warnings-as-errors=regions*" "${REGION_TIDY_TEST_CONFIG}"
+                "${REGION_TIDY_TEST_ROOT}/third_party/unmarked.c" -- -std=c11)
+
+    # A project's own names (vocabulary.c): its arena type, held by value
+    # too, its scope struct and its scratch.
+    set(REGION_TIDY_VOCABULARY
+        "{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}, {key: regions-unmarked.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}, {key: ArenaType, value: Arena}, {key: ScopeType, value: ArenaScope}, {key: ScratchBegin, value: scratch_begin}")
+
+    # Suggest: a mark for each unmarked field whose stores agree.
+    add_test(NAME suggest_own_region
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [${REGION_TIDY_VOCABULARY}, {key: regions.Suggest, value: true}]}"
+                "${REGION_TIDY_TEST_ROOT}/vocabulary.c" -- -std=c11)
+    set_tests_properties(suggest_own_region PROPERTIES
+        PASS_REGULAR_EXPRESSION "vocabulary.c:27:[0-9]+: warning: 'name' in 'model' points into its struct's own region 'arena': mark it NG_IN\\(arena\\)")
+
+    add_test(NAME suggest_owner
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [${REGION_TIDY_VOCABULARY}, {key: regions.Suggest, value: true}]}"
+                "${REGION_TIDY_TEST_ROOT}/vocabulary.c" -- -std=c11)
+    set_tests_properties(suggest_owner PROPERTIES
+        PASS_REGULAR_EXPRESSION "vocabulary.c:30:[0-9]+: warning: 'tail' in 'model' points into wherever its holder is")
+
+    add_test(NAME suggest_disagreement
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [${REGION_TIDY_VOCABULARY}, {key: regions.Suggest, value: true}]}"
+                "${REGION_TIDY_TEST_ROOT}/vocabulary.c" -- -std=c11)
+    set_tests_properties(suggest_disagreement PROPERTIES
+        PASS_REGULAR_EXPRESSION "vocabulary.c:29:[0-9]+: warning: stores into 'label' in 'model' do not agree")
+
+    # The scope struct and the scratch are scopes: their memory stays in.
+    add_test(NAME vocabulary_scope_struct
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [${REGION_TIDY_VOCABULARY}]}"
+                "${REGION_TIDY_TEST_ROOT}/vocabulary.c" -- -std=c11)
+    set_tests_properties(vocabulary_scope_struct PROPERTIES
+        PASS_REGULAR_EXPRESSION "vocabulary.c:65:[0-9]+: warning: hands what a scratch scope holds out through 'h'")
+
+    add_test(NAME vocabulary_scratch_begin
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [${REGION_TIDY_VOCABULARY}]}"
+                "${REGION_TIDY_TEST_ROOT}/vocabulary.c" -- -std=c11)
+    set_tests_properties(vocabulary_scratch_begin PROPERTIES
+        PASS_REGULAR_EXPRESSION "vocabulary.c:73:[0-9]+: warning: hands what a scratch scope holds out through 'h'")
+
+    # UnmarkedIsOwner: an unmarked field is its holder's, and checked so.
+    add_test(NAME unmarked_is_owner_checks
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [${REGION_TIDY_VOCABULARY}, {key: UnmarkedIsOwner, value: true}]}"
+                "${REGION_TIDY_TEST_ROOT}/vocabulary.c" -- -std=c11)
+    set_tests_properties(unmarked_is_owner_checks PROPERTIES
+        PASS_REGULAR_EXPRESSION "vocabulary.c:54:[0-9]+: warning: 'head' is in the param:a's region, but is given memory in the param:b's region"
+        FAIL_REGULAR_EXPRESSION "vocabulary.c:(2[6-9]|3[0-9]|4[0-9]):")
+
+    add_test(NAME unmarked_is_owner_quiet
+        COMMAND region-tidy "--checks=-*,regions-unmarked"
+                "--warnings-as-errors=regions*"
+                "--config={CheckOptions: [${REGION_TIDY_VOCABULARY}, {key: UnmarkedIsOwner, value: true}]}"
+                "${REGION_TIDY_TEST_ROOT}/vocabulary.c" -- -std=c11)
+endif()

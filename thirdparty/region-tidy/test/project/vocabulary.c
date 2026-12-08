@@ -1,0 +1,74 @@
+// A project with its own names: an Arena held by value, a scope struct, a
+// scratch that begins into a struct. No marks: the checker suggests them.
+typedef struct Arena {
+        int used;
+} Arena;
+
+void *arena_push(Arena *a, unsigned long size, unsigned long align);
+
+typedef struct {
+        Arena *a;
+        unsigned long mark;
+} ArenaScope;
+
+typedef struct Scratch {
+        Arena *arena;
+        unsigned long mark;
+} Scratch;
+
+int scratch_begin(Arena *const *conflicts, int count, Scratch *out);
+
+struct node {
+        struct node *next;
+};
+
+struct model {
+        Arena arena; // its own region, being held by value
+        char *name; // from its own arena
+        struct node *head; // from where the model is, and elsewhere
+        char *label; // from both
+        struct node *tail; // from where the model is
+};
+
+struct model *model_new(Arena *a)
+{
+        struct model *m = arena_push(a, sizeof *m, 8);
+
+        m->name = arena_push(&m->arena, 16, 1);
+        m->head = arena_push(a, sizeof *m->head, 8);
+        m->label = arena_push(&m->arena, 4, 1);
+        m->tail = arena_push(a, sizeof *m->tail, 8);
+        return m;
+}
+
+void model_relabel(struct model *m, Arena *other)
+{
+        m->label = arena_push(other, 4, 1);
+}
+
+// Held in a, given memory in b.
+void model_wrong(Arena *a, Arena *b)
+{
+        struct model *m = arena_push(a, sizeof *m, 8);
+
+        m->head = arena_push(b, sizeof *m->head, 8);
+}
+
+struct holder {
+        char *keep;
+};
+
+void scoped(struct holder *h, Arena *a)
+{
+        ArenaScope s = {a, 0};
+
+        h->keep = arena_push(a, 4, 1);
+}
+
+void scratched(struct holder *h)
+{
+        Scratch sc = {0};
+
+        scratch_begin(0, 0, &sc);
+        h->keep = arena_push(sc.arena, 4, 1);
+}

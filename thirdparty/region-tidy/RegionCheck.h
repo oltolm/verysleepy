@@ -1,0 +1,61 @@
+#pragma once
+
+#include "clang-tidy/ClangTidyCheck.h"
+
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace region_tidy {
+
+/// The stores seen into one unmarked field, keyed by where it is spelled:
+/// each with the mark it would want.
+struct FieldSuggestions {
+        const clang::FieldDecl *field = nullptr;
+        std::vector<std::pair<std::string, clang::SourceLocation>> stores;
+};
+
+using Suggestions = std::map<std::string, FieldSuggestions>;
+
+/// A pointer stored where it can outlive what it points into (CODING 5).
+class RegionCheck : public clang::tidy::ClangTidyCheck {
+      public:
+        RegionCheck(llvm::StringRef name, clang::tidy::ClangTidyContext *context);
+
+        void registerMatchers(clang::ast_matchers::MatchFinder *finder) override;
+        void check(const clang::ast_matchers::MatchFinder::MatchResult &result)
+                override;
+        void storeOptions(clang::tidy::ClangTidyOptions::OptionMap &options)
+                override;
+        void onEndOfTranslationUnit() override;
+
+      private:
+        std::string projectRoot;
+        bool suggest; // Suggest: marks for unmarked fields, as fixes
+        std::string inMark; // InMark: the spelling of an in-mark, {} the region
+        std::string hostMark; // HostMark
+        Suggestions suggestions;
+        const clang::SourceManager *sm = nullptr;
+        clang::LangOptions langOpts;
+};
+
+/// A pointer or container field that does not say where it points.
+class UnmarkedCheck : public clang::tidy::ClangTidyCheck {
+      public:
+        UnmarkedCheck(llvm::StringRef name,
+                      clang::tidy::ClangTidyContext *context);
+
+        void registerMatchers(clang::ast_matchers::MatchFinder *finder) override;
+        void check(const clang::ast_matchers::MatchFinder::MatchResult &result)
+                override;
+        void storeOptions(clang::tidy::ClangTidyOptions::OptionMap &options)
+                override;
+
+      private:
+        std::string projectRoot;
+        std::set<std::string> seen;
+};
+
+} // namespace region_tidy

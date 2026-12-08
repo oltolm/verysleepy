@@ -1,0 +1,2061 @@
+// The region checker (CODING 5): the rule that keeps a pointer from
+// outliving the arena it points into, read from the marks in src/region.h.
+//
+//   regions           a pointer stored in a field points into the
+//                         field's region or one enclosing it; a container is
+//                         made where its mark says; nothing from a scratch
+//                         scope leaves it; only a region's owner empties it
+//   regions-unmarked  a pointer or container field with no mark
+//
+// What it knows of a value is local: where an arena push took it from, a
+// marked field it was read from, a local it was kept in. Owned regions are
+// identified by their object path; possible provenance is joined across an
+// `if` and conditional expressions. A store into a marked field must have
+// known provenance; external boundaries need an explicit annotation.
+
+#include "RegionCheck.h"
+
+#include "clang/AST/ASTContext.h"
+#include "clang/AST/Attr.h"
+#include "clang/AST/RecursiveASTVisitor.h"
+#include "clang/ASTMatchers/ASTMatchFinder.h"
+#include "clang/Lex/Lexer.h"
+
+#include <algorithm>
+#include <cctype>
+#include <map>
+#include <set>
+#include <string>
+
+using namespace clang;
+using namespace clang::ast_matchers;
+
+namespace region_tidy {
+
+namespace {
+
+//////////////////////////////
+// The project's names
+
+/// What the project calls its arena and the calls around it; options, with
+/// ngapi's names by default.
+struct Vocabulary {
+        std::string arenaType = "arena"; // the struct an arena is
+        std::string scopeType; // a struct whose initializer's first element
+                               // is an arena it resets at scope exit
+        std::string scratchBegin; // f(..., &s): s's arena fields are a scope
+        std::set<std::string> emptying = {"arena_clear", "arena_release",
+                                          "arena_trim"};
+        std::string vendor = "third_party"; // beneath the root, not ours
+        bool unmarkedIsOwner = false; // an unmarked field is NG_IN(owner)
+};
+
+Vocabulary vocab;
+
+void readVocabulary(clang::tidy::ClangTidyCheck::OptionsView &options)
+{
+        vocab.arenaType = options.getLocalOrGlobal("ArenaType", "arena").str();
+        vocab.scopeType = options.getLocalOrGlobal("ScopeType", "").str();
+        vocab.scratchBegin = options.getLocalOrGlobal("ScratchBegin", "").str();
+        vocab.vendor =
+                options.getLocalOrGlobal("VendorDirectory", "third_party").str();
+        vocab.unmarkedIsOwner =
+                options.getLocalOrGlobal("UnmarkedIsOwner", false);
+
+        StringRef list = options.getLocalOrGlobal(
+                "EmptyingFunctions", "arena_clear;arena_release;arena_trim");
+
+        vocab.emptying.clear();
+
+        while (!list.empty()) {
+                auto part = list.split(';');
+
+                if (!part.first.trim().empty()) {
+                        vocab.emptying.insert(part.first.trim().str());
+                }
+
+                list = part.second;
+        }
+}
+
+void storeVocabulary(clang::tidy::ClangTidyCheck::OptionsView &options,
+                     clang::tidy::ClangTidyOptions::OptionMap &map)
+{
+        std::string emptying;
+
+        for (const std::string &n : vocab.emptying) {
+                emptying += (emptying.empty() ? "" : ";") + n;
+        }
+
+        options.store(map, "ArenaType", vocab.arenaType);
+        options.store(map, "ScopeType", vocab.scopeType);
+        options.store(map, "ScratchBegin", vocab.scratchBegin);
+        options.store(map, "EmptyingFunctions", emptying);
+        options.store(map, "VendorDirectory", vocab.vendor);
+        options.store(map, "UnmarkedIsOwner", vocab.unmarkedIsOwner);
+}
+
+bool isPointerish(QualType t);
+
+/// An arena held by value: the struct holding it owns that region.
+bool isArenaValue(QualType t)
+{
+        const auto *rt = t.getCanonicalType()->getAs<RecordType>();
+
+        return rt && rt->getDecl()->getName() == vocab.arenaType;
+}
+
+//////////////////////////////
+// Marks
+
+struct Mark {
+        enum Kind { None, In, Region, Host } kind = None;
+        std::string name; // In's region
+};
+
+/// Whether the field carries a mark of its own.
+bool annotated(const FieldDecl *f)
+{
+        for (const auto *a : f->specific_attrs<AnnotateAttr>()) {
+                if (a->getAnnotation().starts_with("region.")) {
+                        return true;
+                }
+        }
+
+        return false;
+}
+
+Mark markOf(const FieldDecl *f)
+{
+        Mark m;
+
+        if (!annotated(f)) {
+                if (isArenaValue(f->getType())) {
+                        m.kind = Mark::Region;
+                } else if (vocab.unmarkedIsOwner &&
+                           isPointerish(f->getType())) {
+                        m.kind = Mark::In;
+                        m.name = "owner";
+                }
+
+                return m;
+        }
+
+        for (const auto *a : f->specific_attrs<AnnotateAttr>()) {
+                StringRef s = a->getAnnotation();
+
+                if (s.consume_front("region.in.")) {
+                        m.kind = Mark::In;
+                        m.name = s.str();
+                } else if (s == "region.own") {
+                        m.kind = Mark::Region;
+                } else if (s == "region.host" || s == "region.borrowed") {
+                        m.kind = Mark::Host; // outlives the holder, either way
+                }
+        }
+
+        return m;
+}
+
+std::string recordName(const RecordDecl *r)
+{
+        // `typedef struct { ... } T`: the typedef names it.
+        if (r->getName().empty()) {
+                if (const TypedefNameDecl *td = r->getTypedefNameForAnonDecl()) {
+                        return td->getName().str();
+                }
+        }
+
+        return r->getName().str();
+}
+
+/// The region an arena field of a struct is: the context's own three by
+/// name, any other an owned one.
+std::string regionField(const FieldDecl *f)
+{
+        std::string t = recordName(f->getParent());
+        std::string n = f->getName().str();
+
+        if (t == "eve") {
+                if (n == "arena") {
+                        return "context";
+                }
+
+                if (n == "tick" || n == "commit") {
+                        return n;
+                }
+        }
+
+        return "owned:" + t + "." + n;
+}
+
+/// A name in `EVE_IN(name)` on a field of `r`: its own region field of that
+/// name, or else the context's region.
+std::string resolve(const RecordDecl *r, const std::string &name)
+{
+        // `owner.field`: a region another struct owns.
+        if (name.find('.') != std::string::npos) {
+                return "owned:" + name;
+        }
+
+        for (const FieldDecl *g : r->fields()) {
+                if (g->getName() == name && markOf(g).kind == Mark::Region) {
+                        return regionField(g);
+                }
+        }
+
+        return name;
+}
+
+/// Where the memory a marked field points into, or holds, is.
+std::string regionOf(const FieldDecl *f)
+{
+        Mark m = markOf(f);
+
+        switch (m.kind) {
+        case Mark::In:
+                // The holder's region, which only the holder knows.
+                if (m.name == "owner") {
+                        return "";
+                }
+
+                return resolve(f->getParent(), m.name);
+        case Mark::Region:
+                return regionField(f);
+        case Mark::Host:
+                return "host";
+        default:
+                return "";
+        }
+}
+
+/// The region a parameter marked `EVE_IN` is in: one of the context's.
+std::string paramRegion(const ParmVarDecl *p)
+{
+        // Marked where the function is declared, which is the header's
+        // prototype more often than the definition: every declaration of it
+        // is asked.
+        const auto *fd = dyn_cast<FunctionDecl>(p->getDeclContext());
+        unsigned i = p->getFunctionScopeIndex();
+
+        if (!fd) {
+                return "";
+        }
+
+        for (const FunctionDecl *d : fd->redecls()) {
+                if (i >= d->getNumParams()) {
+                        continue;
+                }
+
+                for (const auto *a :
+                     d->getParamDecl(i)->specific_attrs<AnnotateAttr>()) {
+                        StringRef s = a->getAnnotation();
+
+                        if (s.consume_front("region.in.")) {
+                                std::string name = s.str();
+
+                                return name.find('.') != std::string::npos
+                                               ? "owned:" + name
+                                               : name;
+                        }
+                }
+        }
+
+        return "";
+}
+
+std::string declaredRegion(const VarDecl *v)
+{
+        for (const auto *a : v->specific_attrs<AnnotateAttr>()) {
+                StringRef s = a->getAnnotation();
+
+                if (s.consume_front("region.in.")) {
+                        std::string name = s.str();
+
+                        return name.find('.') != std::string::npos
+                                       ? "owned:" + name
+                                       : name;
+                }
+        }
+
+        return "";
+}
+
+int rank(const std::string &r)
+{
+        if (r == "context") {
+                return 0;
+        }
+
+        if (r == "commit") {
+                return 1;
+        }
+
+        if (r == "tick") {
+                return 2;
+        }
+
+        // A scratch region from outside, or a scope opened in the function
+        // at hand: either is the innermost there is.
+        if (r == "scratch" || r == "scope") {
+                return 3;
+        }
+
+        return -1; // owned
+}
+
+std::set<std::string> alternatives(const std::string &r)
+{
+        std::set<std::string> out;
+        StringRef rest(r);
+
+        if (!rest.consume_front("either:")) {
+                out.insert(r);
+                return out;
+        }
+
+        while (!rest.empty()) {
+                auto part = rest.split('|');
+                out.insert(part.first.str());
+                rest = part.second;
+        }
+
+        return out;
+}
+
+std::string joined(const std::string &a, const std::string &b)
+{
+        if (a == b) {
+                return a;
+        }
+
+        std::set<std::string> all = alternatives(a.empty() ? "unknown" : a);
+        std::set<std::string> bs = alternatives(b.empty() ? "unknown" : b);
+
+        all.insert(bs.begin(), bs.end());
+
+        std::string out = "either:";
+        bool first = true;
+
+        for (const std::string &r : all) {
+                if (!first) {
+                        out += '|';
+                }
+
+                out += r;
+                first = false;
+        }
+
+        return out;
+}
+
+/// Whether memory in `from` may be pointed at from `to`: `from` is `to`, or
+/// encloses it. The context's encloses everything; an owned region is held
+/// only by its owner.
+bool outlives(const std::string &from, const std::string &to)
+{
+        if (from.rfind("either:", 0) == 0) {
+                for (const std::string &one : alternatives(from)) {
+                        if (!outlives(one, to)) {
+                                return false;
+                        }
+                }
+
+                return true;
+        }
+
+        if (from == to || from == "context" || from == "host" ||
+            from == "null") {
+                return true;
+        }
+
+        int f = rank(from);
+        int t = rank(to);
+
+        return f >= 0 && t >= 0 && f <= t;
+}
+
+bool isArena(QualType t)
+{
+        t = t.getCanonicalType();
+
+        if (!t->isPointerType()) {
+                return false;
+        }
+
+        const auto *rt = t->getPointeeType()->getAs<RecordType>();
+
+        return rt && rt->getDecl()->getName() == vocab.arenaType;
+}
+
+/// `struct eve *`: the context, which is its own region.
+bool isContext(QualType t)
+{
+        t = t.getCanonicalType();
+
+        if (!t->isPointerType()) {
+                return false;
+        }
+
+        const auto *rt = t->getPointeeType()->getAs<RecordType>();
+
+        return rt && rt->getDecl()->getName() == "eve";
+}
+
+bool isPool(QualType t)
+{
+        t = t.getCanonicalType();
+
+        if (!t->isPointerType()) {
+                return false;
+        }
+
+        const auto *rt = t->getPointeeType()->getAs<RecordType>();
+
+        return rt && rt->getDecl()->getName() == "eve_pool";
+}
+
+/// Where what a function returns points, when the function says:
+/// `EVE_IN(region)` on its declaration.
+std::string returnRegion(const FunctionDecl *fd)
+{
+        for (const FunctionDecl *d : fd->redecls()) {
+                for (const auto *a : d->specific_attrs<AnnotateAttr>()) {
+                        StringRef s = a->getAnnotation();
+
+                        if (s.consume_front("region.in.")) {
+                                std::string name = s.str();
+
+                                return name.find('.') != std::string::npos
+                                               ? "owned:" + name
+                                               : name;
+                        }
+                }
+        }
+
+        return "";
+}
+
+bool isPointerish(QualType t)
+{
+        t = t.getCanonicalType();
+
+        if (t->isArrayType()) {
+                t = cast<ArrayType>(t.getTypePtr())->getElementType()
+                            .getCanonicalType();
+        }
+
+        if (t->isPointerType()) {
+                return !t->getPointeeType()->isFunctionType();
+        }
+
+        if (const auto *rt = t->getAs<RecordType>()) {
+                StringRef n = rt->getDecl()->getName();
+
+                return n == "chunks" || n == "table" || n == "eve_array" ||
+                       n == "eve_batch" || n == "eve_pool" ||
+                       n == "eve_schema" || n == "eve_trace";
+        }
+
+        return false;
+}
+
+//////////////////////////////
+// One function at a time
+
+const Expr *strip(const Expr *e)
+{
+        while (e) {
+                e = e->IgnoreParenImpCasts();
+
+                if (const auto *c = dyn_cast<CStyleCastExpr>(e)) {
+                        e = c->getSubExpr();
+                        continue;
+                }
+
+                // `arena_push_array` zeroes through memset, which hands its
+                // first argument back.
+                if (const auto *call = dyn_cast<CallExpr>(e)) {
+                        if (const FunctionDecl *fd = call->getDirectCallee()) {
+                                StringRef n = fd->getName();
+
+                                if ((n == "memset" || n == "__builtin_memset") &&
+                                    call->getNumArgs() > 0) {
+                                        e = call->getArg(0);
+                                        continue;
+                                }
+                        }
+                }
+
+                return e;
+        }
+
+        return e;
+}
+
+const FieldDecl *fieldOf(const Expr *e)
+{
+        e = strip(e);
+
+        if (const auto *u = dyn_cast<UnaryOperator>(e)) {
+                if (u->getOpcode() == UO_AddrOf) {
+                        return fieldOf(u->getSubExpr());
+                }
+        }
+
+        if (const auto *a = dyn_cast<ArraySubscriptExpr>(e)) {
+                return fieldOf(a->getBase());
+        }
+
+        if (const auto *m = dyn_cast<MemberExpr>(e)) {
+                return dyn_cast<FieldDecl>(m->getMemberDecl());
+        }
+
+        return nullptr;
+}
+
+/// The member access itself, rather than only its declaration. Owned regions
+/// belong to an object, so `a->arena` and `b->arena` must remain distinct even
+/// though both name the same FieldDecl.
+const MemberExpr *memberOf(const Expr *e)
+{
+        e = strip(e);
+
+        if (const auto *u = dyn_cast<UnaryOperator>(e)) {
+                if (u->getOpcode() == UO_AddrOf) {
+                        return memberOf(u->getSubExpr());
+                }
+        }
+
+        if (const auto *a = dyn_cast<ArraySubscriptExpr>(e)) {
+                return memberOf(a->getBase());
+        }
+
+        return dyn_cast<MemberExpr>(e);
+}
+
+bool ownsRegionNamed(const RecordDecl *r, const std::string &name)
+{
+        for (const FieldDecl *f : r->fields()) {
+                if (f->getName() == name && markOf(f).kind == Mark::Region) {
+                        return true;
+                }
+        }
+
+        return false;
+}
+
+const VarDecl *localOf(const Expr *e)
+{
+        e = strip(e);
+
+        if (const auto *u = dyn_cast<UnaryOperator>(e)) {
+                if (u->getOpcode() == UO_AddrOf) {
+                        return localOf(u->getSubExpr());
+                }
+        }
+
+        if (const auto *d = dyn_cast<DeclRefExpr>(e)) {
+                const auto *v = dyn_cast<VarDecl>(d->getDecl());
+
+                if (v && v->hasLocalStorage()) {
+                        return v;
+                }
+        }
+
+        return nullptr;
+}
+
+/// The variable a member access starts from: `p` in `p->a.b`.
+const DeclRefExpr *baseOf(const Expr *e)
+{
+        e = strip(e);
+
+        while (true) {
+                if (const auto *m = dyn_cast<MemberExpr>(e)) {
+                        e = strip(m->getBase());
+                } else if (const auto *a = dyn_cast<ArraySubscriptExpr>(e)) {
+                        e = strip(a->getBase());
+                } else if (const auto *u = dyn_cast<UnaryOperator>(e)) {
+                        if (u->getOpcode() != UO_Deref) {
+                                return nullptr;
+                        }
+
+                        e = strip(u->getSubExpr());
+                } else {
+                        return dyn_cast<DeclRefExpr>(e);
+                }
+        }
+}
+
+/// A field kept in region `region`, if the translation unit has one: what a
+/// scope opened on that region's arena would take back when it closes, if a
+/// call made inside the scope added to it - a call the checker may not see,
+/// through a host's callback. A field marked `scratch` lives in a scope; an
+/// arena handle's mark says which region the arena is, not what is in it.
+const FieldDecl *keptIn(ASTContext &ctx, const std::string &region)
+{
+        struct Fields : RecursiveASTVisitor<Fields> {
+                const std::string &region;
+                const FieldDecl *found = nullptr;
+
+                explicit Fields(const std::string &region) : region(region) {}
+
+                bool VisitFieldDecl(FieldDecl *f)
+                {
+                        Mark m = markOf(f);
+
+                        if (m.kind == Mark::In && m.name != "owner" &&
+                            !isArena(f->getType()) && regionOf(f) == region) {
+                                found = f;
+                                return false;
+                        }
+
+                        return true;
+                }
+        } fields(region);
+
+        fields.TraverseDecl(ctx.getTranslationUnitDecl());
+
+        return fields.found;
+}
+
+class Walk : public RecursiveASTVisitor<Walk> {
+      public:
+        Walk(clang::tidy::ClangTidyCheck &check, ASTContext &ctx,
+             const FunctionDecl *fn, Suggestions *suggestions = nullptr)
+                : check(check), ctx(ctx), fn(fn), suggestions(suggestions)
+        {
+        }
+
+        /// RecursiveASTVisitor otherwise walks the then arm followed by the
+        /// else arm and leaves the locals as if only the latter ran. Preserve
+        /// both possible states at the join.
+        bool TraverseIfStmt(IfStmt *s)
+        {
+                if (s->getInit() && !TraverseStmt(s->getInit())) {
+                        return false;
+                }
+
+                if (s->getCond() && !TraverseStmt(s->getCond())) {
+                        return false;
+                }
+
+                auto before = locals;
+
+                if (s->getThen() && !TraverseStmt(s->getThen())) {
+                        return false;
+                }
+
+                auto afterThen = locals;
+                locals = before;
+
+                if (s->getElse() && !TraverseStmt(s->getElse())) {
+                        return false;
+                }
+
+                auto afterElse = locals;
+                locals = joinedLocals(afterThen, afterElse);
+                return true;
+        }
+
+        bool VisitVarDecl(VarDecl *v)
+        {
+                if (!v->hasLocalStorage()) {
+                        return true;
+                }
+
+                // Declared without a value, a local that says where it
+                // points is that, each value given it held to it.
+                if (!v->getInit()) {
+                        std::string said = isa<ParmVarDecl>(v)
+                                                   ? std::string()
+                                                   : declaredRegion(v);
+
+                        if (!said.empty()) {
+                                locals[v] = said;
+                        }
+
+                        return true;
+                }
+
+                // `EVE_SCRATCH(scope, a)`: what is pushed on `a` from here
+                // on is the scope's.
+                if (const auto *call = dyn_cast<CallExpr>(strip(v->getInit()))) {
+                        const FunctionDecl *fd = call->getDirectCallee();
+
+                        if (fd && fd->getName() == "arena_temp_begin" &&
+                            call->getNumArgs() == 1) {
+                                scopeOn(call->getArg(0), call->getBeginLoc());
+                                scratch.insert(text(call->getArg(0)));
+                                return true;
+                        }
+                }
+
+                // A scope struct, `{ arena, mark }`, that resets the arena when
+                // it goes: the same.
+                if (const auto *rt = v->getType()->getAs<RecordType>()) {
+                        const auto *init =
+                                dyn_cast<InitListExpr>(strip(v->getInit()));
+
+                        if (!vocab.scopeType.empty() &&
+                            recordName(rt->getDecl()) == vocab.scopeType && init &&
+                            init->getNumInits() > 0 &&
+                            isArena(init->getInit(0)->getType())) {
+                                scopeOn(init->getInit(0), v->getLocation());
+                                scratch.insert(text(init->getInit(0)));
+                                return true;
+                        }
+                }
+
+                std::string r = valueRegion(v->getInit());
+                std::string said = declaredRegion(v);
+
+                if (!said.empty()) {
+                        if (!r.empty() && !outlives(r, said)) {
+                                check.diag(v->getLocation(),
+                                           "'%0' says it points into %1, but "
+                                           "is initialized with memory in %2")
+                                        << v->getName() << show(said)
+                                        << show(r);
+                        }
+
+                        locals[v] = said;
+                } else if (!r.empty()) {
+                        locals[v] = r;
+                }
+
+                // A by-value view of a struct keeps the identity of the
+                // object it copied. `struct parser inner = *p`, for example,
+                // leaves `inner.pool` pointing at the same owned pool as
+                // `p->pool`.
+                if (!v->getType()->isPointerType()) {
+                        const Expr *init = strip(v->getInit());
+
+                        if (const auto *u = dyn_cast<UnaryOperator>(init)) {
+                                if (u->getOpcode() == UO_Deref) {
+                                        aliases[v] = objectKey(u->getSubExpr());
+                                }
+                        } else if (const VarDecl *from = localOf(init)) {
+                                auto alias = aliases.find(from);
+
+                                if (alias != aliases.end()) {
+                                        aliases[v] = alias->second;
+                                }
+                        }
+                }
+
+                // A struct made with an arena in it, or by a call given one,
+                // carries the arena.
+                if (const auto *init =
+                            dyn_cast<InitListExpr>(strip(v->getInit()))) {
+                        for (const Expr *e : init->inits()) {
+                                if (e && isArena(e->getType())) {
+                                        carried[v].insert(text(e));
+                                }
+                        }
+                } else if (const auto *call =
+                                   dyn_cast<CallExpr>(strip(v->getInit()))) {
+                        for (const Expr *e : call->arguments()) {
+                                if (isArena(e->getType())) {
+                                        carried[v].insert(text(e));
+                                }
+                        }
+                }
+
+                return true;
+        }
+
+        bool VisitBinaryOperator(BinaryOperator *b)
+        {
+                if (b->getOpcode() != BO_Assign) {
+                        return true;
+                }
+
+                const Expr *lhs = strip(b->getLHS());
+                std::string src = valueRegion(b->getRHS());
+
+                // Kept in a local: the local is where the value is from -
+                // unless it says where it points, which each value given it
+                // is held to, as its initializer is.
+                if (const VarDecl *v = localOf(lhs)) {
+                        // A parameter's mark is its function's to place.
+                        std::string said = isa<ParmVarDecl>(v)
+                                                   ? std::string()
+                                                   : declaredRegion(v);
+
+                        if (!said.empty()) {
+                                if (!src.empty() && !outlives(src, said)) {
+                                        check.diag(b->getOperatorLoc(),
+                                                   "'%0' says it points into "
+                                                   "%1, but is given memory "
+                                                   "in %2")
+                                                << v->getName() << show(said)
+                                                << show(src);
+                                }
+
+                                locals[v] = said;
+                        } else if (!src.empty()) {
+                                locals[v] = src;
+                        }
+
+                        return true;
+                }
+
+                if (const auto *m = dyn_cast<MemberExpr>(lhs)) {
+                        const auto *f = dyn_cast<FieldDecl>(m->getMemberDecl());
+
+                        // A function returning a batch fills it from its
+                        // `into` arena. A marked batch field says which arena
+                        // that must be, just as a marked container does at
+                        // its initializer below.
+                        if (f) {
+                                const auto *call = dyn_cast<CallExpr>(
+                                        strip(b->getRHS()));
+                                const FunctionDecl *fd =
+                                        call ? call->getDirectCallee() : nullptr;
+                                StringRef name = fd ? fd->getName() : StringRef();
+
+                                if ((name == "eve_batch_consolidate" &&
+                                     call->getNumArgs() >= 3) ||
+                                    (name == "eve_batch_sort_on" &&
+                                     call->getNumArgs() >= 4)) {
+                                        size_t at = name == "eve_batch_sort_on"
+                                                            ? 3
+                                                            : 2;
+
+                                        madeIn(call, f, call->getArg(at), m);
+                                }
+                        }
+
+                        // An arena in a local handed to a struct as its own:
+                        // from here on the local is that region. One held by
+                        // value moves, and what was pushed on it is the
+                        // struct's region too.
+                        const VarDecl *given = localOf(b->getRHS());
+
+                        if (f && given &&
+                            (isArena(given->getType()) ||
+                             isArenaValue(given->getType())) &&
+                            markOf(f).kind == Mark::Region) {
+                                std::string to = memberRegion(m);
+
+                                if (isArenaValue(given->getType())) {
+                                        std::string from =
+                                                "local:" +
+                                                given->getName().str();
+
+                                        for (auto &l : locals) {
+                                                if (l.second == from) {
+                                                        l.second = to;
+                                                }
+                                        }
+                                }
+
+                                locals[given] = to;
+                        }
+
+                        if (f && suggestions && !annotated(f) &&
+                            isPointerish(f->getType()) &&
+                            !isArenaValue(f->getType())) {
+                                suggest(f, m, b->getRHS(), b->getOperatorLoc());
+                        }
+
+                        // A field of a struct in a local: the struct holds it.
+                        if (const DeclRefExpr *base = baseOf(lhs)) {
+                                const auto *v = dyn_cast<VarDecl>(base->getDecl());
+
+                                if (v && v->hasLocalStorage() &&
+                                    !v->getType()->isPointerType() &&
+                                    isArena(b->getRHS()->getType())) {
+                                        carried[v].insert(text(b->getRHS()));
+                                }
+
+                                if (v && v->hasLocalStorage() &&
+                                    !v->getType()->isPointerType()) {
+                                        if (!src.empty() && src == "scope") {
+                                                locals[v] = src;
+                                        }
+
+                                        return true;
+                                }
+                        }
+
+                        if (f && !src.empty() &&
+                            markOf(f).kind != Mark::Region) {
+                                stored(b, f, m, src);
+                        }
+
+                        const Expr *rhs = strip(b->getRHS());
+                        while (const auto *chain = dyn_cast<BinaryOperator>(rhs)) {
+                                if (chain->getOpcode() != BO_Assign) {
+                                        break;
+                                }
+
+                                rhs = strip(chain->getRHS());
+                        }
+
+                        bool nothing =
+                                rhs->isNullPointerConstant(
+                                        ctx, Expr::NPC_ValueDependentIsNull) ||
+                                isa<CompoundLiteralExpr>(rhs) ||
+                                isa<InitListExpr>(rhs);
+
+                        if (f && src.empty() && !nothing &&
+                            isPointerish(f->getType())) {
+                                Mark m = markOf(f);
+
+                                if (m.kind == Mark::In && m.name != "owner") {
+                                        check.diag(b->getOperatorLoc(),
+                                                   "cannot place memory stored "
+                                                   "in '%0' from %1")
+                                                << f->getName()
+                                                << strip(b->getRHS())
+                                                           ->getStmtClassName();
+                                }
+                        }
+
+                        if (!f || markOf(f).kind == Mark::None) {
+                                handedOut(b, lhs, src);
+                        }
+
+                        return true;
+                }
+
+                handedOut(b, lhs, src);
+                return true;
+        }
+
+        bool VisitCallExpr(CallExpr *call)
+        {
+                const FunctionDecl *fd = call->getDirectCallee();
+
+                if (!fd) {
+                        return true;
+                }
+
+                StringRef n = fd->getName();
+
+                if (n == "eve_batch_init" && call->getNumArgs() >= 2) {
+                        if (const VarDecl *v = localOf(call->getArg(0))) {
+                                locals[v] = arenaRegion(call->getArg(1));
+                        }
+
+                        madeIn(call, fieldOf(call->getArg(0)),
+                               call->getArg(1), memberOf(call->getArg(0)));
+                        return true;
+                }
+
+                // A container is made where its mark says.
+                if ((n == "chunks_init" || n == "chunks_init_default" ||
+                     n == "table_init" || n == "eve_list_init") &&
+                    call->getNumArgs() >= 2) {
+                        const FieldDecl *f = fieldOf(call->getArg(0));
+                        const MemberExpr *m = memberOf(call->getArg(0));
+                        std::string want = m ? memberRegion(m)
+                                             : (f ? regionOf(f) : "");
+                        std::string got = arenaRegion(call->getArg(1));
+
+                        if (!want.empty() && !got.empty() && want != got) {
+                                check.diag(call->getBeginLoc(),
+                                           "'%0' is marked as in %1, but is "
+                                           "made in %2")
+                                        << f->getName() << show(want)
+                                        << show(got);
+                        }
+
+                        return true;
+                }
+
+                // `scratch_begin(..., &s)`: what is pushed on s's arenas
+                // from here on is the scope's.
+                if (!vocab.scratchBegin.empty() && n == vocab.scratchBegin &&
+                    call->getNumArgs() >= 1) {
+                        const auto *u = dyn_cast<UnaryOperator>(
+                                strip(call->getArg(call->getNumArgs() - 1)));
+                        const VarDecl *s = u && u->getOpcode() == UO_AddrOf
+                                                   ? localOf(u->getSubExpr())
+                                                   : nullptr;
+                        const auto *rt =
+                                s ? s->getType()->getAs<RecordType>() : nullptr;
+
+                        if (rt) {
+                                for (const FieldDecl *g : rt->getDecl()->fields()) {
+                                        if (isArena(g->getType())) {
+                                                scratch.insert(
+                                                        s->getName().str() +
+                                                        "." +
+                                                        g->getName().str());
+                                        }
+                                }
+                        }
+
+                        return true;
+                }
+
+                // Only the owner empties a region. Popping back to where a
+                // function itself began is a scope, as `EVE_SCRATCH` is.
+                if (vocab.emptying.count(n.str()) && call->getNumArgs() >= 1) {
+                        const FieldDecl *f = fieldOf(call->getArg(0));
+
+                        if (f && markOf(f).kind == Mark::In) {
+                                check.diag(call->getBeginLoc(),
+                                           "%0 on '%1', a region lent to "
+                                           "'%2': only its owner empties it")
+                                        << n << f->getName()
+                                        << recordName(f->getParent());
+                        }
+
+                        return true;
+                }
+
+                // An argument where its parameter says: `EVE_IN` on a
+                // parameter is what the callee may keep it as.
+                for (unsigned i = 0;
+                     i < call->getNumArgs() && i < fd->getNumParams(); i++) {
+                        std::string want = instantiatedParamRegion(fd, i, call);
+                        const Expr *a = call->getArg(i);
+                        // An arena is the region it is, exactly; a pointer
+                        // need only outlive where the callee keeps it.
+                        bool arena = isArena(a->getType());
+                        std::string got =
+                                arena ? arenaRegion(a) : valueRegion(a);
+                        bool fits = arena ? want == got : outlives(got, want);
+
+                        if (!want.empty() && !got.empty() && !fits) {
+                                check.diag(a->getBeginLoc(),
+                                           "'%0' takes %1, and is given %2")
+                                        << fd->getParamDecl(i)->getName()
+                                        << show(want) << show(got);
+                        }
+                }
+
+                // A struct handed to a call with an arena carries the arena:
+                // the call may have filled it from there.
+                for (const Expr *a : call->arguments()) {
+                        if (!isArena(a->getType())) {
+                                continue;
+                        }
+
+                        for (const Expr *b : call->arguments()) {
+                                const auto *u = dyn_cast<UnaryOperator>(strip(b));
+
+                                if (u && u->getOpcode() == UO_AddrOf) {
+                                        if (const VarDecl *v = localOf(u)) {
+                                                carried[v].insert(text(a));
+                                        }
+                                }
+                        }
+                }
+
+                // Filled by a call given the scope's arena: what it put in
+                // a local is the scope's.
+                bool scoped = false;
+
+                for (const Expr *a : call->arguments()) {
+                        if (scratch.count(text(a))) {
+                                scoped = true;
+                        }
+
+                        // Or in a struct handed to it.
+                        const VarDecl *v = localOf(a);
+                        auto it = v ? carried.find(v) : carried.end();
+
+                        if (it != carried.end()) {
+                                for (const std::string &arena : it->second) {
+                                        if (scratch.count(arena)) {
+                                                scoped = true;
+                                        }
+                                }
+                        }
+                }
+
+                if (scoped) {
+                        for (const Expr *a : call->arguments()) {
+                                const auto *u = dyn_cast<UnaryOperator>(strip(a));
+
+                                if (u && u->getOpcode() == UO_AddrOf) {
+                                        if (const VarDecl *v = localOf(u)) {
+                                                locals[v] = "scope";
+                                        }
+                                }
+                        }
+                }
+
+                return true;
+        }
+
+        bool VisitReturnStmt(ReturnStmt *r)
+        {
+                if (!r->getRetValue()) {
+                        return true;
+                }
+
+                std::string got = valueRegion(r->getRetValue());
+                std::string said = instantiatedReturnRegion(fn, nullptr);
+
+                if (got == "scope") {
+                        check.diag(r->getBeginLoc(),
+                                   "returns what a scratch scope holds, past "
+                                   "the scope");
+                } else if (!got.empty() && !said.empty() &&
+                           !outlives(got, said)) {
+                        check.diag(r->getBeginLoc(),
+                                   "returns memory in %0, but says it is in %1")
+                                << show(got) << show(said);
+                }
+
+                return true;
+        }
+
+      private:
+        clang::tidy::ClangTidyCheck &check;
+        ASTContext &ctx;
+        const FunctionDecl *fn; // the one walked
+        Suggestions *suggestions; // when suggesting marks
+        std::set<std::string> scratch; // arenas a scope is open on, as written
+        std::map<const VarDecl *, std::string> locals;
+        // Canonical object path for a local struct copied from another.
+        std::map<const VarDecl *, std::string> aliases;
+        // Locals that hold an arena in a field, as written.
+        std::map<const VarDecl *, std::set<std::string>> carried;
+
+        static std::map<const VarDecl *, std::string> joinedLocals(
+                const std::map<const VarDecl *, std::string> &a,
+                const std::map<const VarDecl *, std::string> &b)
+        {
+                std::map<const VarDecl *, std::string> out;
+                std::set<const VarDecl *> variables;
+
+                for (const auto &item : a) {
+                        variables.insert(item.first);
+                }
+
+                for (const auto &item : b) {
+                        variables.insert(item.first);
+                }
+
+                for (const VarDecl *v : variables) {
+                        auto ai = a.find(v);
+                        auto bi = b.find(v);
+                        std::string ar = ai == a.end() ? "" : ai->second;
+                        std::string br = bi == b.end() ? "" : bi->second;
+
+                        out[v] = joined(ar, br);
+                }
+
+                return out;
+        }
+
+        /// A scope opens on a region's arena only if nothing is kept there:
+        /// closing it takes back all that was pushed since, by anyone.
+        void scopeOn(const Expr *arena, SourceLocation at)
+        {
+                std::string r = arenaRegion(arena);
+
+                if (r.empty() || r == "scratch" || r == "scope") {
+                        return;
+                }
+
+                if (const FieldDecl *kept = keptIn(ctx, r)) {
+                        check.diag(at,
+                                   "a scratch scope on %0, where '%1.%2' is "
+                                   "kept: closing it takes back what a call "
+                                   "inside added there")
+                                << show(r) << recordName(kept->getParent())
+                                << kept->getName();
+                }
+        }
+
+        void madeIn(const CallExpr *call, const FieldDecl *field,
+                    const Expr *arena, const MemberExpr *member = nullptr)
+        {
+                if (!field) {
+                        return;
+                }
+
+                std::string want = member ? memberRegion(member)
+                                          : regionOf(field);
+                std::string got = arenaRegion(arena);
+
+                if (!want.empty() && !got.empty() && want != got) {
+                        check.diag(call->getBeginLoc(),
+                                   "'%0' is marked as in %1, but is made in %2")
+                                << field->getName() << show(want) << show(got);
+                }
+        }
+
+        std::string text(const Expr *e)
+        {
+                e = strip(e);
+
+                return Lexer::getSourceText(
+                               CharSourceRange::getTokenRange(
+                                       e->getSourceRange()),
+                               ctx.getSourceManager(), ctx.getLangOpts())
+                        .str();
+        }
+
+        /// A spelling-independent path to an object. `p->pool`, `(*p).pool`
+        /// and `inner.pool` after `inner = *p` all become `p.pool`.
+        std::string objectKey(const Expr *e)
+        {
+                e = strip(e);
+
+                if (const auto *u = dyn_cast<UnaryOperator>(e)) {
+                        if (u->getOpcode() == UO_AddrOf ||
+                            u->getOpcode() == UO_Deref) {
+                                return objectKey(u->getSubExpr());
+                        }
+                }
+
+                if (const auto *m = dyn_cast<MemberExpr>(e)) {
+                        return objectKey(m->getBase()) + "." +
+                               m->getMemberNameInfo().getAsString();
+                }
+
+                if (const auto *d = dyn_cast<DeclRefExpr>(e)) {
+                        const auto *v = dyn_cast<VarDecl>(d->getDecl());
+                        auto alias = v ? aliases.find(v) : aliases.end();
+
+                        if (alias != aliases.end()) {
+                                return alias->second;
+                        }
+
+                        return d->getNameInfo().getAsString();
+                }
+
+                return text(e);
+        }
+
+        static std::string show(const std::string &r)
+        {
+                if (r.rfind("either:", 0) == 0) {
+                        std::string out = "one of [";
+                        bool first = true;
+
+                        for (const std::string &one : alternatives(r)) {
+                                if (!first) {
+                                        out += ", ";
+                                }
+
+                                out += show(one);
+                                first = false;
+                        }
+
+                        return out + "]";
+                }
+
+                if (r.rfind("owned:", 0) == 0) {
+                        return "the region '" + r.substr(6) + "' owns";
+                }
+
+                return "the " + r + "'s region";
+        }
+
+        /// The region denoted by this particular member access. For a
+        /// struct's own EVE_REGION field the base expression is part of the
+        /// identity: two objects of one type still own different regions.
+        std::string memberRegion(const MemberExpr *m)
+        {
+                const auto *f = dyn_cast<FieldDecl>(m->getMemberDecl());
+
+                if (!f) {
+                        return "";
+                }
+
+                Mark mark = markOf(f);
+
+                if (mark.kind == Mark::Host) {
+                        return "host";
+                }
+
+                if (mark.kind == Mark::Region) {
+                        std::string fixed = regionField(f);
+
+                        if (fixed == "context" || fixed == "commit" ||
+                            fixed == "tick") {
+                                return fixed;
+                        }
+
+                        return "owned:" + objectKey(m->getBase()) + "." +
+                               f->getName().str();
+                }
+
+                if (mark.kind != Mark::In) {
+                        return "";
+                }
+
+                if (mark.name == "owner") {
+                        return valueRegion(m->getBase());
+                }
+
+                if (mark.name.find('.') == std::string::npos &&
+                    ownsRegionNamed(f->getParent(), mark.name)) {
+                        return "owned:" + objectKey(m->getBase()) + "." +
+                               mark.name;
+                }
+
+                // A record kept in another object's region carries that
+                // region with it. For example a fold group reached through
+                // `f->groups` is in `f->arena`, so its
+                // EVE_IN(eve_folds.arena) members are there too.
+                if (mark.name.find('.') != std::string::npos) {
+                        std::string holder = valueRegion(m->getBase());
+
+                        if (!holder.empty()) {
+                                return holder;
+                        }
+
+                        return instantiateRegion(
+                                resolve(f->getParent(), mark.name), fn,
+                                nullptr);
+                }
+
+                return instantiateRegion(resolve(f->getParent(), mark.name),
+                                         fn, nullptr);
+        }
+
+        /// Turn a nominal return mark such as
+        /// EVE_IN(eve_memory_chunks.arena) into the particular parameter's
+        /// region at this definition or call site.
+        std::string instantiateRegion(const std::string &raw,
+                                      const FunctionDecl *fd,
+                                      const CallExpr *call)
+        {
+                if (raw.rfind("owned:", 0) != 0) {
+                        for (unsigned i = 0; i < fd->getNumParams(); i++) {
+                                const ParmVarDecl *p = fd->getParamDecl(i);
+
+                                if (p->getName() == raw &&
+                                    isArena(p->getType())) {
+                                        return call && i < call->getNumArgs()
+                                                       ? arenaRegion(
+                                                                 call->getArg(i))
+                                                       : "param:" + raw;
+                                }
+                        }
+
+                        return raw;
+                }
+
+                StringRef named(raw);
+                named.consume_front("owned:");
+                auto parts = named.split('.');
+
+                if (parts.second.empty()) {
+                        return raw;
+                }
+
+                for (unsigned i = 0; i < fd->getNumParams(); i++) {
+                        const ParmVarDecl *p = fd->getParamDecl(i);
+                        QualType t = p->getType().getCanonicalType();
+
+                        if (!t->isPointerType()) {
+                                continue;
+                        }
+
+                        const auto *rt =
+                                t->getPointeeType()->getAs<RecordType>();
+
+                        if (!rt || rt->getDecl()->getName() != parts.first) {
+                                continue;
+                        }
+
+                        const Expr *owner = call && i < call->getNumArgs()
+                                                    ? call->getArg(i)
+                                                    : nullptr;
+                        std::string base = owner ? objectKey(owner)
+                                                 : p->getName().str();
+
+                        return "owned:" + base + "." + parts.second.str();
+                }
+
+                // The owner can be reached through a parameter too: parser
+                // helpers say pool.arena, and a parser has `pool`.
+                for (unsigned i = 0; i < fd->getNumParams(); i++) {
+                        const ParmVarDecl *p = fd->getParamDecl(i);
+                        QualType t = p->getType().getCanonicalType();
+
+                        if (!t->isPointerType()) {
+                                continue;
+                        }
+
+                        const auto *rt =
+                                t->getPointeeType()->getAs<RecordType>();
+
+                        if (!rt) {
+                                continue;
+                        }
+
+                        for (const FieldDecl *field : rt->getDecl()->fields()) {
+                                QualType ft = field->getType().getCanonicalType();
+
+                                if (!ft->isPointerType()) {
+                                        continue;
+                                }
+
+                                const auto *owner =
+                                        ft->getPointeeType()->getAs<RecordType>();
+
+                                if (!owner || owner->getDecl()->getName() !=
+                                                      parts.first) {
+                                        continue;
+                                }
+
+                                const Expr *actual =
+                                        call && i < call->getNumArgs()
+                                                ? call->getArg(i)
+                                                : nullptr;
+                                std::string base =
+                                        actual ? objectKey(actual)
+                                               : p->getName().str();
+
+                                return "owned:" + base + "." +
+                                       field->getName().str() + "." +
+                                       parts.second.str();
+                        }
+                }
+
+                return raw;
+        }
+
+        std::string instantiatedReturnRegion(const FunctionDecl *fd,
+                                             const CallExpr *call)
+        {
+                return instantiateRegion(returnRegion(fd), fd, call);
+        }
+
+        std::string instantiatedParamRegion(const FunctionDecl *fd,
+                                            unsigned index,
+                                            const CallExpr *call)
+        {
+                if (index >= fd->getNumParams()) {
+                        return "";
+                }
+
+                return instantiateRegion(paramRegion(fd->getParamDecl(index)),
+                                         fd, call);
+        }
+
+        /// The region an arena expression names.
+        std::string arenaRegion(const Expr *e)
+        {
+                if (scratch.count(text(e))) {
+                        return "scope";
+                }
+
+                if (const MemberExpr *m = memberOf(e)) {
+                        std::string r = memberRegion(m);
+
+                        if (!r.empty()) {
+                                return r;
+                        }
+                }
+
+                if (const FieldDecl *f = fieldOf(e)) {
+                        return regionOf(f);
+                }
+
+                if (const VarDecl *v = localOf(e)) {
+                        auto it = locals.find(v);
+
+                        if (it != locals.end()) {
+                                return it->second;
+                        }
+
+                        if (const auto *p = dyn_cast<ParmVarDecl>(v)) {
+                                std::string r = instantiatedParamRegion(
+                                        fn, p->getFunctionScopeIndex(),
+                                        nullptr);
+
+                                return !r.empty() ? r
+                                                  : "param:" +
+                                                            p->getName().str();
+                        }
+
+                        std::string r = declaredRegion(v);
+
+                        if (!r.empty()) {
+                                return r;
+                        }
+
+                        if (isArenaValue(v->getType())) {
+                                return "local:" + v->getName().str();
+                        }
+
+                        return "";
+                }
+
+                if (const auto *call = dyn_cast<CallExpr>(strip(e))) {
+                        const FunctionDecl *fd = call->getDirectCallee();
+
+                        if (fd && fd->getName() == "eve_arena") {
+                                return "context";
+                        }
+                }
+
+                return "";
+        }
+
+        /// Where a value points, as far as can be seen here.
+        std::string valueRegion(const Expr *e)
+        {
+                e = strip(e);
+
+                if (e->isNullPointerConstant(
+                            ctx, Expr::NPC_ValueDependentIsNull)) {
+                        return "null";
+                }
+
+                // The context is the context's region, wherever it is held.
+                if (isContext(e->getType())) {
+                        return "context";
+                }
+
+                // `a = b = c` is `c`.
+                if (const auto *b = dyn_cast<BinaryOperator>(e)) {
+                        if (b->getOpcode() == BO_Assign) {
+                                return valueRegion(b->getRHS());
+                        }
+                }
+
+                if (const auto *call = dyn_cast<CallExpr>(e)) {
+                        const FunctionDecl *fd = call->getDirectCallee();
+
+                        if (!fd) {
+                                return "";
+                        }
+
+                        // A function that says where what it returns is.
+                        std::string said = instantiatedReturnRegion(fd, call);
+
+                        if (!said.empty() || call->getNumArgs() == 0) {
+                                return said;
+                        }
+
+                        StringRef n = fd->getName();
+
+                        if (n.starts_with("arena_push")) {
+                                return arenaRegion(call->getArg(0));
+                        }
+
+                        if (n.starts_with("chunks_push") || n == "chunks_at") {
+                                const Expr *arg = call->getArg(0);
+                                const MemberExpr *m = memberOf(arg);
+                                const FieldDecl *f = fieldOf(arg);
+
+                                return m ? memberRegion(m)
+                                         : (f ? regionOf(f) : "");
+                        }
+
+                        // A helper handed one arena, or one pool, returns
+                        // memory from there: `copy_values(arena, ...)`,
+                        // `eve_pool_take(&s->pool, n)`.
+                        if (!fd->getReturnType()->isPointerType()) {
+                                return "";
+                        }
+
+                        std::string from;
+                        int sources = 0;
+
+                        for (const Expr *a : call->arguments()) {
+                                if (isArena(a->getType())) {
+                                        from = arenaRegion(a);
+                                        sources++;
+                                } else if (isPool(a->getType())) {
+                                        const MemberExpr *m = memberOf(a);
+                                        const FieldDecl *f = fieldOf(a);
+
+                                        from = m ? memberRegion(m)
+                                                 : (f ? regionOf(f) : "");
+                                        sources++;
+                                }
+                        }
+
+                        return sources == 1 ? from : "";
+                }
+
+                if (const auto *u = dyn_cast<UnaryOperator>(e)) {
+                        const Expr *sub = strip(u->getSubExpr());
+
+                        // `&p[i]` is where `p` points; `&x->f` is in `x`,
+                        // wherever that is, not where `f` points.
+                        if (u->getOpcode() == UO_AddrOf) {
+                                if (const auto *a =
+                                            dyn_cast<ArraySubscriptExpr>(sub)) {
+                                        return valueRegion(a->getBase());
+                                }
+
+                                // Inside the context itself: `&eve->a.b`.
+                                const auto *m = dyn_cast<MemberExpr>(sub);
+
+                                while (m && !m->isArrow()) {
+                                        m = dyn_cast<MemberExpr>(
+                                                strip(m->getBase()));
+                                }
+
+                                if (!m) {
+                                        return "";
+                                }
+
+                                if (isContext(m->getBase()->getType())) {
+                                        return "context";
+                                }
+
+                                return valueRegion(m->getBase());
+                        }
+
+                        // `*p`: a copy of what is there, not a pointer to it.
+                        if (u->getOpcode() == UO_Deref) {
+                                return "";
+                        }
+                }
+
+                // `p[i]` is a copy too - but of an array field marked with
+                // where its pointers point, `p->values[i]`, the mark is the
+                // element's.
+                if (const auto *a = dyn_cast<ArraySubscriptExpr>(e)) {
+                        const auto *m =
+                                dyn_cast<MemberExpr>(strip(a->getBase()));
+                        const auto *f =
+                                m ? dyn_cast<FieldDecl>(m->getMemberDecl())
+                                  : nullptr;
+
+                        if (f && f->getType()->isArrayType() &&
+                            markOf(f).kind != Mark::None &&
+                            isPointerish(e->getType())) {
+                                return memberRegion(m);
+                        }
+
+                        return "";
+                }
+
+                if (const auto *b = dyn_cast<BinaryOperator>(e)) {
+                        if (b->isAdditiveOp()) {
+                                return valueRegion(b->getLHS());
+                        }
+                }
+
+                if (const auto *c = dyn_cast<ConditionalOperator>(e)) {
+                        std::string t = valueRegion(c->getTrueExpr());
+                        std::string f = valueRegion(c->getFalseExpr());
+
+                        return joined(t, f);
+                }
+
+                if (const MemberExpr *m = memberOf(e)) {
+                        const auto *f = dyn_cast<FieldDecl>(m->getMemberDecl());
+
+                        if (!f) {
+                                return "";
+                        }
+
+                        // An array is inline storage, so a decayed pointer to
+                        // it has the provenance of the containing object.
+                        if (f->getType()->isArrayType() &&
+                            markOf(f).kind == Mark::None) {
+                                return valueRegion(m->getBase());
+                        }
+
+                        if (!isPointerish(f->getType())) {
+                                return "";
+                        }
+
+                        return memberRegion(m);
+                }
+
+                if (const FieldDecl *f = fieldOf(e)) {
+                        if (!isPointerish(f->getType())) {
+                                return "";
+                        }
+
+                        return regionOf(f);
+                }
+
+                if (const VarDecl *v = localOf(e)) {
+                        auto it = locals.find(v);
+
+                        if (it != locals.end()) {
+                                return it->second;
+                        }
+
+                        const auto *p = dyn_cast<ParmVarDecl>(v);
+
+                        return p ? instantiatedParamRegion(
+                                           fn, p->getFunctionScopeIndex(),
+                                           nullptr)
+                                 : "";
+                }
+
+                return "";
+        }
+
+        /// Where the object holding a member is: `p` in `p->a.b`.
+        std::string holderRegion(const MemberExpr *m)
+        {
+                const Expr *b = m->getBase();
+                bool arrow = m->isArrow();
+
+                while (!arrow) {
+                        const auto *up = dyn_cast<MemberExpr>(strip(b));
+
+                        if (!up) {
+                                return "";
+                        }
+
+                        arrow = up->isArrow();
+                        b = up->getBase();
+                }
+
+                return valueRegion(b);
+        }
+
+        /// What a store into an unmarked field says its mark would be: its
+        /// struct's own region, its holder's, the host's - or a region no
+        /// mark of its struct names.
+        void suggest(const FieldDecl *f, const MemberExpr *m, const Expr *rhs,
+                     SourceLocation at)
+        {
+                // An arena handle is the region it names.
+                std::string src = isArena(f->getType()) ? arenaRegion(rhs)
+                                                         : valueRegion(rhs);
+
+                if (src.empty() || src == "null") {
+                        return;
+                }
+
+                std::string kind;
+                std::string self = "owned:" + objectKey(m->getBase()) + ".";
+
+                if (src.rfind(self, 0) == 0 &&
+                    ownsRegionNamed(f->getParent(), src.substr(self.size()))) {
+                        kind = "in:" + src.substr(self.size());
+                } else if (src == holderRegion(m)) {
+                        kind = "in:owner";
+                } else if (src == "host") {
+                        kind = "host";
+                } else {
+                        kind = "other:" + show(src);
+                }
+
+                const SourceManager &sm = ctx.getSourceManager();
+                SourceLocation spelled = sm.getSpellingLoc(f->getLocation());
+                std::string key = sm.getFilename(spelled).str() + ":" +
+                                  std::to_string(sm.getSpellingLineNumber(spelled)) +
+                                  ":" +
+                                  std::to_string(sm.getSpellingColumnNumber(spelled));
+                FieldSuggestions &s = (*suggestions)[key];
+
+                if (!s.field) {
+                        s.field = f;
+                }
+
+                s.stores.push_back({kind, at});
+        }
+
+        void stored(const BinaryOperator *b, const FieldDecl *f,
+                    const MemberExpr *member, const std::string &src)
+        {
+                std::string dst = member ? memberRegion(member) : regionOf(f);
+
+                if (dst.empty() || dst == "host" || outlives(src, dst)) {
+                        return;
+                }
+
+                // Into a region its own struct owns: it goes with the struct.
+                if (member) {
+                        std::string self =
+                                "owned:" + objectKey(member->getBase()) + ".";
+
+                        if (src.rfind(self, 0) == 0 &&
+                            ownsRegionNamed(f->getParent(),
+                                            src.substr(self.size()))) {
+                                return;
+                        }
+                }
+
+                check.diag(b->getOperatorLoc(),
+                           "'%0' is in %1, but is given memory in %2, which "
+                           "goes first")
+                        << f->getName() << show(dst) << show(src);
+        }
+
+        /// Through a pointer handed in - `*out = ...`, `out->x = ...` -
+        /// nothing of a scratch scope goes.
+        void handedOut(const BinaryOperator *b, const Expr *lhs,
+                       const std::string &src)
+        {
+                if (src != "scope") {
+                        return;
+                }
+
+                const DeclRefExpr *base = baseOf(lhs);
+                const auto *p =
+                        base ? dyn_cast<ParmVarDecl>(base->getDecl()) : nullptr;
+
+                if (p) {
+                        check.diag(b->getOperatorLoc(),
+                                   "hands what a scratch scope holds out "
+                                   "through '%0', past the scope")
+                                << p->getName();
+                }
+        }
+};
+
+/// A spelling path in one form, for comparing clang's paths with the root
+/// CMake handed the check. Windows' filesystem is case-insensitive.
+std::string normalizedPath(StringRef path)
+{
+        std::string out = path.str();
+
+        std::replace(out.begin(), out.end(), '\\', '/');
+
+#ifdef _WIN32
+        std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
+                return (char)std::tolower(c);
+        });
+#endif
+
+        while (out.size() > 1 && out.back() == '/') {
+                out.pop_back();
+        }
+
+        return out;
+}
+
+bool within(StringRef path, StringRef root)
+{
+        return path == root ||
+               (path.starts_with(root) && path.size() > root.size() &&
+                path[root.size()] == '/');
+}
+
+bool inProject(const SourceManager &sm, SourceLocation loc,
+               const std::string &projectRoot)
+{
+        std::string file = normalizedPath(
+                sm.getFilename(sm.getSpellingLoc(loc)));
+
+        if (projectRoot.empty() || !within(file, projectRoot)) {
+                return false;
+        }
+
+        // Vendored sources are beneath the checkout but are not the project's code.
+        std::string thirdParty = projectRoot + "/" + vocab.vendor;
+
+        return !within(file, thirdParty);
+}
+
+} // namespace
+
+RegionCheck::RegionCheck(StringRef name, clang::tidy::ClangTidyContext *context)
+        : ClangTidyCheck(name, context),
+          projectRoot(normalizedPath(Options.get("ProjectRoot", ""))),
+          suggest(Options.get("Suggest", false)),
+          inMark(Options.get("InMark", "NG_IN({})").str()),
+          hostMark(Options.get("HostMark", "NG_HOST").str())
+{
+        readVocabulary(Options);
+
+        if (projectRoot.empty()) {
+                configurationDiag("ProjectRoot must name the checkout to check");
+        }
+}
+
+void
+RegionCheck::storeOptions(clang::tidy::ClangTidyOptions::OptionMap &options)
+{
+        Options.store(options, "ProjectRoot", projectRoot);
+        Options.store(options, "Suggest", suggest);
+        Options.store(options, "InMark", inMark);
+        Options.store(options, "HostMark", hostMark);
+        storeVocabulary(Options, options);
+}
+
+void RegionCheck::registerMatchers(MatchFinder *finder)
+{
+        finder->addMatcher(functionDecl(isDefinition()).bind("fn"), this);
+}
+
+void RegionCheck::check(const MatchFinder::MatchResult &result)
+{
+        const auto *fn = result.Nodes.getNodeAs<FunctionDecl>("fn");
+
+        if (!fn || !fn->hasBody() ||
+            !inProject(*result.SourceManager, fn->getLocation(), projectRoot)) {
+                return;
+        }
+
+        sm = result.SourceManager;
+        langOpts = result.Context->getLangOpts();
+
+        Walk walk(*this, *result.Context, fn, suggest ? &suggestions : nullptr);
+
+        walk.TraverseStmt(fn->getBody());
+}
+
+namespace {
+
+std::string described(const std::string &kind)
+{
+        if (kind == "in:owner") {
+                return "wherever its holder is";
+        }
+
+        if (kind.rfind("in:", 0) == 0) {
+                return "its struct's own region '" + kind.substr(3) + "'";
+        }
+
+        if (kind == "host") {
+                return "memory lent from outside";
+        }
+
+        return kind.substr(6); // other:
+}
+
+} // namespace
+
+void RegionCheck::onEndOfTranslationUnit()
+{
+        for (const auto &item : suggestions) {
+                const FieldSuggestions &s = item.second;
+                const FieldDecl *f = s.field;
+                std::set<std::string> kinds;
+
+                for (const auto &store : s.stores) {
+                        kinds.insert(store.first);
+                }
+
+                if (kinds.size() > 1) {
+                        std::string all;
+
+                        for (const std::string &k : kinds) {
+                                all += (all.empty() ? "" : "; ") + described(k);
+                        }
+
+                        diag(f->getLocation(), "stores into '%0' in '%1' do not "
+                                               "agree where it points: %2")
+                                << f->getName() << recordName(f->getParent())
+                                << all;
+
+                        for (const auto &store : s.stores) {
+                                diag(store.second, "%0 here",
+                                     DiagnosticIDs::Note)
+                                        << described(store.first);
+                        }
+
+                        continue;
+                }
+
+                const std::string &kind = *kinds.begin();
+                std::string mark;
+
+                if (kind.rfind("in:", 0) == 0) {
+                        mark = inMark;
+                        size_t at = mark.find("{}");
+
+                        if (at != std::string::npos) {
+                                mark.replace(at, 2, kind.substr(3));
+                        }
+                } else if (kind == "host") {
+                        mark = hostMark;
+                }
+
+                if (mark.empty()) {
+                        diag(f->getLocation(), "no mark of '%0' says where '%1' "
+                                               "points: it is given %2")
+                                << recordName(f->getParent()) << f->getName()
+                                << described(kind);
+                        continue;
+                }
+
+                // Unmarked is the holder's already.
+                if (vocab.unmarkedIsOwner && kind == "in:owner") {
+                        continue;
+                }
+
+                // After the declarator, or after the name when the declarator
+                // ends in a macro: within a macro's body, the definition.
+                SourceLocation end = f->getSourceRange().getEnd();
+                SourceLocation after =
+                        !f->getLocation().isMacroID() && !end.isMacroID()
+                                ? Lexer::getLocForEndOfToken(end, 0, *sm,
+                                                             langOpts)
+                                : Lexer::getLocForEndOfToken(
+                                          sm->getSpellingLoc(f->getLocation()),
+                                          0, *sm, langOpts);
+                auto d = diag(f->getLocation(),
+                              "'%0' in '%1' points into %2: mark it %3")
+                         << f->getName() << recordName(f->getParent())
+                         << described(kind) << mark;
+
+                if (after.isValid()) {
+                        d << FixItHint::CreateInsertion(after, " " + mark);
+                }
+        }
+
+        suggestions.clear();
+}
+
+UnmarkedCheck::UnmarkedCheck(StringRef name,
+                             clang::tidy::ClangTidyContext *context)
+        : ClangTidyCheck(name, context),
+          projectRoot(normalizedPath(Options.get("ProjectRoot", "")))
+{
+        readVocabulary(Options);
+
+        if (projectRoot.empty()) {
+                configurationDiag("ProjectRoot must name the checkout to check");
+        }
+}
+
+void
+UnmarkedCheck::storeOptions(clang::tidy::ClangTidyOptions::OptionMap &options)
+{
+        Options.store(options, "ProjectRoot", projectRoot);
+        storeVocabulary(Options, options);
+}
+
+void UnmarkedCheck::registerMatchers(MatchFinder *finder)
+{
+        finder->addMatcher(fieldDecl().bind("field"), this);
+}
+
+void UnmarkedCheck::check(const MatchFinder::MatchResult &result)
+{
+        const auto *f = result.Nodes.getNodeAs<FieldDecl>("field");
+        const SourceManager &sm = *result.SourceManager;
+
+        if (!f || !inProject(sm, f->getLocation(), projectRoot) ||
+            !isPointerish(f->getType()) || markOf(f).kind != Mark::None) {
+                return;
+        }
+
+        // A handle of the system's or a library's - `FILE *`, `MDB_env *` -
+        // is that one's to keep, not memory in any region here.
+        QualType t = f->getType().getCanonicalType();
+
+        if (t->isPointerType()) {
+                if (const auto *rt = t->getPointeeType()->getAs<RecordType>()) {
+                        if (!inProject(sm, rt->getDecl()->getLocation(),
+                                       projectRoot)) {
+                                return;
+                        }
+                }
+        }
+
+        // Each field once, however many files include its header.
+        SourceLocation loc = sm.getSpellingLoc(f->getLocation());
+        std::string key = sm.getFilename(loc).str() + ":" +
+                          std::to_string(sm.getSpellingLineNumber(loc));
+
+        if (!seen.insert(key).second) {
+                return;
+        }
+
+        diag(f->getLocation(), "'%0' in '%1' does not say where it points")
+                << f->getName() << recordName(f->getParent());
+}
+
+} // namespace region_tidy
