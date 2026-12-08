@@ -41,6 +41,12 @@ calls; short comments; no helper functions just to deduplicate; colours from VS 
       kinds) is sent on the UI thread, which would run a fiber inside `SendMessage`. Its own exe
       (`clangTidyMain` + our module, as a `--load` plugin would register in its own copy of the
       static clang-tidy registry); optional CMake target, `tidy` over `src/gui`. It evaluates the
-      message as a constant, covers the `Send*Message*` family, treats `CreateThread` entries (same
-      file) and `OFF_UI_THREAD`-annotated functions as off the UI thread, and also flags a `Want`
-      whose range holds a message no fiber can get (today only `ui_wait` says so, at run time).
+      message as a constant, covers the `Send*Message*` family, and also flags a `Want` whose range
+      holds a message no fiber can get (today only `ui_wait` says so, at run time).
+      Run it on a unity build of `src/gui` (CMake `UNITY_BUILD`, `UNITY_BUILD_BATCH_SIZE 0`, `base.c`
+      first in the source list), so one translation unit holds the whole GUI and the check works
+      out each function's thread itself, with no annotations: off the UI thread are the functions
+      passed to `CreateThread`, `sleepy_set_log` and the session notify, and what they call; on it,
+      `main`, the window procedures, `scope_spawn`'s functions and the `WM_APP_CALL` functions.
+      Before: rename the clashing statics (`cell` and `context_menu` in views.c and autoviews.c,
+      `place` in layout.c and ui.c) and keep fiber.c's `say` clear of autopilot.h's `say` macro.
