@@ -28,7 +28,7 @@
 //     They are answered 0 at once, without the default processing, and queued.
 //   - all others (notifications, painting, sizing, WM_DPICHANGED, ...): never. common() answers
 //     them from state, and posts a message of its own when a fiber has to act on one.
-// The newest fiber wins, so a drag or a popup takes the input from the fibers that run all along.
+// When several fibers want a message, the newest (the last spawned) gets it.
 // While a fiber is in a modal loop (a file dialog, a context menu) no other fiber runs, and none
 // starts: the queue goes to the fibers in order once the loop ends; what no fiber wants by then
 // goes to common(). Fibers never answer a message: ui_reply is for common().
