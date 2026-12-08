@@ -165,9 +165,59 @@ int theme_ctlcolor(Msg *m)
     return 1;
 }
 
+// DarkMode_ItemsView has no ScrollBar class. comctl32 opens scroll bar themes with uxtheme's
+// OpenNcThemeData (ordinal 49); its delay import is pointed here, as Notepad++ does.
+static HTHEME (WINAPI *open_nc)(HWND, LPCWSTR);
+
+static HTHEME WINAPI dark_nc(HWND h, LPCWSTR cls)
+{
+    if (g_dark && str_eq(str_from_win32(cls, 16), STR(L"ScrollBar")))
+        return open_nc(NULL, L"DarkMode_Explorer::ScrollBar");
+    return open_nc(h, cls);
+}
+
+static void hook_scroll_bars(void)
+{
+    HMODULE cc = NULL;   // version 6, the one the manifest binds
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       (LPCWSTR)(void *)DefSubclassProc, &cc);
+    BYTE *base = (BYTE *)cc;
+    HMODULE ux = GetModuleHandleW(L"uxtheme.dll");
+    open_nc = ux ? (HTHEME (WINAPI *)(HWND, LPCWSTR))(void *)GetProcAddress(ux, MAKEINTRESOURCEA(49)) : NULL;
+    if (!base || !open_nc) {
+        out_line(STR(L"-- light list scroll bars: comctl32 or uxtheme ordinal 49 missing"));
+        return;
+    }
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT];
+    for (IMAGE_DELAYLOAD_DESCRIPTOR *d = (IMAGE_DELAYLOAD_DESCRIPTOR *)(base + dir.VirtualAddress);
+         dir.VirtualAddress && d->DllNameRVA; d++) {
+        if (lstrcmpiA((const char *)(base + d->DllNameRVA), "uxtheme.dll") != 0)
+            continue;
+        IMAGE_THUNK_DATA *name = (IMAGE_THUNK_DATA *)(base + d->ImportNameTableRVA);
+        IMAGE_THUNK_DATA *slot = (IMAGE_THUNK_DATA *)(base + d->ImportAddressTableRVA);
+        for (; name->u1.Ordinal; name++, slot++) {
+            if (!IMAGE_SNAP_BY_ORDINAL(name->u1.Ordinal) || IMAGE_ORDINAL(name->u1.Ordinal) != 49)
+                continue;
+            DWORD was;
+            if (VirtualProtect(&slot->u1.Function, sizeof slot->u1.Function, PAGE_READWRITE, &was)) {
+                slot->u1.Function = (ULONG_PTR)dark_nc;
+                VirtualProtect(&slot->u1.Function, sizeof slot->u1.Function, was, &was);
+            }
+            return;
+        }
+    }
+    out_line(STR(L"-- light list scroll bars: comctl32 imports no OpenNcThemeData"));
+}
+
 // Never waits, so it can run from common().
 Err theme_apply(int dark)
 {
+    static bool hooked;
+    if (!hooked) {
+        hooked = true;
+        hook_scroll_bars();
+    }
     g_dark = dark;
     BOOL on = dark;
     HWND dlg = g_dialog;
