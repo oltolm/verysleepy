@@ -49,6 +49,16 @@ Blocking.  Only these calls take noticeable time: sleepy_capture_open, set_colla
 #define COUNTED_BY(n)
 #endif
 
+// Where a pointer field points, for region-tidy: REGION_IN(owner) where its holder is,
+// REGION_IN(arena) in its struct's own arena or the one its arena handle names.
+#if !defined(REGION_IN)
+#if defined(__clang__)
+#define REGION_IN(r) __attribute__((annotate("region.in." #r)))
+#else
+#define REGION_IN(r)
+#endif
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -345,7 +355,7 @@ typedef struct SleepyCallstack {
 	double samples;
 	double percent;           // of the function list's total
 	int frame_count;
-	const SleepyFrame *frames COUNTED_BY(frame_count); // leaf first
+	const SleepyFrame *frames REGION_IN(owner) COUNTED_BY(frame_count); // leaf first
 } SleepyCallstack;
 
 typedef struct SleepyCallstacks {

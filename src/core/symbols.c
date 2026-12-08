@@ -197,7 +197,7 @@ struct Symbols {
     ARRAY(Module) modules;           // by base
     Table names;                     // address -> Str, for addresses in a module
     Table lines;                     // address -> Line, likewise
-    SYMBOL_INFOW *info;
+    SYMBOL_INFOW *info REGION_IN(arena);
     Buf text;                        // a result made up on the spot
     Path minidump;
 };

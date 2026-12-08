@@ -134,7 +134,7 @@ static inline Err err_(Err e) { return e; }   // makes a macro's result a call, 
 void *grow_(Arena *a, const void *items, int start, int count, int *cap, int need, size_t elem, size_t align);
 
 // Array (also the stack): items[0..count).
-#define ARRAY(T) struct { int count; int cap; Arena *arena; T *items COUNTED_BY(cap); }
+#define ARRAY(T) struct { int count; int cap; Arena *arena; T *items REGION_IN(arena) COUNTED_BY(cap); }
 #define array_init(arr, a) ((arr)->count = (arr)->cap = 0, (arr)->items = NULL, (arr)->arena = (a))
 #define array_reserve(arr, n) err_(({ __auto_type r_ = (arr); Err e_ = OK; int n_ = (n); \
         if (n_ > r_->cap) { int c_ = r_->cap; \
@@ -153,7 +153,7 @@ void *grow_(Arena *a, const void *items, int start, int count, int *cap, int nee
 
 // Deque (also the queue and the bounded ring): items in order from start, wrapping at cap.
 // limit > 0: pushing at the back when full drops the front.
-#define DEQUE(T) struct { int start; int count; int limit; int cap; Arena *arena; T *items COUNTED_BY(cap); }
+#define DEQUE(T) struct { int start; int count; int limit; int cap; Arena *arena; T *items REGION_IN(arena) COUNTED_BY(cap); }
 #define deque_init(d, a, lim) ((d)->start = (d)->count = (d)->cap = 0, (d)->items = NULL, (d)->arena = (a), (d)->limit = (lim))
 #define deque_at(d, i) ((d)->items[((d)->start + (i)) % (d)->cap])
 #define deque_grow_(d) err_(({ __auto_type g_ = (d); Err e_ = OK; \
@@ -199,8 +199,8 @@ typedef struct Table {
     size_t value_size;
     Arena *arena;
     int cap;                                      // a power of two, or 0 before the first put
-    unsigned long long *hashes COUNTED_BY(cap);   // 0: empty slot
-    Key *keys COUNTED_BY(cap);
+    unsigned long long *hashes REGION_IN(arena) COUNTED_BY(cap);   // 0: empty slot
+    Key *keys REGION_IN(arena) COUNTED_BY(cap);
     unsigned char *values;                        // value_size bytes per slot
 } Table;
 

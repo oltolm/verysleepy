@@ -78,7 +78,7 @@ typedef struct {
     FILETIME known_time;
     ULONGLONG known_size;
     int ncounts;
-    double *counts COUNTED_BY(ncounts);   // line n at counts[n], copied from the core
+    double *counts REGION_IN(arena) COUNTED_BY(ncounts);   // line n at counts[n], copied from the core
     bool failed, unchanged;
     FILETIME time;
     ULONGLONG size;
