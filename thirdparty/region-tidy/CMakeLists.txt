@@ -95,6 +95,38 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "provenance_wrong.c:25:"
         FAIL_REGULAR_EXPRESSION "provenance_wrong.c:89:")
 
+    # A literal's fields are stores, checked as assignments are.
+    set(REGION_TIDY_LITERAL
+        "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+        "${REGION_TIDY_TEST_ROOT}/literal_wrong.c" -- -std=c11)
+
+    add_test(NAME literal_checks_instances
+        COMMAND region-tidy "--checks=-*,regions" ${REGION_TIDY_LITERAL})
+    set_tests_properties(literal_checks_instances PROPERTIES
+        PASS_REGULAR_EXPRESSION "literal_wrong.c:41:[0-9]+: warning:.*'to.arena'.*'from.arena'"
+        FAIL_REGULAR_EXPRESSION "literal_wrong.c:(4[5-9]|5[0-2]):")
+
+    add_test(NAME literal_rejects_unknown
+        COMMAND region-tidy "--checks=-*,regions" ${REGION_TIDY_LITERAL})
+    set_tests_properties(literal_rejects_unknown PROPERTIES
+        PASS_REGULAR_EXPRESSION "literal_wrong.c:57:[0-9]+: warning: cannot place memory stored in 'value'")
+
+    add_test(NAME literal_checks_nested
+        COMMAND region-tidy "--checks=-*,regions" ${REGION_TIDY_LITERAL})
+    set_tests_properties(literal_checks_nested PROPERTIES
+        PASS_REGULAR_EXPRESSION "literal_wrong.c:65:[0-9]+: warning:.*context.*tick")
+
+    add_test(NAME literal_hands_out_scratch
+        COMMAND region-tidy "--checks=-*,regions" ${REGION_TIDY_LITERAL})
+    set_tests_properties(literal_hands_out_scratch PROPERTIES
+        PASS_REGULAR_EXPRESSION "literal_wrong.c:74:[0-9]+: warning: hands what a scratch scope holds out through 'h'")
+
+    add_test(NAME literal_local_unchecked
+        COMMAND region-tidy "--checks=-*,regions" ${REGION_TIDY_LITERAL})
+    set_tests_properties(literal_local_unchecked PROPERTIES
+        PASS_REGULAR_EXPRESSION "literal_wrong.c:41:"
+        FAIL_REGULAR_EXPRESSION "literal_wrong.c:8[0-9]:")
+
     add_test(NAME root_ignores_outside
         COMMAND region-tidy "--checks=-*,regions-unmarked"
                 "--warnings-as-errors=regions*"

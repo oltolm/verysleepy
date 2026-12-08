@@ -718,7 +718,8 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         }
 
                         if (const auto *list = dyn_cast<InitListExpr>(r)) {
-                                suggestInits(list, v->getName().str(), "");
+                                initialized(list, v->getName().str(), nullptr,
+                                            "", nullptr);
                         }
                 }
 
@@ -790,7 +791,7 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 std::string src = valueRegion(b->getRHS());
 
                 // `*p = (T){ .f = x }`: a store into each field it names.
-                if (suggestions) {
+                {
                         const Expr *r = strip(b->getRHS());
 
                         if (const auto *c = dyn_cast<CompoundLiteralExpr>(r)) {
@@ -798,11 +799,13 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         }
 
                         if (const auto *list = dyn_cast<InitListExpr>(r)) {
+                                const Expr *base = lhs;
                                 std::string holder;
                                 const auto *u = dyn_cast<UnaryOperator>(lhs);
 
                                 if (u && u->getOpcode() == UO_Deref) {
-                                        holder = valueRegion(u->getSubExpr());
+                                        base = u->getSubExpr();
+                                        holder = valueRegion(base);
                                 } else if (const auto *a =
                                                    dyn_cast<ArraySubscriptExpr>(lhs)) {
                                         holder = valueRegion(a->getBase());
@@ -810,7 +813,16 @@ class Walk : public RecursiveASTVisitor<Walk> {
                                         holder = holderRegion(m);
                                 }
 
-                                suggestInits(list, objectKey(lhs), holder);
+                                // A struct in a local goes unchecked, as at
+                                // `v.f = x` below.
+                                const DeclRefExpr *at = baseOf(lhs);
+                                const auto *v = at ? dyn_cast<VarDecl>(at->getDecl())
+                                                   : nullptr;
+                                bool local = v && v->hasLocalStorage() &&
+                                             !v->getType()->isPointerType();
+
+                                initialized(list, objectKey(lhs), base, holder,
+                                            local ? nullptr : lhs);
                         }
                 }
 
@@ -924,7 +936,9 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
                         if (f && !src.empty() &&
                             markOf(f).kind != Mark::Region) {
-                                stored(b, f, m, src);
+                                stored(b->getOperatorLoc(), f,
+                                       objectKey(m->getBase()), memberRegion(m),
+                                       src);
                         }
 
                         const Expr *rhs = strip(b->getRHS());
@@ -957,13 +971,13 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         }
 
                         if (!f || markOf(f).kind == Mark::None) {
-                                handedOut(b, lhs, src);
+                                handedOut(b->getOperatorLoc(), lhs, src);
                         }
 
                         return true;
                 }
 
-                handedOut(b, lhs, src);
+                handedOut(b->getOperatorLoc(), lhs, src);
                 return true;
         }
 
@@ -1305,6 +1319,14 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         return "";
                 }
 
+                return fieldRegion(f, objectKey(m->getBase()), m->getBase());
+        }
+
+        /// The same for field `f` of the object at `key`, reached through
+        /// `base` when an expression reaches it: an initializer's fields.
+        std::string fieldRegion(const FieldDecl *f, const std::string &key,
+                                const Expr *base)
+        {
                 Mark mark = markOf(f);
 
                 if (mark.kind == Mark::Host) {
@@ -1319,8 +1341,7 @@ class Walk : public RecursiveASTVisitor<Walk> {
                                 return fixed;
                         }
 
-                        return "owned:" + objectKey(m->getBase()) + "." +
-                               f->getName().str();
+                        return "owned:" + key + "." + f->getName().str();
                 }
 
                 if (mark.kind != Mark::In) {
@@ -1328,13 +1349,12 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 }
 
                 if (mark.name == "owner") {
-                        return valueRegion(m->getBase());
+                        return base ? valueRegion(base) : "";
                 }
 
                 if (mark.name.find('.') == std::string::npos &&
                     ownsRegionNamed(f->getParent(), mark.name)) {
-                        return "owned:" + objectKey(m->getBase()) + "." +
-                               mark.name;
+                        return "owned:" + key + "." + mark.name;
                 }
 
                 // A record kept in another object's region carries that
@@ -1342,7 +1362,7 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 // `f->groups` is in `f->arena`, so its
                 // EVE_IN(eve_folds.arena) members are there too.
                 if (mark.name.find('.') != std::string::npos) {
-                        std::string holder = valueRegion(m->getBase());
+                        std::string holder = base ? valueRegion(base) : "";
 
                         if (!holder.empty()) {
                                 return holder;
@@ -1752,13 +1772,13 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 return valueRegion(b);
         }
 
-        /// What a store into an unmarked field says its mark would be: its
-        /// struct's own region, its holder's, the host's - or a region no
-        /// mark of its struct names.
-        /// What an initializer gives the fields of an object at `key`, held
-        /// in `holder`: stores, as suggest takes them.
-        void suggestInits(const InitListExpr *list, const std::string &key,
-                          const std::string &holder)
+        /// What an initializer gives the fields of the object at `key`: a
+        /// store into each. `base` reaches the object, `holder` is where it
+        /// is held, `lhs` is what it is assigned to; none for a local's,
+        /// which goes unchecked.
+        void initialized(const InitListExpr *list, const std::string &key,
+                         const Expr *base, const std::string &holder,
+                         const Expr *lhs)
         {
                 if (!list->isSemanticForm()) {
                         list = list->getSemanticForm();
@@ -1799,11 +1819,39 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         }
 
                         if (const auto *sub = dyn_cast<InitListExpr>(inner)) {
-                                suggestInits(sub, key + "." + f->getName().str(),
-                                             holder);
-                        } else if (!annotated(f) && isPointerish(f->getType()) &&
-                                   !isArenaValue(f->getType())) {
-                                suggest(f, key, holder, e, e->getBeginLoc());
+                                initialized(sub, key + "." + f->getName().str(),
+                                            nullptr, holder, lhs);
+                        } else {
+                                if (suggestions && !annotated(f) &&
+                                    isPointerish(f->getType()) &&
+                                    !isArenaValue(f->getType())) {
+                                        suggest(f, key, holder, e,
+                                                e->getBeginLoc());
+                                }
+
+                                std::string src = valueRegion(e);
+                                Mark mark = markOf(f);
+
+                                if (lhs && !src.empty() &&
+                                    mark.kind != Mark::Region) {
+                                        stored(e->getBeginLoc(), f, key,
+                                               fieldRegion(f, key, base), src);
+                                }
+
+                                if (lhs && src.empty() &&
+                                    isPointerish(f->getType()) &&
+                                    mark.kind == Mark::In &&
+                                    mark.name != "owner") {
+                                        check.diag(e->getBeginLoc(),
+                                                   "cannot place memory stored "
+                                                   "in '%0' from %1")
+                                                << f->getName()
+                                                << inner->getStmtClassName();
+                                }
+
+                                if (lhs && mark.kind == Mark::None) {
+                                        handedOut(e->getBeginLoc(), lhs, src);
+                                }
                         }
 
                         if (r->isUnion()) {
@@ -1812,6 +1860,9 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 }
         }
 
+        /// What a store into an unmarked field says its mark would be: its
+        /// struct's own region, its holder's, the host's - or a region no
+        /// mark of its struct names.
         void suggest(const FieldDecl *f, const std::string &key,
                      const std::string &holder, const Expr *rhs,
                      SourceLocation at)
@@ -1856,28 +1907,23 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 s.stores.push_back({kind, at});
         }
 
-        void stored(const BinaryOperator *b, const FieldDecl *f,
-                    const MemberExpr *member, const std::string &src)
+        void stored(SourceLocation at, const FieldDecl *f,
+                    const std::string &key, const std::string &dst,
+                    const std::string &src)
         {
-                std::string dst = member ? memberRegion(member) : regionOf(f);
-
                 if (dst.empty() || dst == "host" || outlives(src, dst)) {
                         return;
                 }
 
                 // Into a region its own struct owns: it goes with the struct.
-                if (member) {
-                        std::string self =
-                                "owned:" + objectKey(member->getBase()) + ".";
+                std::string self = "owned:" + key + ".";
 
-                        if (src.rfind(self, 0) == 0 &&
-                            ownsRegionNamed(f->getParent(),
-                                            src.substr(self.size()))) {
-                                return;
-                        }
+                if (src.rfind(self, 0) == 0 &&
+                    ownsRegionNamed(f->getParent(), src.substr(self.size()))) {
+                        return;
                 }
 
-                check.diag(b->getOperatorLoc(),
+                check.diag(at,
                            "'%0' is in %1, but is given memory in %2, which "
                            "goes first")
                         << f->getName() << show(dst) << show(src);
@@ -1885,7 +1931,7 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
         /// Through a pointer handed in - `*out = ...`, `out->x = ...` -
         /// nothing of a scratch scope goes.
-        void handedOut(const BinaryOperator *b, const Expr *lhs,
+        void handedOut(SourceLocation at, const Expr *lhs,
                        const std::string &src)
         {
                 if (src != "scope") {
@@ -1897,7 +1943,7 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         base ? dyn_cast<ParmVarDecl>(base->getDecl()) : nullptr;
 
                 if (p) {
-                        check.diag(b->getOperatorLoc(),
+                        check.diag(at,
                                    "hands what a scratch scope holds out "
                                    "through '%0', past the scope")
                                 << p->getName();
