@@ -37,3 +37,10 @@ calls; short comments; no helper functions just to deduplicate; colours from VS 
 
 ## Later (port)
 - [ ] Replace the sample pages with Very Sleepy's real views (functions, callers/callees, source, log).
+- [ ] `sleepy-tidy`: a clang-tidy check (C++) that no message a fiber may run on (fiber.c's posted
+      kinds) is sent on the UI thread, which would run a fiber inside `SendMessage`. Its own exe
+      (`clangTidyMain` + our module, as a `--load` plugin would register in its own copy of the
+      static clang-tidy registry); optional CMake target, `tidy` over `src/gui`. It evaluates the
+      message as a constant, covers the `Send*Message*` family, treats `CreateThread` entries (same
+      file) and `OFF_UI_THREAD`-annotated functions as off the UI thread, and also flags a `Want`
+      whose range holds a message no fiber can get (today only `ui_wait` says so, at run time).

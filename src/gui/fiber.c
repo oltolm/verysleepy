@@ -37,7 +37,7 @@ static DEQUE(Msg) deferred;
 static HWND kicker;
 static bool kicked;
 
-static struct { int delivered, cross, deferred, common, fallback, dropped; } stats;
+static struct { int delivered, deferred, common, fallback, dropped; } stats;
 int verbose;
 int quit;
 volatile LONG g_synthetic;
@@ -158,13 +158,9 @@ static LRESULT dispatch(Msg *m)
 {
     bool posted = posted_kind(m->msg);
     Fiber *f = posted || queued_kind(m->msg) ? target(m) : NULL;
-    if (f && posted && f->state == F_WAITING) {
+    // A fiber that is running here is in a modal loop (a dialog, a menu): the others wait for it.
+    if (f && posted && f->state == F_WAITING && !running) {
         stats.delivered++;
-        if (running) {
-            stats.cross++;
-            if (verbose)
-                say(running->name, STR(L" busy in a modal loop, message goes to another fiber: "), m->msg);
-        }
         run_fiber(f, m);
         return DefWindowProcW(m->hwnd, m->msg, m->wp, m->lp);
     }
@@ -302,9 +298,10 @@ static LRESULT CALLBACK kick_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 
 void start_pending(void)
 {
+    if (running)
+        return;   // in a fiber's modal loop
     start_new();
-    if (!running)
-        drain_and_reap();
+    drain_and_reap();
 }
 
 static void WINAPI fiber_entry(void *p)
@@ -396,8 +393,8 @@ void fibers_shutdown(void)
 {
     mark(&root);
     drain_and_reap();
-    out_printf("delivered %d (%d while another fiber was busy), deferred %d, common %d, default %d, dropped %d",
-               stats.delivered, stats.cross, stats.deferred, stats.common, stats.fallback, stats.dropped);
+    out_printf("delivered %d, deferred %d, common %d, default %d, dropped %d",
+               stats.delivered, stats.deferred, stats.common, stats.fallback, stats.dropped);
     // What is left never started, or is stuck in a modal loop.
     LIST_FOR(it, &live)
         DeleteFiber(LIST_ENTRY(it, Fiber, link)->handle);
