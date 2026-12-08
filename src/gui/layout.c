@@ -10,6 +10,7 @@
 #include "source.h"
 
 Dock *g_dock;
+static Clay_Context *frame;
 
 // wx's: Functions beside the details, over Source and Log.
 static const DockSpec *const default_layout =
@@ -28,9 +29,9 @@ Err layout_init(void)
     void *mem = VirtualAlloc(NULL, need, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (!mem)
         return ERR_WIN32;
-    Clay_Initialize(Clay_CreateArenaWithCapacityAndMemory(need, mem), (Clay_Dimensions){ 800, 560 },
-                    (Clay_ErrorHandler){ clay_error, NULL });
-    return OK;
+    frame = Clay_Initialize(Clay_CreateArenaWithCapacityAndMemory(need, mem), (Clay_Dimensions){ 800, 560 },
+                            (Clay_ErrorHandler){ clay_error, NULL });
+    return frame ? OK : ERR_WIN32;
 }
 
 Err layout_create(void)
@@ -51,6 +52,7 @@ void layout(void)
         return;
     RECT rc;
     GetClientRect(g_main, &rc);
+    Clay_SetCurrentContext(frame);
     Clay_SetLayoutDimensions((Clay_Dimensions){ (float)rc.right, (float)rc.bottom });
     Clay_BeginLayout();
     CLAY({ .id = CLAY_ID("root"),

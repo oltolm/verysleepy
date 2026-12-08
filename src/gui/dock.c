@@ -1,4 +1,9 @@
-// The docking tree, its placement, layout strings, and the drags.
+// The docking tree, its Clay layout, layout strings, and the drags.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#include "clay.h"
+#pragma GCC diagnostic pop
 #include "dock.h"
 #include "theme.h"
 #include "autopilot.h"
@@ -26,6 +31,7 @@ struct Dock {
     const Page *pages COUNTED_BY(npages);
     const DockSpec *spec;
     void (*relayout)(void);
+    Clay_Context *clay;            // its own, so a dock lays out whatever else is laid out
     HWND strips[DOCK_MAX_GROUPS];
     int hot[DOCK_MAX_GROUPS];      // the hot tab of each strip, for tab_proc; -1 for none
     // groups[0..ngroups) and nodes[0..nnodes) are in use; strips[i] shows groups[i].
@@ -42,12 +48,29 @@ struct Dock {
 static Dock docks[MAX_DOCKS];
 static int ndocks;
 
+static void clay_error(Clay_ErrorData e)
+{
+    out_printf("clay (dock): %.*s", (int)e.errorText.length, e.errorText.chars);
+}
+
 Err dock_create(HWND host, const Page *pages, int npages, const DockSpec *spec, void (*relayout)(void), Dock **out)
 {
     if (ndocks == MAX_DOCKS || npages > DOCK_MAX_PAGES)
         return ERR_FULL;
     Dock *d = &docks[ndocks];
     *d = (Dock){ .host = host, .npages = npages, .pages = pages, .spec = spec, .relayout = relayout };
+    // Without a current context the element count is the default for the next one.
+    Clay_Context *was = Clay_GetCurrentContext();
+    Clay_SetCurrentContext(NULL);
+    Clay_SetMaxElementCount(64);
+    uint32_t need = Clay_MinMemorySize();
+    void *mem = VirtualAlloc(NULL, need, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    d->clay = mem ? Clay_Initialize(Clay_CreateArenaWithCapacityAndMemory(need, mem), (Clay_Dimensions){ 0, 0 },
+                                    (Clay_ErrorHandler){ clay_error, NULL })
+                  : NULL;
+    Clay_SetCurrentContext(was);
+    if (!d->clay)
+        return ERR_WIN32;
     for (int i = 0; i < DOCK_MAX_GROUPS; i++) {
         d->hot[i] = -1;
         d->strips[i] = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 0, 0, host,
@@ -89,31 +112,40 @@ static void sync_strips(Dock *d)
     d->stale = false;
 }
 
-static void place_node(Dock *d, int n, RECT r)
+// A node and what is under it, sized by its split.
+static void declare(const Dock *d, int n, Clay_Sizing sizing)
 {
     const Node *nd = &d->nodes[n];
     if (nd->group >= 0) {
-        int g = nd->group;
-        int strip = r.top + S(26) < r.bottom ? r.top + S(26) : r.bottom;
-        d->r_group[g] = r;
-        d->r_tabs[g] = (RECT){ r.left, r.top, r.right, strip };
-        d->r_page[g] = (RECT){ r.left, strip, r.right, r.bottom };
+        int i = nd->group;
+        CLAY({ .id = CLAY_IDI("group", i), .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = sizing } }) {
+            CLAY({ .id = CLAY_IDI("tabs", i),
+                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(S(26)) } } }) {}
+            CLAY({ .id = CLAY_IDI("page", i),
+                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } } }) {}
+        }
         return;
     }
-    d->r_node[n] = r;
-    int start = nd->vertical ? r.top : r.left, end = nd->vertical ? r.bottom : r.right;
-    int bar = start + (int)((end - start) * nd->frac), after = bar + S(6) < end ? bar + S(6) : end;
-    RECT a = r, s = r, b = r;
+    Clay_Sizing first = { CLAY_SIZING_PERCENT(nd->frac), CLAY_SIZING_GROW(0) };
+    Clay_Sizing bar = { CLAY_SIZING_FIXED(S(6)), CLAY_SIZING_GROW(0) };
     if (nd->vertical) {
-        a.bottom = s.top = bar;
-        s.bottom = b.top = after;
-    } else {
-        a.right = s.left = bar;
-        s.right = b.left = after;
+        first = (Clay_Sizing){ first.height, first.width };
+        bar = (Clay_Sizing){ bar.height, bar.width };
     }
-    d->r_splitter[n] = s;
-    place_node(d, nd->first, a);
-    place_node(d, nd->second, b);
+    CLAY({ .id = CLAY_IDI("node", n),
+           .layout = { .layoutDirection = nd->vertical ? CLAY_TOP_TO_BOTTOM : CLAY_LEFT_TO_RIGHT, .sizing = sizing } }) {
+        declare(d, nd->first, first);
+        CLAY({ .id = CLAY_IDI("splitter", n), .layout = { .sizing = bar } }) {}
+        declare(d, nd->second, (Clay_Sizing){ CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) });
+    }
+}
+
+// An element's box, in the host's client coordinates.
+static RECT rect_of(Clay_ElementId id, RECT area)
+{
+    Clay_BoundingBox b = Clay_GetElementData(id).boundingBox;
+    return (RECT){ area.left + (LONG)b.x, area.top + (LONG)b.y, area.left + (LONG)(b.x + b.width),
+                   area.top + (LONG)(b.y + b.height) };
 }
 
 void dock_place(Dock *d, RECT area)
@@ -121,11 +153,24 @@ void dock_place(Dock *d, RECT area)
     d->area = area;
     if (d->stale)
         sync_strips(d);
-    for (int n = 0; n < MAX_NODES; n++)
-        d->r_node[n] = d->r_splitter[n] = (RECT){ 0, 0, 0, 0 };
-    for (int i = 0; i < DOCK_MAX_GROUPS; i++)
-        d->r_group[i] = d->r_tabs[i] = d->r_page[i] = (RECT){ 0, 0, 0, 0 };
-    place_node(d, d->root, area);
+    Clay_Context *was = Clay_GetCurrentContext();
+    Clay_SetCurrentContext(d->clay);
+    Clay_SetLayoutDimensions((Clay_Dimensions){ (float)(area.right - area.left), (float)(area.bottom - area.top) });
+    Clay_BeginLayout();
+    declare(d, d->root, (Clay_Sizing){ CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) });
+    Clay_EndLayout();
+    for (int n = 0; n < MAX_NODES; n++) {
+        bool split = n < d->nnodes && d->nodes[n].group < 0;
+        d->r_node[n] = split ? rect_of(CLAY_IDI("node", n), area) : (RECT){ 0, 0, 0, 0 };
+        d->r_splitter[n] = split ? rect_of(CLAY_IDI("splitter", n), area) : (RECT){ 0, 0, 0, 0 };
+    }
+    for (int i = 0; i < DOCK_MAX_GROUPS; i++) {
+        bool used = i < d->ngroups;
+        d->r_group[i] = used ? rect_of(CLAY_IDI("group", i), area) : (RECT){ 0, 0, 0, 0 };
+        d->r_tabs[i] = used ? rect_of(CLAY_IDI("tabs", i), area) : (RECT){ 0, 0, 0, 0 };
+        d->r_page[i] = used ? rect_of(CLAY_IDI("page", i), area) : (RECT){ 0, 0, 0, 0 };
+    }
+    Clay_SetCurrentContext(was);
     HDWP dw = BeginDeferWindowPos(DOCK_MAX_GROUPS + d->npages);
     for (int i = 0; i < DOCK_MAX_GROUPS; i++) {
         RECT r = d->r_tabs[i];
