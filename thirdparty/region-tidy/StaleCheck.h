@@ -7,8 +7,9 @@
 
 namespace region_tidy {
 
-/// A pointer into a container's storage, read after the container may have
-/// moved to new storage: grown, its items copied, the old left behind.
+/// A pointer read after what it points into may have gone: a container's
+/// storage, grown into new storage and the old left behind, or arena memory
+/// rewound.
 class StaleCheck : public clang::tidy::ClangTidyCheck {
       public:
         StaleCheck(llvm::StringRef name, clang::tidy::ClangTidyContext *context);
@@ -23,6 +24,11 @@ class StaleCheck : public clang::tidy::ClangTidyCheck {
       private:
         std::string projectRoot;
         std::string vendor; // VendorDirectory
+        // RewindFunctions: `name:arena[:mark]` rewinds the arena its
+        // argument at `arena` points to, to the mark at `mark` or all of it
+        std::string rewindFunctions;
+        // MarkFunctions: `name:arena` takes a mark on that argument's arena
+        std::string markFunctions;
         // GivenDirectory, LearnedDirectory: as the regions check has them,
         // here what the project's exported functions do to the storage
         // their parameters point to

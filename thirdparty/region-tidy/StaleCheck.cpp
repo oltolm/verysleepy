@@ -1,14 +1,18 @@
-// regions-stale: a pointer into a container's storage, read after the
-// container may have moved it.
+// regions-stale: a pointer read after what it points into may have gone: a
+// container's storage it moved from, or arena memory rewound.
 //
-// A container's storage is what a marked pointer field points to; it moves
-// where that field is assigned, or the struct holding it, or where a call may
-// do so. A local pointer taken from storage - the field's value, an element's
-// address, what a call returns or writes out of it - goes stale where its
-// storage moves, along the function's control flow, and reading it then is
-// reported. What each function does is summed up for its callers: the storage
-// of what its parameters point to that it may move, returns or writes through
-// a parameter; for other files' functions, in the GivenDirectory.
+// Storage is what a marked pointer field points to; it moves where that field
+// is assigned, or a struct holding it, or where a call may do so. Arena memory
+// is what a push into an arena returns; a RewindFunctions call rewinds it, all
+// of it or back to a mark a MarkFunctions call took, and what was taken before
+// the mark stays. A pointer kept in a local, or in a pointer field of a local
+// struct - a string's characters - goes stale where what it points into moves
+// or is rewound, along the function's control flow, a cleanup at scope exit
+// too, and reading it then is reported. What each function does is summed up
+// for its callers: the storage of what its parameters point to that it may
+// move, the arenas it may rewind, and what its result, or what it writes
+// through a parameter, may point into; for other files' functions, in the
+// GivenDirectory.
 
 #include "StaleCheck.h"
 #include "Project.h"
@@ -27,6 +31,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <vector>
 
 using namespace clang;
 using namespace clang::ast_matchers;
@@ -43,31 +48,91 @@ struct Place {
         std::string shown;
 };
 
-/// Storage a pointer may point into, by its pointer's place: as shown, and
-/// where it may have moved since, if it may have.
+/// What a pointer may point into, by key: a pointer field's storage, or an
+/// arena's memory (`arena.base`). As shown; where it may have moved or been
+/// rewound since, with the note that says so; and the marks taken on its
+/// arena since it was taken, which a rewind to leaves it be.
 struct Borrow {
+        Borrow() = default;
+        Borrow(std::string shown) : shown(std::move(shown)) {}
+
         std::string shown;
         SourceLocation moved;
+        std::string note;
+        bool rewound = false;
+        std::set<std::string> marks;
 };
 
 using Borrows = std::map<std::string, Borrow>;
-using State = std::map<const VarDecl *, Borrows>;
+
+/// A struct value's pointers, by their field's path in it (`.chars`).
+using Fields = std::map<std::string, Borrows>;
+
+/// What each slot may point into: a local pointer, or a pointer field of a
+/// local struct, by its place's key.
+using State = std::map<std::string, Borrows>;
 
 /// What a call does, in its parameters' terms (`@i`) or globals': storage it
-/// may move (`k.*`: all of k's), its result may point into, and what it may
-/// write through a parameter may point into.
+/// may move (`k.*`: all of k's), arenas it may rewind (`arena|mark`, no mark
+/// all of it), and what its result or what it writes through a parameter
+/// may point into (`path|key`, the path a field's in a struct, or none).
 struct Effects {
         std::set<std::string> moves;
+        std::set<std::string> rewinds;
         std::set<std::string> returns;
         std::map<unsigned, std::set<std::string>> out;
 
         bool operator==(const Effects &o) const
         {
-                return moves == o.moves && returns == o.returns && out == o.out;
+                return moves == o.moves && rewinds == o.rewinds &&
+                       returns == o.returns && out == o.out;
         }
 
         bool operator!=(const Effects &o) const { return !(*this == o); }
 };
+
+/// The project's arena calls: `name:arena[:mark]` rewinds the arena its
+/// argument at `arena` points to, back to the mark at `mark` or all of it;
+/// `name:arena` takes a mark on one.
+struct Arenas {
+        std::map<std::string, std::pair<unsigned, int>> rewinds;
+        std::map<std::string, unsigned> marks;
+};
+
+Arenas arenasOf(StringRef rewinds, StringRef marks)
+{
+        Arenas out;
+        SmallVector<StringRef, 8> parts;
+
+        rewinds.split(parts, ';', -1, false);
+
+        for (StringRef one : parts) {
+                SmallVector<StringRef, 3> c;
+                unsigned arena = 0;
+                int mark = -1;
+
+                one.trim().split(c, ':');
+
+                if (c.size() >= 2 && !c[1].getAsInteger(10, arena) &&
+                    (c.size() < 3 || !c[2].getAsInteger(10, mark))) {
+                        out.rewinds[c[0].str()] = {arena, mark};
+                }
+        }
+
+        parts.clear();
+        marks.split(parts, ';', -1, false);
+
+        for (StringRef one : parts) {
+                auto [name, at] = one.trim().split(':');
+                unsigned arena = 0;
+
+                if (!at.getAsInteger(10, arena)) {
+                        out.marks[name.str()] = arena;
+                }
+        }
+
+        return out;
+}
 
 /// A pointer field whose mark says where it points holds storage.
 bool holdsStorage(const FieldDecl *f)
@@ -100,10 +165,43 @@ bool holdsStorage(QualType t)
         return false;
 }
 
+/// The paths of a struct's pointer fields, in structs it holds by value too.
+void pointerFields(QualType t, const std::string &prefix, std::vector<std::string> &out,
+                   int depth = 0)
+{
+        const auto *rt = t.getCanonicalType()->getAs<RecordType>();
+        const RecordDecl *r = rt ? rt->getDecl()->getDefinition() : nullptr;
+
+        if (!r || depth > 3) {
+                return;
+        }
+
+        for (const FieldDecl *f : r->fields()) {
+                std::string path = prefix + "." + f->getNameAsString();
+
+                if (f->getType()->isPointerType()) {
+                        out.push_back(path);
+                } else {
+                        pointerFields(f->getType(), path, out, depth + 1);
+                }
+        }
+}
+
 /// In the parameters' or globals' terms, not a local's.
 bool rooted(const std::string &key)
 {
         return key.find("v:") == std::string::npos;
+}
+
+/// A local, or a field of one held by value: a slot the state keeps.
+bool slotted(const std::string &key)
+{
+        return StringRef(key).starts_with("v:") && key.find("*(") == std::string::npos;
+}
+
+bool under(const std::string &key, const std::string &root)
+{
+        return key == root || StringRef(key).starts_with(root + ".");
 }
 
 std::string hex(const void *p)
@@ -118,11 +216,11 @@ std::string hex(const void *p)
 class Flow {
       public:
         Flow(clang::tidy::ClangTidyCheck &check, ASTContext &ctx, const FunctionDecl *fn,
-             const std::map<const FunctionDecl *, Effects> &known,
-             const std::map<std::string, Effects> &learned,
-             std::set<std::string> &asked, std::set<SourceLocation::UIntTy> *reported)
-                : check(check), ctx(ctx), fn(fn), known(known), learned(learned),
-                  asked(asked), reported(reported)
+             const Arenas &arenas, const std::map<const FunctionDecl *, Effects> &known,
+             const std::map<std::string, Effects> &learned, std::set<std::string> &asked,
+             std::set<SourceLocation::UIntTy> *reported)
+                : check(check), ctx(ctx), fn(fn), arenas(arenas), known(known),
+                  learned(learned), asked(asked), reported(reported)
         {
         }
 
@@ -132,6 +230,7 @@ class Flow {
                 CFG::BuildOptions options;
 
                 options.setAllAlwaysAdd();
+                options.AddImplicitDtors = true; // cleanup functions
 
                 std::unique_ptr<CFG> cfg =
                         CFG::buildCFG(fn, fn->getBody(), &ctx, options);
@@ -184,18 +283,33 @@ class Flow {
         clang::tidy::ClangTidyCheck &check;
         ASTContext &ctx;
         const FunctionDecl *fn;
+        const Arenas &arenas;
         const std::map<const FunctionDecl *, Effects> &known;
         const std::map<std::string, Effects> &learned;
         std::set<std::string> &asked; // names looked up in `learned`
         std::set<SourceLocation::UIntTy> *reported;
         std::set<const VarDecl *> assigned; // after their initializer
+        std::map<std::string, const VarDecl *> vars; // by key
+        std::set<const Expr *> compared; // pointer reads only compared or tested
         bool last = false;
         Effects effects;
 
+        /// The locals assigned after their initializer, a field of them too,
+        /// or whose address is taken; and the reads only compared, which a
+        /// stale address may be.
         void noteAssigned(const Stmt *s)
         {
                 if (!s) {
                         return;
+                }
+
+                if (const auto *bo = dyn_cast<BinaryOperator>(s);
+                    bo && (bo->isComparisonOp() || bo->isLogicalOp())) {
+                        compared.insert(bo->getLHS()->IgnoreParens());
+                        compared.insert(bo->getRHS()->IgnoreParens());
+                } else if (const auto *uo = dyn_cast<UnaryOperator>(s);
+                           uo && uo->getOpcode() == UO_LNot) {
+                        compared.insert(uo->getSubExpr()->IgnoreParens());
                 }
 
                 const Expr *target = nullptr;
@@ -209,23 +323,36 @@ class Flow {
                         target = uo->getSubExpr();
                 }
 
-                if (target) {
-                        if (const auto *ref =
-                                    dyn_cast<DeclRefExpr>(target->IgnoreParens())) {
+                while (target) {
+                        target = target->IgnoreParenImpCasts();
+
+                        if (const auto *m = dyn_cast<MemberExpr>(target)) {
+                                const Expr *base = m->getBase()->IgnoreParenImpCasts();
+                                const auto *addr = dyn_cast<UnaryOperator>(base);
+
+                                if (!m->isArrow()) {
+                                        target = base;
+                                } else if (addr && addr->getOpcode() == UO_AddrOf) {
+                                        target = addr->getSubExpr();
+                                } else {
+                                        break;
+                                }
+
+                                continue;
+                        }
+
+                        if (const auto *ref = dyn_cast<DeclRefExpr>(target)) {
                                 if (const auto *v = dyn_cast<VarDecl>(ref->getDecl())) {
                                         assigned.insert(v);
                                 }
                         }
+
+                        break;
                 }
 
                 for (const Stmt *c : s->children()) {
                         noteAssigned(c);
                 }
-        }
-
-        static bool tracked(const VarDecl *v)
-        {
-                return !v->hasGlobalStorage() && v->getType()->isPointerType();
         }
 
         static bool join(std::optional<State> &into, const State &from)
@@ -237,8 +364,8 @@ class Flow {
 
                 bool changed = false;
 
-                for (const auto &[v, borrows] : from) {
-                        Borrows &mine = (*into)[v];
+                for (const auto &[slot, borrows] : from) {
+                        Borrows &mine = (*into)[slot];
 
                         for (const auto &[key, b] : borrows) {
                                 auto at = mine.find(key);
@@ -246,9 +373,29 @@ class Flow {
                                 if (at == mine.end()) {
                                         mine[key] = b;
                                         changed = true;
-                                } else if (at->second.moved.isInvalid() &&
-                                           b.moved.isValid()) {
-                                        at->second.moved = b.moved;
+                                        continue;
+                                }
+
+                                Borrow &m = at->second;
+
+                                if (m.moved.isInvalid() && b.moved.isValid()) {
+                                        m.moved = b.moved;
+                                        m.note = b.note;
+                                        m.rewound = b.rewound;
+                                        changed = true;
+                                }
+
+                                // Taken before a mark on every way here, or not.
+                                std::set<std::string> both;
+
+                                for (const std::string &mark : m.marks) {
+                                        if (b.marks.count(mark)) {
+                                                both.insert(mark);
+                                        }
+                                }
+
+                                if (both != m.marks) {
+                                        m.marks = std::move(both);
                                         changed = true;
                                 }
                         }
@@ -269,9 +416,7 @@ class Flow {
                                 return {};
                         }
 
-                        std::string name = v->getNameAsString();
-
-                        return {v->hasGlobalStorage() ? "g:" + name : "v:" + hex(v), name};
+                        return placeOf(v);
                 }
 
                 if (const auto *m = dyn_cast<MemberExpr>(e)) {
@@ -305,10 +450,73 @@ class Flow {
                 return {};
         }
 
+        Place placeOf(const VarDecl *v)
+        {
+                std::string name = v->getNameAsString();
+
+                if (v->hasGlobalStorage()) {
+                        return {"g:" + name, name};
+                }
+
+                std::string key = "v:" + hex(v);
+
+                vars[key] = v;
+                return {key, name};
+        }
+
         static std::string shownField(const std::string &base, const std::string &name)
         {
                 return StringRef(base).starts_with("*") ? base.substr(1) + "->" + name
                                                        : base + "." + name;
+        }
+
+        /// What a local, or a field of one, holds as it was initialized, if
+        /// it is never assigned after: an initializer list's element.
+        const Expr *initOf(const std::string &key)
+        {
+                size_t dot = key.find('.');
+                auto it = vars.find(key.substr(0, dot));
+
+                if (it == vars.end()) {
+                        return nullptr;
+                }
+
+                const VarDecl *v = it->second;
+
+                if (isa<ParmVarDecl>(v) || assigned.count(v) || !v->getInit()) {
+                        return nullptr;
+                }
+
+                const Expr *e = v->getInit();
+                StringRef rest = dot == std::string::npos ? "" : StringRef(key).substr(dot + 1);
+
+                while (!rest.empty()) {
+                        auto [name, more] = rest.split('.');
+                        const auto *list = dyn_cast<InitListExpr>(e->IgnoreParenImpCasts());
+                        const RecordDecl *r =
+                                list ? list->getType().getCanonicalType()->getAsRecordDecl()
+                                     : nullptr;
+                        const FieldDecl *field = nullptr;
+
+                        if (!r) {
+                                return nullptr;
+                        }
+
+                        for (const FieldDecl *f : r->fields()) {
+                                if (f->getName() == name) {
+                                        field = f;
+                                }
+                        }
+
+                        if (!field || field->getFieldIndex() >= list->getNumInits()) {
+                                return nullptr;
+                        }
+
+                        e = list->getInit(field->getFieldIndex());
+                        rest = more;
+                }
+
+                return e;
         }
 
         /// The place a pointer points to.
@@ -326,38 +534,71 @@ class Flow {
                 }
 
                 if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
-                        const auto *v = dyn_cast<VarDecl>(ref->getDecl());
+                        const auto *p = dyn_cast<ParmVarDecl>(ref->getDecl());
 
-                        if (v && !assigned.count(v)) {
-                                const auto *p = dyn_cast<ParmVarDecl>(v);
-
-                                if (p && p->getDeclContext() == fn) {
-                                        return {"@" + std::to_string(
-                                                              p->getFunctionScopeIndex()),
-                                                "*" + p->getNameAsString()};
-                                }
-
-                                // Never assigned: an alias of what it was given.
-                                if (!p && !v->hasGlobalStorage() && v->getInit()) {
-                                        Place alias = pointeePlace(v->getInit());
-
-                                        if (!alias.key.empty()) {
-                                                return alias;
-                                        }
-                                }
+                        if (p && !assigned.count(p) && p->getDeclContext() == fn) {
+                                return {"@" + std::to_string(p->getFunctionScopeIndex()),
+                                        "*" + p->getNameAsString()};
                         }
                 }
 
                 Place o = objectPlace(e);
 
-                if (o.key.empty()) {
-                        return {};
+                return o.key.empty() ? Place{} : pointeeOf(o);
+        }
+
+        /// What the pointer at a place points to: what it was initialized
+        /// with points to, if it is never assigned.
+        Place pointeeOf(const Place &o)
+        {
+                if (const Expr *init = initOf(o.key)) {
+                        Place alias = pointeePlace(init);
+
+                        if (!alias.key.empty()) {
+                                return alias;
+                        }
                 }
 
                 return {"*(" + o.key + ")", "*" + o.shown};
         }
 
-        /// The storage holding an lvalue.
+        /// A place with what pointers it can say point to said so, innermost
+        /// first: `*(v:s.a)` what `s.a` was initialized to point to.
+        Place normalized(Place p)
+        {
+                std::string &key = p.key;
+                size_t at = key.rfind("*(");
+
+                while (at != std::string::npos) {
+                        size_t close = key.find(')', at);
+
+                        if (close == std::string::npos) {
+                                break;
+                        }
+
+                        if (const Expr *init = initOf(key.substr(at + 2, close - at - 2))) {
+                                Place alias = pointeePlace(init);
+
+                                if (!alias.key.empty()) {
+                                        if (at == 0 && close == key.size() - 1) {
+                                                p.shown = alias.shown;
+                                        }
+
+                                        key.replace(at, close - at + 1, alias.key);
+                                }
+                        }
+
+                        if (at == 0) {
+                                break;
+                        }
+
+                        at = key.rfind("*(", at - 1);
+                }
+
+                return p;
+        }
+
+        /// What holds an lvalue: the storage, or arena memory.
         Borrows storageOf(const Expr *e, const State &s)
         {
                 e = e->IgnoreParens();
@@ -379,31 +620,30 @@ class Flow {
                 return {};
         }
 
-        /// The storage a pointer read from an lvalue may point into.
+        /// What a pointer read from an lvalue may point into: what its slot
+        /// holds, and a field's own storage.
         Borrows valueOf(const Expr *e, const State &s)
         {
-                e = e->IgnoreParens();
-
-                if (const auto *ref = dyn_cast<DeclRefExpr>(e)) {
-                        const auto *v = dyn_cast<VarDecl>(ref->getDecl());
-
-                        if (v && tracked(v)) {
-                                auto at = s.find(v);
-
-                                return at == s.end() ? Borrows{} : at->second;
-                        }
-                }
-
                 Place p = objectPlace(e);
 
                 if (p.key.empty()) {
                         return {};
                 }
 
-                return {{p.key, {p.shown, {}}}};
+                Borrows out;
+
+                if (!slotted(p.key) || p.key.find('.') != std::string::npos) {
+                        out[p.key] = {p.shown};
+                }
+
+                if (auto at = s.find(p.key); at != s.end()) {
+                        out.insert(at->second.begin(), at->second.end());
+                }
+
+                return out;
         }
 
-        /// The storage a pointer value may point into.
+        /// What a pointer value may point into.
         Borrows borrows(const Expr *e, const State &s)
         {
                 if (!e || !e->getType()->isPointerType()) {
@@ -456,28 +696,14 @@ class Flow {
 
                 if (const auto *c = dyn_cast<AbstractConditionalOperator>(e)) {
                         Borrows out = borrows(c->getTrueExpr(), s);
+                        Borrows other = borrows(c->getFalseExpr(), s);
 
-                        for (const auto &one : borrows(c->getFalseExpr(), s)) {
-                                out.insert(one);
-                        }
-
+                        out.insert(other.begin(), other.end());
                         return out;
                 }
 
                 if (const auto *call = dyn_cast<CallExpr>(e)) {
-                        Borrows out;
-
-                        if (const Effects *fx = effectsOf(call)) {
-                                for (const std::string &key : fx->returns) {
-                                        Place p = substituted(key, call);
-
-                                        if (!p.key.empty()) {
-                                                out[p.key] = {p.shown, {}};
-                                        }
-                                }
-                        }
-
-                        return out;
+                        return returned(call)[""];
                 }
 
                 if (const auto *se = dyn_cast<StmtExpr>(e)) {
@@ -493,10 +719,157 @@ class Flow {
                 return {};
         }
 
-        const Effects *effectsOf(const CallExpr *call)
+        /// What a struct value's pointers may point into, by field path.
+        Fields fieldsOf(const Expr *e, const State &s)
         {
-                const FunctionDecl *callee = call->getDirectCallee();
+                if (!e) {
+                        return {};
+                }
 
+                e = e->IgnoreParens();
+
+                if (const auto *cast = dyn_cast<ImplicitCastExpr>(e)) {
+                        const Expr *sub = cast->getSubExpr();
+
+                        return cast->getCastKind() == CK_LValueToRValue &&
+                                               !isa<CompoundLiteralExpr>(sub->IgnoreParens())
+                                       ? fieldsHeld(sub, s)
+                                       : fieldsOf(sub, s);
+                }
+
+                if (const auto *cast = dyn_cast<CStyleCastExpr>(e)) {
+                        return fieldsOf(cast->getSubExpr(), s);
+                }
+
+                if (const auto *lit = dyn_cast<CompoundLiteralExpr>(e)) {
+                        return fieldsOf(lit->getInitializer(), s);
+                }
+
+                if (const auto *list = dyn_cast<InitListExpr>(e)) {
+                        const RecordDecl *r = list->getType().getCanonicalType()->getAsRecordDecl();
+                        Fields out;
+
+                        if (!r) {
+                                return {};
+                        }
+
+                        for (const FieldDecl *f : r->fields()) {
+                                if (f->getFieldIndex() >= list->getNumInits()) {
+                                        break;
+                                }
+
+                                const Expr *init = list->getInit(f->getFieldIndex());
+                                std::string path = "." + f->getNameAsString();
+
+                                if (f->getType()->isPointerType()) {
+                                        out[path] = borrows(init, s);
+                                } else {
+                                        for (auto &[rel, b] : fieldsOf(init, s)) {
+                                                out[path + rel] = std::move(b);
+                                        }
+                                }
+                        }
+
+                        return out;
+                }
+
+                if (const auto *call = dyn_cast<CallExpr>(e)) {
+                        Fields out = returned(call);
+
+                        out.erase("");
+                        return out;
+                }
+
+                if (const auto *se = dyn_cast<StmtExpr>(e)) {
+                        const CompoundStmt *body = se->getSubStmt();
+
+                        if (!body->body_empty()) {
+                                if (const auto *last = dyn_cast<Expr>(body->body_back())) {
+                                        return fieldsOf(last, s);
+                                }
+                        }
+                }
+
+                if (const auto *c = dyn_cast<AbstractConditionalOperator>(e)) {
+                        Fields out = fieldsOf(c->getTrueExpr(), s);
+
+                        for (auto &[rel, b] : fieldsOf(c->getFalseExpr(), s)) {
+                                out[rel].insert(b.begin(), b.end());
+                        }
+
+                        return out;
+                }
+
+                if (const auto *bo = dyn_cast<BinaryOperator>(e);
+                    bo && (bo->getOpcode() == BO_Comma || bo->getOpcode() == BO_Assign)) {
+                        return fieldsOf(bo->getRHS(), s);
+                }
+
+                return {};
+        }
+
+        /// A struct lvalue's pointers: what the slots of a local's hold. A
+        /// copy of a container owns its storage as the original does.
+        Fields fieldsHeld(const Expr *e, const State &s)
+        {
+                Place p = objectPlace(e);
+                std::vector<std::string> paths;
+                Fields out;
+
+                if (p.key.empty()) {
+                        return {};
+                }
+
+                pointerFields(e->getType(), "", paths);
+
+                for (const std::string &path : paths) {
+                        Borrows &b = out[path];
+
+                        if (auto at = s.find(p.key + path); at != s.end()) {
+                                b.insert(at->second.begin(), at->second.end());
+                        }
+                }
+
+                return out;
+        }
+
+        /// What a call's result may point into, by field path; "" a pointer.
+        Fields returned(const CallExpr *call)
+        {
+                Fields out;
+                const Effects *fx = effectsOf(call->getDirectCallee());
+
+                if (!fx) {
+                        return out;
+                }
+
+                std::vector<Place> args = argumentsOf(call);
+
+                for (const std::string &entry : fx->returns) {
+                        auto [path, key] = StringRef(entry).split('|');
+                        Place p = substituted(key.str(), args);
+
+                        if (!p.key.empty()) {
+                                out[path.str()][p.key] = {p.shown};
+                        }
+                }
+
+                return out;
+        }
+
+        std::vector<Place> argumentsOf(const CallExpr *call)
+        {
+                std::vector<Place> args;
+
+                for (const Expr *arg : call->arguments()) {
+                        args.push_back(pointeePlace(arg));
+                }
+
+                return args;
+        }
+
+        const Effects *effectsOf(const FunctionDecl *callee)
+        {
                 if (!callee) {
                         return nullptr;
                 }
@@ -516,7 +889,7 @@ class Flow {
 
         /// An effect's place in the caller's terms: `@i` what argument i
         /// points to.
-        Place substituted(const std::string &key, const CallExpr *call)
+        Place substituted(const std::string &key, const std::vector<Place> &args)
         {
                 size_t at = key.find('@');
 
@@ -533,35 +906,41 @@ class Flow {
                 unsigned index = 0;
 
                 if (StringRef(key).slice(at + 1, end).getAsInteger(10, index) ||
-                    index >= call->getNumArgs()) {
+                    index >= args.size() || args[index].key.empty()) {
                         return {};
                 }
 
-                Place base = pointeePlace(call->getArg(index));
-
-                if (base.key.empty()) {
-                        return {};
-                }
-
+                const Place &base = args[index];
                 std::string rest = key.substr(end);
                 std::string shown = key.substr(0, at) + base.shown + rest;
 
                 // `@i.f`, the common case, shown as the caller spells it.
-                if (at == 0 && StringRef(rest).starts_with(".") &&
-                    rest.find_first_of(".*()", 1) == std::string::npos) {
-                        shown = shownField(base.shown, rest.substr(1));
+                if (at == 0 && rest.find_first_of("*()") == std::string::npos) {
+                        shown = base.shown;
+
+                        for (StringRef r = StringRef(rest).drop_front(rest.empty() ? 0 : 1);
+                             !r.empty();) {
+                                auto [name, more] = r.split('.');
+
+                                shown = shownField(shown, name.str());
+                                r = more;
+                        }
                 }
 
-                return {key.substr(0, at) + base.key + rest, shown};
+                return normalized({key.substr(0, at) + base.key + rest, shown});
         }
 
-        void move(const std::string &key, bool whole, SourceLocation at, State &s)
+        void move(const std::string &key, bool whole, SourceLocation at, State &s,
+                  const std::string &shown)
         {
-                for (auto &[v, borrows] : s) {
+                for (auto &[slot, borrows] : s) {
                         for (auto &[k, b] : borrows) {
                                 if ((k == key || (whole && StringRef(k).starts_with(key + "."))) &&
                                     b.moved.isInvalid()) {
                                         b.moved = at;
+                                        b.rewound = false;
+                                        b.note = "'" + (whole ? shown : b.shown) +
+                                                 "' may move here";
                                 }
                         }
                 }
@@ -571,31 +950,155 @@ class Flow {
                 }
         }
 
-        void read(const VarDecl *v, SourceLocation at, const State &s)
+        /// The arena at `arena` rewound to `mark`: "" all of it, "?" to a
+        /// mark not known.
+        void rewind(const Place &arena, const std::string &mark, SourceLocation at,
+                    const std::string &where, State &s)
         {
-                auto found = s.find(v);
+                for (auto &[slot, borrows] : s) {
+                        for (auto &[k, b] : borrows) {
+                                if (StringRef(k).starts_with(arena.key + ".") &&
+                                    b.moved.isInvalid() &&
+                                    (mark.empty() || !b.marks.count(mark))) {
+                                        b.moved = at;
+                                        b.rewound = true;
+                                        b.shown = arena.shown;
+                                        b.note = "'" + arena.shown + "' may be rewound " + where;
+                                }
+                        }
+                }
 
-                if (!last || !reported || found == s.end()) {
+                if (last && rooted(arena.key)) {
+                        if (mark.empty() || mark == "?") {
+                                effects.rewinds.insert(arena.key + "|");
+                        } else if (rooted(mark)) {
+                                effects.rewinds.insert(arena.key + "|" + mark);
+                        }
+                }
+        }
+
+        void markTaken(const Place &arena, const std::string &mark, State &s)
+        {
+                for (auto &[slot, borrows] : s) {
+                        for (auto &[k, b] : borrows) {
+                                if (StringRef(k).starts_with(arena.key + ".")) {
+                                        b.marks.insert(mark);
+                                }
+                        }
+                }
+        }
+
+        /// A mark taken where `e`, a MarkFunctions call, is kept at `mark`.
+        void markedBy(const Expr *e, const std::string &mark, State &s)
+        {
+                const auto *call = e ? dyn_cast<CallExpr>(e->IgnoreParenImpCasts()) : nullptr;
+                const FunctionDecl *callee = call ? call->getDirectCallee() : nullptr;
+
+                if (!callee) {
                         return;
                 }
 
-                const SourceManager &sm = ctx.getSourceManager();
+                auto at = arenas.marks.find(callee->getNameAsString());
 
-                for (const auto &[key, b] : found->second) {
-                        if (b.moved.isInvalid()) {
+                if (at != arenas.marks.end() && at->second < call->getNumArgs()) {
+                        Place arena = pointeePlace(call->getArg(at->second));
+
+                        if (!arena.key.empty()) {
+                                markTaken(arena, mark, s);
+                        }
+                }
+        }
+
+        /// The marks an initializer list takes, by its fields' places.
+        void markedIn(const Expr *e, const std::string &key, State &s)
+        {
+                const auto *list = e ? dyn_cast<InitListExpr>(e->IgnoreParenImpCasts()) : nullptr;
+                const RecordDecl *r =
+                        list ? list->getType().getCanonicalType()->getAsRecordDecl() : nullptr;
+
+                if (!r) {
+                        markedBy(e, key, s);
+                        return;
+                }
+
+                for (const FieldDecl *f : r->fields()) {
+                        if (f->getFieldIndex() < list->getNumInits()) {
+                                markedIn(list->getInit(f->getFieldIndex()),
+                                         key + "." + f->getNameAsString(), s);
+                        }
+                }
+        }
+
+        void apply(const Effects &fx, const std::vector<Place> &args, SourceLocation at,
+                   const std::string &where, State &s)
+        {
+                for (const std::string &m : fx.moves) {
+                        bool whole = StringRef(m).ends_with(".*");
+                        Place p = substituted(whole ? m.substr(0, m.size() - 2) : m, args);
+
+                        if (!p.key.empty()) {
+                                move(p.key, whole, at, s, p.shown);
+                        }
+                }
+
+                for (const std::string &r : fx.rewinds) {
+                        auto [arenaKey, markKey] = StringRef(r).split('|');
+                        Place arena = substituted(arenaKey.str(), args);
+                        std::string mark;
+
+                        if (arena.key.empty()) {
                                 continue;
                         }
 
-                        if (reported->insert(at.getRawEncoding()).second) {
-                                check.diag(at, "'%0' may point into the storage "
-                                               "'%1' had before it moved")
-                                        << v->getName() << b.shown;
-                                check.diag(sm.getExpansionLoc(b.moved),
-                                           "'%0' may move here", DiagnosticIDs::Note)
-                                        << b.shown;
+                        if (!markKey.empty()) {
+                                mark = substituted(markKey.str(), args).key;
+                                mark = mark.empty() ? "?" : mark;
                         }
 
+                        rewind(arena, mark, at, where, s);
+                }
+        }
+
+        void read(const Expr *e, SourceLocation at, const State &s)
+        {
+                Place p = objectPlace(e);
+
+                if (!last || !reported || !slotted(p.key)) {
                         return;
+                }
+
+                for (const auto &[slot, borrows] : s) {
+                        if (!under(slot, p.key)) {
+                                continue;
+                        }
+
+                        for (const auto &[key, b] : borrows) {
+                                if (b.moved.isInvalid()) {
+                                        continue;
+                                }
+
+                                if (reported->insert(at.getRawEncoding()).second) {
+                                        std::string name = p.shown + slot.substr(p.key.size());
+                                        const SourceManager &sm = ctx.getSourceManager();
+
+                                        if (b.rewound) {
+                                                check.diag(at, "'%0' may point into '%1', "
+                                                               "rewound since")
+                                                        << name << b.shown;
+                                        } else {
+                                                check.diag(at, "'%0' may point into the "
+                                                               "storage '%1' had before it "
+                                                               "moved")
+                                                        << name << b.shown;
+                                        }
+
+                                        check.diag(sm.getExpansionLoc(b.moved), "%0",
+                                                   DiagnosticIDs::Note)
+                                                << b.note;
+                                }
+
+                                return;
+                        }
                 }
         }
 
@@ -604,7 +1107,31 @@ class Flow {
                 for (const CFGElement &element : block) {
                         if (auto stmt = element.getAs<CFGStmt>()) {
                                 step(stmt->getStmt(), s);
+                        } else if (auto cleanup = element.getAs<CFGCleanupFunction>()) {
+                                cleanUp(cleanup->getVarDecl(), cleanup->getFunctionDecl(), s);
                         }
+                }
+        }
+
+        /// `T v __attribute__((cleanup(f)))` going out of scope: f(&v).
+        void cleanUp(const VarDecl *v, const FunctionDecl *f, State &s)
+        {
+                if (!f) {
+                        return;
+                }
+
+                std::vector<Place> args{placeOf(v)};
+                std::string where = "where '" + v->getNameAsString() + "' goes out of scope";
+
+                if (const Effects *fx = effectsOf(f)) {
+                        apply(*fx, args, v->getLocation(), where, s);
+                }
+
+                auto at = arenas.rewinds.find(f->getNameAsString());
+
+                if (at != arenas.rewinds.end() && at->second.first == 0) {
+                        rewind(args[0], at->second.second < 0 ? "" : "?", v->getLocation(),
+                               where, s);
                 }
         }
 
@@ -612,33 +1139,48 @@ class Flow {
         {
                 if (const auto *ds = dyn_cast<DeclStmt>(st)) {
                         for (const Decl *d : ds->decls()) {
-                                if (const auto *v = dyn_cast<VarDecl>(d); v && tracked(v)) {
-                                        s[v] = borrows(v->getInit(), s);
+                                const auto *v = dyn_cast<VarDecl>(d);
+
+                                if (!v || v->hasGlobalStorage()) {
+                                        continue;
                                 }
+
+                                Place p = placeOf(v);
+
+                                assignTo(p, v->getType(), v->getInit(), s);
+                                markedIn(v->getInit(), p.key, s);
                         }
 
                         return;
                 }
 
                 if (const auto *cast = dyn_cast<ImplicitCastExpr>(st)) {
-                        if (cast->getCastKind() == CK_LValueToRValue) {
-                                const Expr *sub = cast->getSubExpr()->IgnoreParens();
-
-                                if (const auto *ref = dyn_cast<DeclRefExpr>(sub)) {
-                                        if (const auto *v = dyn_cast<VarDecl>(ref->getDecl())) {
-                                                read(v, ref->getExprLoc(), s);
-                                        }
-                                }
+                        if (cast->getCastKind() == CK_LValueToRValue &&
+                            !compared.count(cast)) {
+                                read(cast->getSubExpr(), cast->getExprLoc(), s);
                         }
 
                         return;
                 }
 
                 if (const auto *rs = dyn_cast<ReturnStmt>(st)) {
-                        if (last) {
-                                for (const auto &[key, b] : borrows(rs->getRetValue(), s)) {
+                        if (!last || !rs->getRetValue()) {
+                                return;
+                        }
+
+                        const Expr *value = rs->getRetValue();
+                        Fields given;
+
+                        if (value->getType()->isPointerType()) {
+                                given[""] = borrows(value, s);
+                        } else {
+                                given = fieldsOf(value, s);
+                        }
+
+                        for (const auto &[path, b] : given) {
+                                for (const auto &[key, one] : b) {
                                         if (rooted(key)) {
-                                                effects.returns.insert(key);
+                                                effects.returns.insert(path + "|" + key);
                                         }
                                 }
                         }
@@ -655,53 +1197,104 @@ class Flow {
                 }
 
                 if (const auto *call = dyn_cast<CallExpr>(st)) {
-                        const Effects *fx = effectsOf(call);
+                        called(call, s);
+                }
+        }
+
+        void called(const CallExpr *call, State &s)
+        {
+                const FunctionDecl *callee = call->getDirectCallee();
+                const Effects *fx = effectsOf(callee);
+                std::vector<Place> args = argumentsOf(call);
+
+                if (fx) {
+                        apply(*fx, args, call->getExprLoc(), "here", s);
+                }
+
+                auto rw = callee ? arenas.rewinds.find(callee->getNameAsString())
+                                 : arenas.rewinds.end();
+
+                if (rw != arenas.rewinds.end() && rw->second.first < args.size() &&
+                    !args[rw->second.first].key.empty()) {
+                        std::string mark;
+                        int at = rw->second.second;
+
+                        if (at >= 0 && (unsigned)at < call->getNumArgs()) {
+                                const Expr *m = call->getArg(at)->IgnoreParenImpCasts();
+                                const auto *zero = dyn_cast<IntegerLiteral>(m);
+
+                                if (!zero || zero->getValue() != 0) {
+                                        mark = objectPlace(m).key;
+                                        mark = mark.empty() ? "?" : mark;
+                                }
+                        }
+
+                        rewind(args[rw->second.first], mark, call->getExprLoc(), "here", s);
+                }
+
+                // f(&v): v is what f writes there, if it is known.
+                for (unsigned j = 0; j < call->getNumArgs(); j++) {
+                        const auto *uo =
+                                dyn_cast<UnaryOperator>(call->getArg(j)->IgnoreParenCasts());
+
+                        if (!uo || uo->getOpcode() != UO_AddrOf) {
+                                continue;
+                        }
+
+                        Place p = objectPlace(uo->getSubExpr());
+                        QualType t = uo->getSubExpr()->getType();
+
+                        if (!slotted(p.key) ||
+                            !(t->isPointerType() || t->isRecordType())) {
+                                continue;
+                        }
+
+                        Fields given;
 
                         if (fx) {
-                                for (const std::string &m : fx->moves) {
-                                        bool whole = StringRef(m).ends_with(".*");
-                                        Place p = substituted(
-                                                whole ? m.substr(0, m.size() - 2) : m, call);
+                                if (auto at = fx->out.find(j); at != fx->out.end()) {
+                                        for (const std::string &entry : at->second) {
+                                                auto [path, key] = StringRef(entry).split('|');
+                                                Place q = substituted(key.str(), args);
 
-                                        if (!p.key.empty()) {
-                                                move(p.key, whole, call->getExprLoc(), s);
+                                                if (!q.key.empty()) {
+                                                        given[path.str()][q.key] = {q.shown};
+                                                }
                                         }
                                 }
                         }
 
-                        // f(&p): p is what f writes there, if it is known.
-                        for (unsigned j = 0; j < call->getNumArgs(); j++) {
-                                const auto *uo = dyn_cast<UnaryOperator>(
-                                        call->getArg(j)->IgnoreParenCasts());
+                        clear(p.key, s);
 
-                                if (!uo || uo->getOpcode() != UO_AddrOf) {
-                                        continue;
-                                }
+                        for (auto &[path, b] : given) {
+                                s[p.key + path] = std::move(b);
+                        }
+                }
+        }
 
-                                const auto *ref = dyn_cast<DeclRefExpr>(
-                                        uo->getSubExpr()->IgnoreParens());
-                                const auto *v = ref ? dyn_cast<VarDecl>(ref->getDecl())
-                                                    : nullptr;
+        static void clear(const std::string &key, State &s)
+        {
+                for (auto it = s.begin(); it != s.end();) {
+                        it = under(it->first, key) ? s.erase(it) : std::next(it);
+                }
+        }
 
-                                if (!v || !tracked(v)) {
-                                        continue;
-                                }
+        /// A slot, or a local struct's, given a value.
+        void assignTo(const Place &p, QualType t, const Expr *value, State &s)
+        {
+                if (!slotted(p.key)) {
+                        return;
+                }
 
-                                Borrows given;
+                if (t->isPointerType()) {
+                        s[p.key] = borrows(value, s);
+                } else if (t->isRecordType()) {
+                        Fields given = fieldsOf(value, s);
 
-                                if (fx) {
-                                        if (auto at = fx->out.find(j); at != fx->out.end()) {
-                                                for (const std::string &key : at->second) {
-                                                        Place p = substituted(key, call);
+                        clear(p.key, s);
 
-                                                        if (!p.key.empty()) {
-                                                                given[p.key] = {p.shown, {}};
-                                                        }
-                                                }
-                                        }
-                                }
-
-                                s[v] = given;
+                        for (auto &[path, b] : given) {
+                                s[p.key + path] = std::move(b);
                         }
                 }
         }
@@ -709,44 +1302,49 @@ class Flow {
         void assign(const BinaryOperator *bo, State &s)
         {
                 const Expr *lhs = bo->getLHS()->IgnoreParens();
+                QualType t = lhs->getType();
+                Place p = objectPlace(lhs);
+                const auto *m = dyn_cast<MemberExpr>(lhs);
+                const auto *f = m ? dyn_cast<FieldDecl>(m->getMemberDecl()) : nullptr;
+                bool whole = holdsStorage(t);
 
-                if (const auto *ref = dyn_cast<DeclRefExpr>(lhs)) {
-                        const auto *v = dyn_cast<VarDecl>(ref->getDecl());
-
-                        if (v && tracked(v)) {
-                                s[v] = borrows(bo->getRHS(), s);
-                                return;
-                        }
+                if (!p.key.empty() && (whole || (f && holdsStorage(f)))) {
+                        move(p.key, whole, bo->getExprLoc(), s, p.shown);
                 }
 
-                // *out = p: what a parameter points to is given p.
-                if (const auto *uo = dyn_cast<UnaryOperator>(lhs);
-                    uo && uo->getOpcode() == UO_Deref && last) {
-                        const auto *ref =
-                                dyn_cast<DeclRefExpr>(uo->getSubExpr()->IgnoreParenImpCasts());
-                        const auto *p = ref ? dyn_cast<ParmVarDecl>(ref->getDecl()) : nullptr;
+                // *out = v, out->f = v: what a parameter points to is given v.
+                if (last && StringRef(p.key).starts_with("@") &&
+                    p.key.find("*(") == std::string::npos) {
+                        size_t end = 1;
 
-                        if (p && !assigned.count(p)) {
-                                for (const auto &[key, b] : borrows(bo->getRHS(), s)) {
+                        while (end < p.key.size() && isdigit((unsigned char)p.key[end])) {
+                                end++;
+                        }
+
+                        unsigned index = 0;
+                        std::string path = p.key.substr(end);
+                        Fields given;
+
+                        if (!StringRef(p.key).slice(1, end).getAsInteger(10, index)) {
+                                if (t->isPointerType()) {
+                                        given[""] = borrows(bo->getRHS(), s);
+                                } else {
+                                        given = fieldsOf(bo->getRHS(), s);
+                                }
+                        }
+
+                        for (const auto &[rel, b] : given) {
+                                for (const auto &[key, one] : b) {
                                         if (rooted(key)) {
-                                                effects.out[p->getFunctionScopeIndex()]
-                                                        .insert(key);
+                                                effects.out[index].insert(path + rel + "|" +
+                                                                          key);
                                         }
                                 }
                         }
                 }
 
-                const auto *m = dyn_cast<MemberExpr>(lhs);
-                const auto *f = m ? dyn_cast<FieldDecl>(m->getMemberDecl()) : nullptr;
-                bool whole = holdsStorage(lhs->getType());
-
-                if (whole || (f && holdsStorage(f))) {
-                        Place p = objectPlace(lhs);
-
-                        if (!p.key.empty()) {
-                                move(p.key, whole, bo->getExprLoc(), s);
-                        }
-                }
+                assignTo(p, t, bo->getRHS(), s);
+                markedBy(bo->getRHS(), p.key, s);
         }
 };
 
@@ -756,6 +1354,10 @@ StaleCheck::StaleCheck(StringRef name, clang::tidy::ClangTidyContext *context)
         : ClangTidyCheck(name, context),
           projectRoot(normalizedPath(Options.get("ProjectRoot", ""))),
           vendor(Options.getLocalOrGlobal("VendorDirectory", "third_party").str()),
+          rewindFunctions(Options.getLocalOrGlobal("RewindFunctions",
+                                                   "arena_clear:0;arena_release:0")
+                                  .str()),
+          markFunctions(Options.getLocalOrGlobal("MarkFunctions", "").str()),
           givenDirectory(Options.get("GivenDirectory", "").str()),
           learnedDirectory(Options.get("LearnedDirectory", givenDirectory).str())
 {
@@ -768,6 +1370,8 @@ void StaleCheck::storeOptions(clang::tidy::ClangTidyOptions::OptionMap &options)
 {
         Options.store(options, "ProjectRoot", projectRoot);
         Options.store(options, "VendorDirectory", vendor);
+        Options.store(options, "RewindFunctions", rewindFunctions);
+        Options.store(options, "MarkFunctions", markFunctions);
         Options.store(options, "GivenDirectory", givenDirectory);
         Options.store(options, "LearnedDirectory", learnedDirectory);
 }
@@ -797,9 +1401,12 @@ void StaleCheck::onEndOfTranslationUnit()
                 return;
         }
 
+        Arenas arenas = arenasOf(rewindFunctions, markFunctions);
+
         // Other files' functions, as the last run wrote them: `M name key`
-        // a storage it may move, `R name key` one its result may point into,
-        // `O name index key` one what it writes through a parameter may.
+        // storage it may move, `W name arena mark` an arena it may rewind,
+        // `R name path|key` what its result may point into, `O name index
+        // path|key` what it writes through a parameter may.
         std::map<std::string, Effects> learned;
         std::error_code ec;
 
@@ -827,6 +1434,9 @@ void StaleCheck::onEndOfTranslationUnit()
 
                         if (c[0] == "M" && c.size() == 3) {
                                 learned[c[1].str()].moves.insert(c[2].str());
+                        } else if (c[0] == "W" && c.size() == 4) {
+                                learned[c[1].str()].rewinds.insert(c[2].str() + "|" +
+                                                                   c[3].str());
                         } else if (c[0] == "R" && c.size() == 3) {
                                 learned[c[1].str()].returns.insert(c[2].str());
                         } else if (c[0] == "O" && c.size() == 4 &&
@@ -844,8 +1454,8 @@ void StaleCheck::onEndOfTranslationUnit()
                 bool changed = false;
 
                 for (const FunctionDecl *fn : functions) {
-                        Effects e = Flow(*this, *astContext, fn, known, learned, asked,
-                                         nullptr)
+                        Effects e = Flow(*this, *astContext, fn, arenas, known, learned,
+                                         asked, nullptr)
                                             .run();
                         Effects &mine = known[fn->getCanonicalDecl()];
 
@@ -863,7 +1473,8 @@ void StaleCheck::onEndOfTranslationUnit()
         std::set<SourceLocation::UIntTy> reported;
 
         for (const FunctionDecl *fn : functions) {
-                Flow(*this, *astContext, fn, known, learned, asked, &reported).run();
+                Flow(*this, *astContext, fn, arenas, known, learned, asked, &reported)
+                        .run();
         }
 
         if (!learnedDirectory.empty() && sm) {
@@ -881,15 +1492,22 @@ void StaleCheck::onEndOfTranslationUnit()
                                 lines.push_back("M\t" + name + "\t" + key + "\n");
                         }
 
-                        for (const std::string &key : e.returns) {
-                                lines.push_back("R\t" + name + "\t" + key + "\n");
+                        for (const std::string &r : e.rewinds) {
+                                auto [arena, mark] = StringRef(r).split('|');
+
+                                lines.push_back("W\t" + name + "\t" + arena.str() + "\t" +
+                                                mark.str() + "\n");
                         }
 
-                        for (const auto &[index, keys] : e.out) {
-                                for (const std::string &key : keys) {
+                        for (const std::string &entry : e.returns) {
+                                lines.push_back("R\t" + name + "\t" + entry + "\n");
+                        }
+
+                        for (const auto &[index, entries] : e.out) {
+                                for (const std::string &entry : entries) {
                                         lines.push_back("O\t" + name + "\t" +
                                                         std::to_string(index) + "\t" +
-                                                        key + "\n");
+                                                        entry + "\n");
                                 }
                         }
                 }

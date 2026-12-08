@@ -260,6 +260,32 @@ if(BUILD_TESTING)
     set_tests_properties(stale_on_one_path PROPERTIES
         PASS_REGULAR_EXPRESSION "stale_wrong.c:103:[0-9]+: warning: 'first'")
 
+    # A pointer into arena memory, read after the arena may have been rewound.
+    set(REGION_TIDY_REWIND
+        "--config={CheckOptions: [{key: regions-stale.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}, {key: RewindFunctions, value: 'arena_reset:0:1;arena_release:0'}, {key: MarkFunctions, value: 'arena_mark:0'}]}"
+        "${REGION_TIDY_TEST_ROOT}/rewind_wrong.c" -- -std=gnu11)
+
+    add_test(NAME rewind_after_reset
+        COMMAND region-tidy "--checks=-*,regions-stale" ${REGION_TIDY_REWIND})
+    set_tests_properties(rewind_after_reset PROPERTIES
+        PASS_REGULAR_EXPRESSION "rewind_wrong.c:24:[0-9]+: warning: 'p' may point into '\\*a', rewound since"
+        FAIL_REGULAR_EXPRESSION "rewind_wrong.c:(42|58|85|113):")
+
+    add_test(NAME rewind_to_mark
+        COMMAND region-tidy "--checks=-*,regions-stale" ${REGION_TIDY_REWIND})
+    set_tests_properties(rewind_to_mark PROPERTIES
+        PASS_REGULAR_EXPRESSION "rewind_wrong.c:33:[0-9]+: warning: 'p'.*rewind_wrong.c:50:[0-9]+: warning: 'p'")
+
+    add_test(NAME rewind_scope_end
+        COMMAND region-tidy "--checks=-*,regions-stale" ${REGION_TIDY_REWIND})
+    set_tests_properties(rewind_scope_end PROPERTIES
+        PASS_REGULAR_EXPRESSION "rewind_wrong.c:70:[0-9]+: warning: 'p'.*note: '\\*a' may be rewound where 's' goes out of scope")
+
+    add_test(NAME rewind_string
+        COMMAND region-tidy "--checks=-*,regions-stale" ${REGION_TIDY_REWIND})
+    set_tests_properties(rewind_string PROPERTIES
+        PASS_REGULAR_EXPRESSION "rewind_wrong.c:96:[0-9]+: warning: 's.chars'.*rewind_wrong.c:105:[0-9]+: warning: 's.chars'")
+
     # What other files' functions do: learned in one run, used in the next.
     set(REGION_TIDY_STALE_DIR "${CMAKE_CURRENT_BINARY_DIR}/stale-given")
 
