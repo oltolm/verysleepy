@@ -674,18 +674,6 @@ static int dwstOfModuleExt(
   return( i );
 }
 
-int dwstOfModule(
-    dwst_module *module,const char *name,uint64_t imageBase,
-    uint64_t *addr,int count,
-    dwstCallback *callbackFunc,void *callbackContext )
-{
-  wchar_t *nameW = dwst_ansi2wide( name );
-  int ret = dwstOfModuleExt( module,name,nameW,imageBase,addr,count,
-      callbackFunc,NULL,callbackContext,1 );
-  free( nameW );
-  return( ret );
-}
-
 int dwstOfModuleW(
     dwst_module *module,const wchar_t *name,uint64_t imageBase,
     uint64_t *addr,int count,
@@ -879,65 +867,4 @@ void dwstModuleClose(
   }
   free( cuArr );
   free( module );
-}
-
-int dwstOfFileExt(
-    const char *name,const wchar_t *nameW,uint64_t imageBase,
-    uint64_t *addr,int count,
-    dwstCallback *callbackFunc,dwstCallbackW *callbackFuncW,
-    void *callbackContext )
-{
-  if( !nameW || !addr || !count || (!callbackFunc && !callbackFuncW) )
-    return( 0 );
-
-  if( imageBase )
-    dwarf_callback( callbackFunc,callbackFuncW,imageBase,name,nameW,
-        DWST_BASE_ADDR,NULL,callbackContext,0 );
-
-  Dwarf_Addr imageBase_dbg;
-  Dwarf_Debug dbg;
-  if( dwarf_pe_init(nameW,&imageBase_dbg,0,0,&dbg,NULL)!=DW_DLV_OK )
-  {
-    int i;
-    for( i=0; i<count; i++ )
-      dwarf_callback( callbackFunc,callbackFuncW,addr[i],name,nameW,
-          DWST_NO_DBG_SYM,NULL,callbackContext,0 );
-
-    return( count );
-  }
-
-  int ret = 0;
-  dwst_module *module = dwstModuleOpen( dbg,imageBase_dbg );
-  if( module )
-  {
-    ret = dwstOfModuleExt( module,name,nameW,imageBase,addr,count,
-        callbackFunc,callbackFuncW,callbackContext,0 );
-
-    dwstModuleClose( module );
-  }
-
-  dwarf_pe_finish(dbg, NULL);
-
-  return( ret );
-}
-
-int dwstOfFile(
-    const char *name,uint64_t imageBase,
-    uint64_t *addr,int count,
-    dwstCallback *callbackFunc,void *callbackContext )
-{
-  wchar_t *nameW = dwst_ansi2wide( name );
-  int ret = dwstOfFileExt( name,nameW,imageBase,addr,count,
-      callbackFunc,NULL,callbackContext );
-  free( nameW );
-  return( ret );
-}
-
-int dwstOfFileW(
-    const wchar_t *name,uint64_t imageBase,
-    uint64_t *addr,int count,
-    dwstCallbackW *callbackFunc,void *callbackContext )
-{
-  return( dwstOfFileExt(NULL,name,imageBase,addr,count,
-        NULL,callbackFunc,callbackContext) );
 }

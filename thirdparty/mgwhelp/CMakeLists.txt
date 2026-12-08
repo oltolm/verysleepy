@@ -10,33 +10,19 @@ set(libiberty "${CMAKE_CURRENT_SOURCE_DIR}/../libiberty")
 add_compile_options(-w)
 
 add_library(dwarf STATIC
-  ${libdwarf}/dwarf_64machoread.c
   ${libdwarf}/dwarf_abbrev.c
   ${libdwarf}/dwarf_alloc.c
-  ${libdwarf}/dwarf_arange.c
-  ${libdwarf}/dwarf_crc.c
-  ${libdwarf}/dwarf_crc32.c
-  ${libdwarf}/dwarf_debugaddr.c
   ${libdwarf}/dwarf_debuglink.c
   ${libdwarf}/dwarf_debugnames.c
-  ${libdwarf}/dwarf_debug_sup.c
   ${libdwarf}/dwarf_die_deliv.c
   ${libdwarf}/dwarf_dsc.c
-  ${libdwarf}/dwarf_elfread.c
-  ${libdwarf}/dwarf_elf_load_headers.c
-  ${libdwarf}/dwarf_elf_rel_detector.c
   ${libdwarf}/dwarf_error.c
   ${libdwarf}/dwarf_fill_in_attr_form.c
   ${libdwarf}/dwarf_find_sigref.c
   ${libdwarf}/dwarf_fission_to_cu.c
   ${libdwarf}/dwarf_form.c
-  ${libdwarf}/dwarf_form_class_names.c
   ${libdwarf}/dwarf_frame.c
-  ${libdwarf}/dwarf_frame2.c
-  ${libdwarf}/dwarf_frame_cfa_read.c
-  ${libdwarf}/dwarf_gdbindex.c
   ${libdwarf}/dwarf_generic_init.c
-  ${libdwarf}/dwarf_global.c
   ${libdwarf}/dwarf_gnu_index.c
   ${libdwarf}/dwarf_groups.c
   ${libdwarf}/dwarf_harmless.c
@@ -45,29 +31,19 @@ add_library(dwarf STATIC
   ${libdwarf}/dwarf_line.c
   ${libdwarf}/dwarf_lname_version.c
   ${libdwarf}/dwarf_loc.c
-  ${libdwarf}/dwarf_local_malloc.c
-  ${libdwarf}/dwarf_locationop_read.c
   ${libdwarf}/dwarf_loclists.c
   ${libdwarf}/dwarf_lvn_name.c
-  ${libdwarf}/dwarf_machoread.c
-  ${libdwarf}/dwarf_macro.c
   ${libdwarf}/dwarf_macro5.c
   ${libdwarf}/dwarf_memcpy_swap.c
   ${libdwarf}/dwarf_names.c
-  ${libdwarf}/dwarf_object_detector.c
-  ${libdwarf}/dwarf_object_read_common.c
-  ${libdwarf}/dwarf_peread.c
-  ${libdwarf}/dwarf_print_lines.c
   ${libdwarf}/dwarf_query.c
   ${libdwarf}/dwarf_ranges.c
   ${libdwarf}/dwarf_rnglists.c
-  ${libdwarf}/dwarf_safe_arithmetic.c
   ${libdwarf}/dwarf_safe_strcpy.c
   ${libdwarf}/dwarf_secname_ck.c
   ${libdwarf}/dwarf_seekr.c
   ${libdwarf}/dwarf_setup_sections.c
   ${libdwarf}/dwarf_string.c
-  ${libdwarf}/dwarf_stringsection.c
   ${libdwarf}/dwarf_str_offsets.c
   ${libdwarf}/dwarf_tied.c
   ${libdwarf}/dwarf_tsearchhash.c
@@ -80,17 +56,13 @@ target_compile_definitions(dwarf PUBLIC LIBDWARF_BUILD LIBDWARF_STATIC)
 target_link_libraries(dwarf PRIVATE miniz)
 
 add_library(dwarfstack STATIC
-  ${dwarfstack}/src/dwst-exception-dialog.c
-  ${dwarfstack}/src/dwst-exception.c
   ${dwarfstack}/src/dwst-file.c
-  ${dwarfstack}/src/dwst-location.c
-  ${dwarfstack}/src/dwst-process.c
   ${dwarfstack}/mgwhelp/dwarf_pe.c
 )
 target_compile_definitions(dwarfstack PRIVATE DW_TSHASHTYPE=uintptr_t "UNUSEDARG=__attribute__((unused))"
   PUBLIC DWST_STATIC)
 target_include_directories(dwarfstack PRIVATE ${dwarfstack}/mgwhelp PUBLIC ${dwarfstack}/include)
-target_link_libraries(dwarfstack PRIVATE dwarf dbghelp gdi32)
+target_link_libraries(dwarfstack PRIVATE dwarf)
 
 add_library(libiberty STATIC ${libiberty}/cp-demangle.c)
 target_compile_definitions(libiberty PRIVATE HAVE_STDLIB_H HAVE_STRING_H)

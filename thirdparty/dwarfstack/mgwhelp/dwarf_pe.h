@@ -31,17 +31,6 @@ extern "C" {
 #endif
 
 
-int
-dwarf_pe_init(const wchar_t *image,
-              Dwarf_Addr *imagebase,
-              Dwarf_Handler errhand,
-              Dwarf_Ptr errarg,
-              Dwarf_Debug * ret_dbg, Dwarf_Error * error);
-
-int
-dwarf_pe_finish(Dwarf_Debug dbg, Dwarf_Error * error);
-
-
 wchar_t *
 dwst_ansi2wide(const char *str);
 

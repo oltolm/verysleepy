@@ -58,8 +58,15 @@ The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is un
    libdwarf's `config.h` is written by hand; zlib becomes miniz, and libdwarf decompresses with
    zlib alone (it wanted zstd too), reporting zstd-compressed sections as unsupported. The
    drmingw submodule goes.
-2. **Cut** dwarfstack and libdwarf (decision 2), file by file, with `--gc-sections` and the
-   linker's map showing what is unreached.
+2. **Cut** (done) dwarfstack and libdwarf (decision 2), file by file. PE's `--gc-sections` keeps
+   every function its unwind data names, so the analysis links objects built without unwind tables.
+   libdwarf: the 24 files nothing reaches go (ELF, Mach-O and PE readers, object detection, frame
+   and CFA reading, gdbindex, macro, print_lines, ...) and the headers only they included;
+   `dwarf_init_path` and its kind go from `dwarf_generic_init.c`, leaving `dwarf_finish`; files
+   alive only for the allocator's constructors and destructors keep just those (frame, loc,
+   debugnames, gnu_index, dsc, macro5) or the few functions used (seekr, debuglink). Dead functions
+   in the remaining files, and declarations in `libdwarf.h`, stay for stage 5. Sources 61k -> 32k
+   lines, headers 26k -> 21k. dwarfstack keeps `dwstModuleOpen/Close` and `dwstOfModuleW`.
 3. **mgwhelp in C**: the process and module lists and the lookup cache in arenas; the 111
    exports unchanged.
 4. **dwarfstack in C with arenas.**

@@ -78,37 +78,18 @@ typedef void dwstCallbackW(
 //   filename:          executable location
 #define DWST_NOT_FOUND          -3
 
-// DWST_LINE_ADDR: start address of the source line (only dwstOfModule())
+// DWST_LINE_ADDR: start address of the source line (only dwstOfModuleW())
 //   addr:              line address
 //                        (0 for the outer frames of inlined code)
 //   filename:          NULL
 //   funcname:          function name
 #define DWST_LINE_ADDR          -4
 
-// DWST_FUNC_ADDR: entry address of the function (only dwstOfModule())
+// DWST_FUNC_ADDR: entry address of the function (only dwstOfModuleW())
 //   addr:              function address
 //   filename:          NULL
 //   funcname:          function name
 #define DWST_FUNC_ADDR          -5
-
-
-// dwstOfFile(): stack information of file
-//   name:              executable location
-//   imageBase:         used image base address
-//   addr:              stack addresses
-//   count:             number of addresses
-//   callbackFunc:      callback function
-//   callbackContext:   user-provided pointer (context)
-//      (for example see examples/addr2line/)
-EXPORT int dwstOfFile(
-    const char *name,uint64_t imageBase,
-    uint64_t *addr,int count,
-    dwstCallback *callbackFunc,void *callbackContext );
-
-EXPORT int dwstOfFileW(
-    const wchar_t *name,uint64_t imageBase,
-    uint64_t *addr,int count,
-    dwstCallbackW *callbackFunc,void *callbackContext );
 
 
 typedef struct dwst_module dwst_module;
@@ -126,9 +107,8 @@ EXPORT dwst_module *dwstModuleOpen(
 EXPORT void dwstModuleClose(
     dwst_module *module );
 
-// dwstOfModule(): stack information of module
-//   (like dwstOfFile(), but additionally reports DWST_FUNC_ADDR and
-//   DWST_LINE_ADDR before each resolved frame)
+// dwstOfModuleW(): stack information of module, reporting DWST_FUNC_ADDR
+//   and DWST_LINE_ADDR before each resolved frame
 //   module:            module handle from dwstModuleOpen()
 //   name:              executable location
 //   imageBase:         used image base address
@@ -136,76 +116,10 @@ EXPORT void dwstModuleClose(
 //   count:             number of addresses
 //   callbackFunc:      callback function
 //   callbackContext:   user-provided pointer (context)
-EXPORT int dwstOfModule(
-    dwst_module *module,const char *name,uint64_t imageBase,
-    uint64_t *addr,int count,
-    dwstCallback *callbackFunc,void *callbackContext );
-
 EXPORT int dwstOfModuleW(
     dwst_module *module,const wchar_t *name,uint64_t imageBase,
     uint64_t *addr,int count,
     dwstCallbackW *callbackFunc,void *callbackContext );
-
-
-// dwstOfProcess(): stack information of current process
-//   addr:              stack addresses
-//   count:             number of addresses
-//   callbackFunc:      callback function
-//   callbackContext:   user-provided pointer (context)
-EXPORT int dwstOfProcess(
-    uintptr_t *addr,int count,
-    dwstCallback *callbackFunc,void *callbackContext );
-
-EXPORT int dwstOfProcessW(
-    uintptr_t *addr,int count,
-    dwstCallbackW *callbackFunc,void *callbackContext );
-
-
-// dwstOfLocation(): stack information of current location
-//   callbackFunc:      callback function
-//   callbackContext:   user-provided pointer (context)
-//      (for example see examples/location/)
-EXPORT int dwstOfLocation(
-    dwstCallback *callbackFunc,void *callbackContext );
-
-EXPORT int dwstOfLocationW(
-    dwstCallbackW *callbackFunc,void *callbackContext );
-
-
-// dwstOfException(): stack information of exception
-//   context:           ContextRecord of exception
-//   callbackFunc:      callback function
-//   callbackContext:   user-provided pointer (context)
-//      (for example see examples/exception/)
-EXPORT int dwstOfException(
-    void *context,
-    dwstCallback *callbackFunc,void *callbackContext );
-
-EXPORT int dwstOfExceptionW(
-    void *context,
-    dwstCallbackW *callbackFunc,void *callbackContext );
-
-
-// dwstExceptionDialog(): show dialog on unhandled exception
-//   extraInfo:         extra information shown in dialog
-//      (for example see examples/exception-dialog/)
-EXPORT void dwstExceptionDialog(
-    const char *extraInfo );
-
-EXPORT void dwstExceptionDialogW(
-    const wchar_t *extraInfo );
-
-
-#ifndef DWST_STATIC
-// dwstDemangle(): demangle gcc style c++ symbols
-//   mangled:           mangled name
-//   demangled:         demangled name
-//   length:            size of demangled buffer
-EXPORT size_t dwstDemangle(
-    const char *mangled,
-    char *demangled,size_t length );
-#endif
-
 
 #ifdef __cplusplus
 }
