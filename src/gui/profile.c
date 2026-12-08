@@ -14,8 +14,9 @@
 volatile int g_picker_refreshes, g_sessions_done, g_session_state = -1;
 
 enum { REQ_NONE, REQ_ATTACH, REQ_LAUNCH };
-enum { WORK_REFRESH, WORK_DOWNLOAD };
-enum { COMMAND_CAP = 4096, SETTLE_MS = 200, UPDATE_MS = 1000 };
+// WORK_LOCATE runs each second behind the user's back: it does not make the picker busy.
+enum { WORK_REFRESH, WORK_DOWNLOAD, WORK_SYMBOLS, WORK_LOCATE };
+enum { COMMAND_CAP = 4096, SETTLE_MS = 200, UPDATE_MS = 1000, LOCATE_MAX = 100 };
 
 // What the picker or the command line asks for; the texts and threads are in the caller's arena.
 typedef struct {
@@ -33,8 +34,11 @@ typedef struct {
 // The picker's worker: one at a time.
 typedef struct {
     int kind;
+    unsigned gen;               // its WM_APP_WORK_DONE's wp; an older one's is stale
     SleepyPicker *picker;
     unsigned pid;               // download
+    int ntids;                  // locate: as wx, the first rows shown
+    unsigned tids[LOCATE_MAX];
     HWND to;
     SleepyErr err;
     Buf error;                  // sleepy_last_error() of the worker's thread
@@ -78,8 +82,8 @@ static const UiColumn proc_columns[] = {
     { STR_INIT(L"Total CPU"), 70, true }, { STR_INIT(L"PID"), 60, true },
 };
 static const UiColumn thread_columns[] = {
-    { STR_INIT(L"CPU"), 50, true }, { STR_INIT(L"Total CPU"), 70, true }, { STR_INIT(L"ID"), 60, true },
-    { STR_INIT(L"Name"), 160, false },
+    { STR_INIT(L"Location"), 220, false }, { STR_INIT(L"CPU"), 50, true }, { STR_INIT(L"Total CPU"), 70, true },
+    { STR_INIT(L"ID"), 60, true }, { STR_INIT(L"Name"), 140, false },
 };
 
 #define CMP(a, b) (((a) > (b)) - ((a) < (b)))
@@ -105,9 +109,10 @@ static int cmp_threads(void *ctx, int a, int b)
     const SleepyProcThread *x = &pk->threads.items[a], *y = &pk->threads.items[b];
     int r;
     switch (pk->tsort) {
-    case 0: r = CMP(x->cpu_percent, y->cpu_percent); break;
-    case 1: r = CMP(x->cpu_total_ms, y->cpu_total_ms); break;
-    case 2: r = CMP(x->tid, y->tid); break;
+    case 0: r = str_cmp_nocase(x->location, y->location); break;
+    case 1: r = CMP(x->cpu_percent, y->cpu_percent); break;
+    case 2: r = CMP(x->cpu_total_ms, y->cpu_total_ms); break;
+    case 3: r = CMP(x->tid, y->tid); break;
     default: r = str_cmp_nocase(x->name, y->name); break;
     }
     return pk->tasc ? r : -r;
@@ -211,19 +216,20 @@ static void thread_cell(void *ctx, int row, int col, Buf *out)
         return;
     const SleepyProcThread *t = &pk->threads.items[pk->torder.items[row]];
     switch (col) {
-    case 0:
+    case 0: buf_put(out, t->location); break;
+    case 1:
         if (t->cpu_percent >= 0)
             buf_printf(out, "%d%%", t->cpu_percent);
         else
             buf_put(out, STR(L"-"));
         break;
-    case 1:
+    case 2:
         if (t->cpu_total_ms >= 0)
             buf_printf(out, "%.1f s", (double)t->cpu_total_ms / 1000);
         else
             buf_put(out, STR(L"-"));
         break;
-    case 2: buf_printf(out, "%u", t->tid); break;
+    case 3: buf_printf(out, "%u", t->tid); break;
     default: buf_put(out, t->name); break;
     }
 }
@@ -255,12 +261,18 @@ static DWORD WINAPI work_thread(void *arg)
             Sleep(SETTLE_MS);   // CPU figures need time since the baseline
             w->err = sleepy_picker_update(w->picker);
         }
-    } else {
+    } else if (w->kind == WORK_DOWNLOAD) {
         w->err = sleepy_download_symbols(w->pid, work_progress, w);
+        if (w->err == SLEEPY_OK)
+            w->err = sleepy_picker_load_symbols(w->picker);   // as wx: the new symbols for the locations
+    } else if (w->kind == WORK_SYMBOLS) {
+        w->err = sleepy_picker_load_symbols(w->picker);
+    } else {
+        w->err = sleepy_picker_locate(w->picker, w->tids, w->ntids);
     }
     if (w->err != SLEEPY_OK)
         buf_put(&w->error, sleepy_last_error());
-    PostMessageW(w->to, WM_APP_WORK_DONE, 0, 0);
+    PostMessageW(w->to, WM_APP_WORK_DONE, (WPARAM)w->gen, 0);
     return 0;
 }
 
@@ -350,8 +362,15 @@ static bool launch_dialog(HWND owner, Arena *arena, Request *rq, Err *err)
 
 // ---- Picker --------------------------------------------------------------------------------
 
+// A locate still running is waited for: it is short, and the worker is one at a time.
 static Err start_work(Work *w, HANDLE *thread, int kind)
 {
+    if (*thread) {
+        WaitForSingleObject(*thread, INFINITE);
+        CloseHandle(*thread);
+        *thread = NULL;
+    }
+    w->gen++;
     w->kind = kind;
     w->err = SLEEPY_OK;
     w->posted = 0;
@@ -374,7 +393,7 @@ static Err picker(Arena *arena, Request *rq)
           sa DEFER(defer_arena_release) = { 0 };
     if (arena_init(&pa, 1 << 20) != OK || arena_init(&ta, 1 << 20) != OK || arena_init(&sa, 256 << 10) != OK)
         return ERR_FULL;
-    Picker pk = { .picker = sp, .pa = &pa, .ta = &ta, .sa = &sa, .psort = 2, .tsort = 0 };
+    Picker pk = { .picker = sp, .pa = &pa, .ta = &ta, .sa = &sa, .psort = 2, .tsort = 1 };
     array_init(&pk.porder, &pa);
     array_init(&pk.torder, &ta);
     array_init(&pk.tsel, &sa);
@@ -427,7 +446,7 @@ static Err picker(Arena *arena, Request *rq)
             if (e != OK)
                 return e;
         }
-        bool busy = thread != NULL, can_profile = !busy && pk.pid && pk.torder.count && !g_job_active;
+        bool busy = thread != NULL && work.kind != WORK_LOCATE, can_profile = !busy && pk.pid && pk.torder.count && !g_job_active;
         ui_begin(p);
         ui_row(p, UI_FIT, UI_PAD);
         ui_width(p, UI_GROW(3));
@@ -491,6 +510,13 @@ static Err picker(Arena *arena, Request *rq)
 
         if (pe.selected >= 0 && pe.selected < pk.porder.count && !busy) {
             select_process(&pk, pk.procs.items[pk.porder.items[pe.selected]].pid);
+            if (pk.pid) {   // as wx: its symbols, for the threads' locations
+                buf_clear(&status);
+                buf_put(&status, STR(L"Loading symbols..."));
+                permille = -1;
+                if (start_work(&work, &thread, WORK_SYMBOLS) != OK)
+                    log_line(STR(L"could not start the worker thread"));
+            }
             ui_redraw(p);
         }
         if ((pe.sort >= 0 || te.sort >= 0) && !busy) {
@@ -499,7 +525,7 @@ static Err picker(Arena *arena, Request *rq)
                 pk.psort = pe.sort;
                 sort_procs(&pk);
             } else {
-                pk.tasc = te.sort == pk.tsort ? !pk.tasc : te.sort == 3;
+                pk.tasc = te.sort == pk.tsort ? !pk.tasc : te.sort == 0 || te.sort == 4;
                 pk.tsort = te.sort;
                 load_threads(&pk, true);
             }
@@ -510,9 +536,17 @@ static Err picker(Arena *arena, Request *rq)
                 log_line(sleepy_last_error());
             load_threads(&pk, true);   // as wx: sorted again each second
             pk.paint++;
-            ui_timer_start(p, id_update, UPDATE_MS);
+            if (!thread && pk.pid && pk.torder.count) {   // the first rows' locations, as wx's
+                work.ntids = 0;
+                for (int r = 0; r < pk.torder.count && work.ntids < LOCATE_MAX; r++)
+                    work.tids[work.ntids++] = pk.threads.items[pk.torder.items[r]].tid;
+                if (start_work(&work, &thread, WORK_LOCATE) != OK)
+                    log_line(STR(L"could not start the worker thread"));
+            }
             ui_redraw(p);
         }
+        if (update)
+            ui_timer_start(p, id_update, UPDATE_MS);
         if (refresh) {
             ui_redraw(p);
             continue;
@@ -550,9 +584,17 @@ static Err picker(Arena *arena, Request *rq)
             continue;
         }
         if (m && m->msg == WM_APP_WORK_DONE) {
+            if (m->wp != work.gen || !thread)
+                continue;   // a locate start_work waited for
             WaitForSingleObject(thread, INFINITE);
             CloseHandle(thread);
             thread = NULL;
+            if (work.kind == WORK_LOCATE) {
+                if (work.err != SLEEPY_OK)
+                    log_line(buf_str(&work.error));
+                load_threads(&pk, true);
+                continue;
+            }
             buf_clear(&status);
             if (work.err != SLEEPY_OK) {
                 buf_put(&status, buf_str(&work.error));
@@ -574,6 +616,11 @@ static Err picker(Arena *arena, Request *rq)
                         pid = pk.procs.items[pk.porder.items[r]].pid;
                 first_refresh = false;
                 select_process(&pk, pid);
+                if (pk.pid) {
+                    buf_put(&status, STR(L"Loading symbols..."));
+                    if (start_work(&work, &thread, WORK_SYMBOLS) != OK)
+                        log_line(STR(L"could not start the worker thread"));
+                }
                 ui_timer_start(p, id_update, UPDATE_MS);
                 g_picker_refreshes++;
             }

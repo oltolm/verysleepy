@@ -75,20 +75,20 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [x] Cells: name; "64-bit"/"32-bit"; "%i%%" or "-"; "%0.1f s" or "-"; "%u" (processlist.cpp:238-272)
 - [~] Sort: CPU descending at first; same column toggles; new column ascending for Process and PID, else descending (processlist.cpp:73, 222-236) — PID starts descending
 - [x] Name compares case-insensitively; Type then CPU (processlist.cpp:188-220)
-- [~] 1 s timer updates CPU figures and the thread list; no re-sort; skipped while a menu is open (processlist.cpp:166-186) — skipped while a worker runs
+- [~] 1 s timer updates CPU figures and the thread list; no re-sort; skipped while a menu is open (processlist.cpp:166-186) — skipped while Refresh, Download or a symbol load runs; re-sorts
 - [~] Refresh selects the process named in `PrevProcess` (never written) (processlist.cpp:274-327) — on the first refresh; written when profiling starts
-- [~] Selecting a process loads its symbols (busy cursor) and lists its threads (processlist.cpp:125-138) — lists the threads, loads no symbols
+- [~] Selecting a process loads its symbols (busy cursor) and lists its threads (processlist.cpp:125-138) — on the worker, "Loading symbols..." in the status line
 - [x] Column widths and order saved as "ProcessPickerList"
 
 ### Thread list
 
-- [~] Multi-select; columns Location 270, CPU 50, Total CPU 70, TID 50, Thread Name 150 (threadlist.cpp:48-70) — no Location; "ID" 60, "Name" 160
+- [~] Multi-select; columns Location 270, CPU 50, Total CPU 70, TID 50, Thread Name 150 (threadlist.cpp:48-70) — Location 220, "ID" 60, "Name" 140
 - [x] Cells as the process list's; Location "-" when unknown (threadlist.cpp:168-196)
-- [~] Sort: CPU descending at first; new column ascending only for Location; case-sensitive text (threadlist.cpp:112-162) — Name ascending, case-insensitive
+- [~] Sort: CPU descending at first; new column ascending only for Location; case-sensitive text (threadlist.cpp:112-162) — Location and Name ascending, case-insensitive
 - [x] Re-sorted every second, the selection kept (threadlist.cpp:141-146)
-- [ ] At most 1000 threads, Location for the first 100 (threadlist.cpp:34-35)
-- [ ] Location: the function at the thread's IP, collapsed through OS modules (threadlist.cpp:258-322)
-- [ ] "Thread %lu is left suspended" logged once (threadlist.cpp:300-311)
+- [~] At most 1000 threads, Location for the first 100 (threadlist.cpp:34-35) — every thread listed (the list is virtual); Location for the first 100
+- [x] Location: the function at the thread's IP, collapsed through OS modules (threadlist.cpp:258-322)
+- [x] "Thread %lu is left suspended" logged once (threadlist.cpp:300-311)
 - [x] Column widths and order saved as "ThreadPickerList"
 
 ## 2. Launch dialog (launchdlg.cpp)

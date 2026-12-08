@@ -6,6 +6,7 @@
 #include "../profiler/debugger.h"
 #include "../profiler/prefs.h"
 #include "../profiler/processinfo.h"
+#include "../profiler/profiler.h"
 #include "../profiler/profilerthread.h"
 #include "../utils/container.h"
 #include "../utils/dbginterface.h"
@@ -230,12 +231,19 @@ SleepyStr sleepy_last_error(void)
 
 struct SleepyPicker
 {
+	// Every call holds it, but load_symbols and locate only around their reads and writes:
+	// they run on a worker while the UI thread goes on calling the others.
+	std::mutex mutex;
 	std::vector<ProcessInfo> processes;
 	std::vector<std::wstring> paths;
 	DWORD selected = 0;
 	ULONGLONG lastProcessTick = 0, lastThreadTick = 0;
 	std::vector<SleepyProcess> processRows;
 	std::vector<SleepyProcThread> threadRows;
+	std::shared_ptr<SymbolInfo> symbols;            // the selected process's; a locate holds its own reference
+	std::map<DWORD, std::wstring> located;          // locate's answer
+	std::map<DWORD, std::wstring> shownLocations;   // what threadRows point into
+	bool warnedSuspended = false;
 
 	ProcessInfo *find(DWORD pid)
 	{
@@ -318,6 +326,7 @@ void sleepy_picker_free(SleepyPicker *picker)
 SleepyErr sleepy_picker_refresh(SleepyPicker *picker)
 {
 	return guard([&] {
+		std::lock_guard<std::mutex> lock(picker->mutex);
 		picker->processes = ProcessInfo::enumProcesses();
 		picker->paths.assign(picker->processes.size(), std::wstring());
 		for (size_t i = 0; i < picker->processes.size(); i++)
@@ -330,7 +339,11 @@ SleepyErr sleepy_picker_refresh(SleepyPicker *picker)
 				picker->paths[i] = path;
 		}
 		if (!picker->find(picker->selected))
+		{
 			picker->selected = 0;
+			picker->symbols.reset();
+			picker->located.clear();
+		}
 		picker->lastProcessTick = picker->lastThreadTick = GetTickCount64();
 		measureProcesses(picker);
 		measureThreads(picker);
@@ -341,6 +354,7 @@ SleepyErr sleepy_picker_refresh(SleepyPicker *picker)
 SleepyErr sleepy_picker_update(SleepyPicker *picker)
 {
 	return guard([&] {
+		std::lock_guard<std::mutex> lock(picker->mutex);
 		measureProcesses(picker);
 		measureThreads(picker);
 		return SLEEPY_OK;
@@ -350,6 +364,7 @@ SleepyErr sleepy_picker_update(SleepyPicker *picker)
 SleepyErr sleepy_picker_processes(SleepyPicker *picker, SleepyProcesses *out)
 {
 	return guard([&] {
+		std::lock_guard<std::mutex> lock(picker->mutex);
 		picker->processRows.clear();
 		for (size_t i = 0; i < picker->processes.size(); i++)
 		{
@@ -372,8 +387,14 @@ SleepyErr sleepy_picker_processes(SleepyPicker *picker, SleepyProcesses *out)
 SleepyErr sleepy_picker_select(SleepyPicker *picker, unsigned pid)
 {
 	return guard([&] {
+		std::lock_guard<std::mutex> lock(picker->mutex);
 		if (pid && !picker->find(pid))
 			throw ApiError(SLEEPY_ERR_NOT_FOUND, L"No such process in the list");
+		if (pid != picker->selected)
+		{
+			picker->symbols.reset();
+			picker->located.clear();
+		}
 		picker->selected = pid;
 		picker->lastThreadTick = GetTickCount64();
 		measureThreads(picker);
@@ -384,13 +405,104 @@ SleepyErr sleepy_picker_select(SleepyPicker *picker, unsigned pid)
 SleepyErr sleepy_picker_threads(SleepyPicker *picker, SleepyProcThreads *out)
 {
 	return guard([&] {
+		std::lock_guard<std::mutex> lock(picker->mutex);
 		picker->threadRows.clear();
+		picker->shownLocations = picker->located;
+		static const std::wstring unknown = L"-";
 		if (ProcessInfo *process = picker->find(picker->selected))
 			for (const auto& t : process->threads)
+			{
+				auto at = picker->shownLocations.find(t.getID());
 				picker->threadRows.push_back(SleepyProcThread{
-					t.getID(), t.cpuUsage, t.totalCpuTimeMs, str(t.getName())});
+					t.getID(), t.cpuUsage, t.totalCpuTimeMs, str(t.getName()),
+					str(at != picker->shownLocations.end() ? at->second : unknown)});
+			}
 		out->count = (int)picker->threadRows.size();
 		out->items = picker->threadRows.data();
+		return SLEEPY_OK;
+	});
+}
+
+SleepyErr sleepy_picker_load_symbols(SleepyPicker *picker)
+{
+	return guard([&] {
+		DWORD pid;
+		{
+			std::lock_guard<std::mutex> lock(picker->mutex);
+			pid = picker->selected;
+		}
+		if (!pid)
+			throw ApiError(SLEEPY_ERR_NOT_FOUND, L"No process selected");
+		auto symbols = std::make_shared<SymbolInfo>();
+		symbols->loadSymbols(pid, false);
+		std::lock_guard<std::mutex> lock(picker->mutex);
+		if (picker->selected == pid)   // else another process was selected meanwhile
+			picker->symbols = std::move(symbols);
+		return SLEEPY_OK;
+	});
+}
+
+SleepyErr sleepy_picker_locate(SleepyPicker *picker, const unsigned *tids, int count)
+{
+	return guard([&] {
+		DWORD pid;
+		std::shared_ptr<SymbolInfo> symbols;
+		{
+			std::lock_guard<std::mutex> lock(picker->mutex);
+			pid = picker->selected;
+			symbols = picker->symbols;
+		}
+		std::map<DWORD, std::wstring> located;
+		std::wstring suspended;
+		for (int i = 0; pid && symbols && i < count; i++)
+		{
+			PROFILER_ADDR at = 0;
+			try
+			{
+				std::map<CallStack, SAMPLE_TYPE> callstacks;
+				Profiler profiler(pid, tids[i], callstacks);
+				if (!profiler.sampleTarget(0, symbols.get(), false) || profiler.targetExited() || callstacks.empty())
+					continue;
+				const CallStack &stack = callstacks.begin()->first;
+				at = stack.addr[0];
+				// Out of the OS modules to their caller, then to the outermost OS function.
+				for (size_t n = 0; n < stack.depth; n++)
+				{
+					if (!sleepy_is_os_module(str(symbols->getModuleNameForAddr(stack.addr[n]))))
+						break;
+					at = stack.addr[n];
+				}
+				for (int n = (int)stack.depth - 1; n >= 0; n--)
+				{
+					std::wstring file;
+					int line;
+					if (sleepy_is_os_function(str(symbols->getProcForAddr(stack.addr[n], file, line))))
+					{
+						at = stack.addr[n];
+						break;
+					}
+				}
+			}
+			catch (const ProfilerExcep& e)
+			{
+				// Only when the thread it suspended could not be resumed: the target is frozen.
+				if (suspended.empty())
+					suspended = L"Thread " + std::to_wstring(tids[i]) + L" is left suspended: " + e.what();
+				continue;
+			}
+			std::wstring file;
+			int line;
+			if (at)
+				located[tids[i]] = symbols->getProcForAddr(at, file, line);
+		}
+		std::lock_guard<std::mutex> lock(picker->mutex);
+		if (!suspended.empty() && !picker->warnedSuspended)
+		{
+			picker->warnedSuspended = true;   // once: this runs every second
+			core_log(CORE_LOG_WARNING, L"%ls", suspended.c_str());
+		}
+		if (picker->selected == pid)
+			picker->located = std::move(located);
 		return SLEEPY_OK;
 	});
 }

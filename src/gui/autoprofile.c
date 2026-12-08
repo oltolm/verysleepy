@@ -101,10 +101,22 @@ void profile_autotest(void)
     }
     check(threads && ListView_GetItemCount(threads) >= 3, "its threads are listed (%d)",
           threads ? ListView_GetItemCount(threads) : 0);
-    check(threads && row_with(threads, 3, STR(L"main")) >= 0, "the thread names show");
+    check(threads && row_with(threads, 4, STR(L"main")) >= 0, "the thread names show");
+    int spun = -1;   // the symbols load, then a second's update locates the threads
+    for (int i = 0; i < 100 && threads && spun < 0; i++) {
+        Sleep(100);
+        sync_ui();
+        spun = row_with(threads, 0, STR(L"spin"));
+    }
+    if (spun < 0 && threads && ListView_GetItemCount(threads)) {
+        BUF(loc, 64);
+        ListView_GetItemText(threads, 0, 0, loc.chars, loc.cap);
+        say("first row's location: %ls", loc.chars);
+    }
+    check(spun >= 0, "the spinning thread's location is spin");
     HWND sel = FindWindowExW(pane, NULL, WC_BUTTONW, L"Profile &Selected");
     check(sel && !IsWindowEnabled(sel), "Profile Selected waits for a selected thread");
-    int mrow = threads ? row_with(threads, 3, STR(L"main")) : -1;
+    int mrow = threads ? row_with(threads, 4, STR(L"main")) : -1;
     if (mrow >= 0)
         ListView_SetItemState(threads, mrow, LVIS_SELECTED, LVIS_SELECTED);
     Sleep(300);   // the selection settles
@@ -115,7 +127,7 @@ void profile_autotest(void)
     Sleep(1200);   // an update of the CPU figures, which sorts the threads again
     sync_ui();
     int still = threads ? ListView_GetNextItem(threads, -1, LVNI_SELECTED) : -1;
-    check(ListView_GetSelectedCount(threads) == 1 && still >= 0 && row_with(threads, 3, STR(L"main")) == still,
+    check(ListView_GetSelectedCount(threads) == 1 && still >= 0 && row_with(threads, 4, STR(L"main")) == still,
           "the selected thread stays selected over the update");
     shot(dlg, STR(L"shot-picker"), 0);
     a11y_check(dlg, "picker");
@@ -206,6 +218,9 @@ void profile_autotest(void)
     say("Options");
     bool wine = g_settings.use_wine;
     int done = g_options_done;
+    HWND obtn = FindWindowExW(pane_of_dialog(dlg), NULL, WC_BUTTONW, L"&Options...");
+    for (int i = 0; i < 300 && obtn && !IsWindowEnabled(obtn); i++)
+        Sleep(100);   // the selected process's symbols load first
     check(click(pane_of_dialog(dlg), L"&Options..."), "Options is there");
     HWND opt = wait_pane_dialog(L"Options", 5000);
     check(opt && !IsWindowEnabled(dlg), "the Options dialog opens, modal over the picker");

@@ -136,6 +136,7 @@ typedef struct SleepyProcThread {
 	int cpu_percent;          // since the last sleepy_picker_update; -1: unknown
 	long long cpu_total_ms;   // -1: unknown
 	SleepyStr name;           // "-" when it has none
+	SleepyStr location;       // where sleepy_picker_locate found it; "-" when unknown
 } SleepyProcThread;
 
 typedef struct SleepyProcThreads {
@@ -160,8 +161,20 @@ SleepyErr sleepy_picker_processes(SleepyPicker *picker, SleepyProcesses *out);
 // Selects the process whose threads sleepy_picker_threads lists; pid 0 clears it.
 SleepyErr sleepy_picker_select(SleepyPicker *picker, unsigned pid);
 
-// Valid until the next refresh, update or select.
+// Valid until the next refresh, update, select or threads.
 SleepyErr sleepy_picker_threads(SleepyPicker *picker, SleepyProcThreads *out);
+
+// Loads the selected process's symbols (from disk and the cache, no download), for
+// sleepy_picker_locate. Blocks; selecting another process drops them. The picker's other
+// calls are safe from another thread meanwhile.
+SleepyErr sleepy_picker_load_symbols(SleepyPicker *picker);
+
+// Samples where each of these threads of the selected process is: the function at its
+// instruction pointer, moved out of OS modules to their caller and then to the outermost OS
+// function, as the wx GUI shows it. The next sleepy_picker_threads has it in location; the
+// threads not given have "-". Needs sleepy_picker_load_symbols; suspends each thread for a
+// moment. Blocks; the picker's other calls are safe from another thread meanwhile.
+SleepyErr sleepy_picker_locate(SleepyPicker *picker, const unsigned *tids, int count);
 
 // Loads the process's symbols, downloading from the symbol server when the settings
 // allow it, so a later capture finds them in the cache. Blocks; do not run it beside a
