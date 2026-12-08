@@ -7,7 +7,7 @@
 
 enum { CTL0 = 1000, MAX_EXTRA = 16, MAX_EVENTS = 64, SETTLE_MS = 100,
        PANE_ARENA = 1 << 20, FRAME_ARENA = 4 << 20, UI_ARENA = 1 << 20 };
-enum { W_TIMER, W_LABEL, W_BUTTON, W_CHECK, W_EDIT, W_LIST };
+enum { W_TIMER, W_LABEL, W_BUTTON, W_CHECK, W_EDIT, W_LIST, W_PROGRESS };
 enum { EV_NONE, EV_CLICK, EV_CHANGE, EV_SELECT, EV_SELECTION, EV_ACTIVATE, EV_SORT, EV_CONTEXT, EV_TIMER };
 
 typedef struct {
@@ -26,7 +26,8 @@ typedef struct {
     int ncolumns;
     const UiColumn *columns COUNTED_BY(ncolumns);
     int rows;
-    unsigned version;
+    unsigned version, paint;
+    int value;                      // progress: the permille applied, -1 marquee
     int sort_col;
     bool sort_asc;
     void (*cell)(void *ctx, int row, int col, Buf *out);
@@ -260,6 +261,12 @@ static Err theme_widget(Widget *w, int dark)
     case W_CHECK:
         SetWindowTheme(h, dark ? L"DarkMode_Explorer" : NULL, NULL);
         return OK;
+    case W_PROGRESS:
+        // The themed bar ignores colours, so dark mode uses the classic one (as the status bar's).
+        SetWindowTheme(h, dark ? L"" : NULL, dark ? L"" : NULL);
+        SendMessageW(h, PBM_SETBARCOLOR, 0, dark ? CLR_ACCENT : CLR_DEFAULT);
+        SendMessageW(h, PBM_SETBKCOLOR, 0, dark ? CLR_MAIN : CLR_DEFAULT);
+        return OK;
     default:
         return OK;
     }
@@ -273,6 +280,7 @@ static Err create(UiPane *p, Widget *w, DWORD style)
         [W_CHECK] = { L"BUTTON", WS_TABSTOP | BS_AUTOCHECKBOX, 0 },
         [W_EDIT] = { WC_EDITW, WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE },
         [W_LIST] = { WC_LISTVIEWW, WS_TABSTOP | LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0 },
+        [W_PROGRESS] = { PROGRESS_CLASSW, PBS_SMOOTH, 0 },
     };
     HWND h = CreateWindowExW(kinds[w->kind].ex, kinds[w->kind].cls, L"", WS_CHILD | kinds[w->kind].style | style,
                              0, 0, 0, 0, p->hwnd, (HMENU)(INT_PTR)w->ctl, ui.inst, NULL);
@@ -306,7 +314,7 @@ static Widget *declare(UiPane *p, UiId id, int kind, DWORD style, bool *fresh)
         *(int *)slot = p->widgets.count - 1;
         *w = (Widget){ .id = id, .kind = kind, .ctl = CTL0 + p->widgets.count - 1, .enabled = true,
                        .multi = !(style & LVS_SINGLESEL), .text_hash = str_hash(STR(L"")), .text_w = -1,
-                       .sort_col = -1 };
+                       .sort_col = -1, .value = 0 };
     }
     if (kind == W_TIMER)
         return w;
@@ -329,7 +337,7 @@ static Widget *declare(UiPane *p, UiId id, int kind, DWORD style, bool *fresh)
     }
     array_top(&p->rows).count++;
     w->frame = p->frame_no;
-    w->width = p->has_next_width ? p->next_width : kind == W_EDIT || kind == W_LIST ? UI_GROW(1) : UI_FIT;
+    w->width = p->has_next_width ? p->next_width : kind == W_EDIT || kind == W_LIST || kind == W_PROGRESS ? UI_GROW(1) : UI_FIT;
     p->has_next_width = false;
     if (w->enabled != p->enabled) {
         EnableWindow(w->hwnd, p->enabled);
@@ -380,6 +388,7 @@ static int natural_height(const Widget *w)
     case W_CHECK: return S(20);
     case W_EDIT: return S(22);
     case W_BUTTON: return S(24);
+    case W_PROGRESS: return S(16);
     default: return 0;
     }
 }
@@ -715,6 +724,10 @@ UiListEvent ui_list(UiPane *p, UiId id, const UiList *s)
             ListView_SetItemState(h, s->reveal, LVIS_FOCUSED, LVIS_FOCUSED);
             ListView_EnsureVisible(h, s->reveal, FALSE);
         }
+        w->paint = s->paint;
+        InvalidateRect(h, NULL, FALSE);
+    } else if (w->paint != s->paint) {
+        w->paint = s->paint;
         InvalidateRect(h, NULL, FALSE);
     }
     p->applying--;
@@ -740,6 +753,27 @@ bool ui_list_selected(UiPane *p, UiId id, int row)
     Widget *w = find(p, id);
     return w && w->kind == W_LIST && w->hwnd && row >= 0 && row < w->rows &&
            (ListView_GetItemState(w->hwnd, row, LVIS_SELECTED) & LVIS_SELECTED);
+}
+
+void ui_progress(UiPane *p, UiId id, int permille)
+{
+    bool fresh;
+    Widget *w = declare(p, id, W_PROGRESS, 0, &fresh);
+    if (!w || (!fresh && w->value == permille))
+        return;
+    LONG_PTR style = GetWindowLongPtrW(w->hwnd, GWL_STYLE);
+    if (permille < 0) {
+        SetWindowLongPtrW(w->hwnd, GWL_STYLE, style | PBS_MARQUEE);
+        SendMessageW(w->hwnd, PBM_SETMARQUEE, TRUE, 30);
+    } else {
+        if (style & PBS_MARQUEE) {
+            SendMessageW(w->hwnd, PBM_SETMARQUEE, FALSE, 0);
+            SetWindowLongPtrW(w->hwnd, GWL_STYLE, style & ~PBS_MARQUEE);
+        }
+        SendMessageW(w->hwnd, PBM_SETRANGE32, 0, 1000);
+        SendMessageW(w->hwnd, PBM_SETPOS, permille > 1000 ? 1000 : permille, 0);
+    }
+    w->value = permille;
 }
 
 void ui_timer_start(UiPane *p, UiId id, int ms)

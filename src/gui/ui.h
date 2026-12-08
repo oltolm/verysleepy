@@ -111,6 +111,7 @@ typedef struct {
     // When version (or rows) differs from what was applied, the layer applies the selection below,
     // scrolls to reveal and repaints; otherwise the user's selection and scroll stay.
     unsigned version;
+    unsigned paint;                                // differs: the cells changed, the rows did not; repaint only
     int select;                                    // single: the row to select, -1 for none
     bool (*selected)(void *ctx, int row);          // multi: whether the row is selected
     int reveal;                                    // the row to scroll to and mark focused, -1 for none
@@ -132,6 +133,9 @@ typedef struct {
 
 UiListEvent ui_list(UiPane *p, UiId id, const UiList *spec);
 bool ui_list_selected(UiPane *p, UiId id, int row);
+
+// A progress bar: permille 0..1000, or -1 for one that moves without a known end.
+void ui_progress(UiPane *p, UiId id, int permille);
 
 // One-shot timers on the pane: ui_timer is true in the frame after it fired.
 void ui_timer_start(UiPane *p, UiId id, int ms);
