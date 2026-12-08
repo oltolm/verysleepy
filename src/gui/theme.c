@@ -178,9 +178,11 @@ static HTHEME WINAPI dark_nc(HWND h, LPCWSTR cls)
 
 static void hook_scroll_bars(void)
 {
-    HMODULE cc = NULL;   // version 6, the one the manifest binds
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       (LPCWSTR)(void *)DefSubclassProc, &cc);
+    HMODULE cc = NULL;   // the comctl32 whose window procedure the lists run
+    WNDCLASSEXW wc = { .cbSize = sizeof wc };
+    if (GetClassInfoExW(NULL, WC_LISTVIEWW, &wc))
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCWSTR)(void *)wc.lpfnWndProc, &cc);
     BYTE *base = (BYTE *)cc;
     HMODULE ux = GetModuleHandleW(L"uxtheme.dll");
     open_nc = ux ? (HTHEME (WINAPI *)(HWND, LPCWSTR))(void *)GetProcAddress(ux, MAKEINTRESOURCEA(49)) : NULL;
