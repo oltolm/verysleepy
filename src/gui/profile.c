@@ -358,7 +358,7 @@ static bool launch_dialog(HWND owner, Arena *arena, Request *rq, Err *err)
                 return false;
             }
             rq->kind = REQ_LAUNCH;
-            rq->delay_s = g_cmdline.delay_s;   // as wx: /d applies to a launch from the picker too
+            rq->delay_s = g_cmdline.delay_s;   // as wx: /d applies to a launch from the menu too
             return true;
         }
     }
@@ -403,7 +403,7 @@ static Err picker(Arena *arena, Request *rq)
     array_init(&pk.tsel, &sa);
 
     Dialog d DEFER(defer_dialog) = { 0 };
-    Err e = dialog_open(g_main, STR(L"" APPNAME L" - Profile"), 900, 520, false, &d);
+    Err e = dialog_open(g_main, STR(L"" APPNAME L" - Profile"), 900, 520, true, &d);
     if (e != OK)
         return e;
     Work work DEFER(defer_work) = { .picker = sp, .to = d.hwnd };
@@ -416,24 +416,19 @@ static Err picker(Arena *arena, Request *rq)
                id_procs = ui_id(STR(L"processes")), id_threads = ui_id(STR(L"threads")),
                id_refresh = ui_id(STR(L"refresh")), id_download = ui_id(STR(L"download")),
                id_gap1 = ui_id(STR(L"gap 1")), id_timed = ui_id(STR(L"timed")), id_seconds = ui_id(STR(L"seconds")),
-               id_gap2 = ui_id(STR(L"gap 2")), id_launch = ui_id(STR(L"launch")), id_all = ui_id(STR(L"all")),
-               id_selected = ui_id(STR(L"selected")), id_status = ui_id(STR(L"status")),
-               id_bar = ui_id(STR(L"bar")), id_update = ui_id(STR(L"update")), id_options = ui_id(STR(L"options"));
+               id_gap2 = ui_id(STR(L"gap 2")), id_all = ui_id(STR(L"all")), id_selected = ui_id(STR(L"selected")),
+               id_status = ui_id(STR(L"status")), id_bar = ui_id(STR(L"bar")), id_update = ui_id(STR(L"update"));
     const Want wants[] = {
         { d.hwnd, WM_CLOSE, WM_CLOSE, 0 },
         { d.hwnd, WM_COMMAND, WM_COMMAND, IDOK },
         { d.hwnd, WM_COMMAND, WM_COMMAND, IDC_DIALOG_REFRESH },
         { d.hwnd, WM_APP_WORK_PROGRESS, WM_APP_WORK_DONE, 0 },
         { g_main, WM_APP_OPENED, WM_APP_OPENED, 0 },
-        { g_main, WM_COMMAND, WM_COMMAND, IDM_ATTACH },
-        { g_main, WM_COMMAND, WM_COMMAND, IDM_LAUNCH },
-        { g_main, WM_COMMAND, WM_COMMAND, IDM_OPTIONS },
     };
     BUF(seconds, 12);
     buf_put(&seconds, STR(L"100"));
     BUF(status, 512);   // cut when too long
     bool timed = false, first_refresh = true, refresh = true;
-    int asked = 0;   // the main window's Launch or Options, as if its button were pressed
     int permille = -1;
     UiPane *p = d.pane;
     pk.pane = p;
@@ -484,8 +479,6 @@ static Err picker(Arena *arena, Request *rq)
         ui_tip(p, STR(L"Downloads symbols from a remote symbol server."));
         ui_icon(p, PNG_DOWNLOAD, false);
         bool download = ui_button(p, id_download, STR(L"Download"));
-        ui_enabled(p, !busy);
-        bool options = ui_button(p, id_options, STR(L"&Options..."));
         ui_enabled(p, true);
         ui_width(p, UI_GROW(1));
         ui_label(p, id_gap1, STR(L""));
@@ -497,8 +490,6 @@ static Err picker(Arena *arena, Request *rq)
         ui_enabled(p, true);
         ui_width(p, UI_GROW(1));
         ui_label(p, id_gap2, STR(L""));
-        ui_enabled(p, !busy && !g_job_active);
-        bool launch = ui_button(p, id_launch, STR(L"&Launch..."));
         ui_enabled(p, can_profile);
         ui_tip(p, STR(L"Begins profiling all threads in the selected process."));
         ui_default(p);
@@ -521,9 +512,6 @@ static Err picker(Arena *arena, Request *rq)
         }
         bool update = ui_timer(p, id_update);
         ui_end(p);
-        launch |= asked == IDM_LAUNCH && !busy && !g_job_active;
-        options |= asked == IDM_OPTIONS;
-        asked = 0;
 
         if (pe.selected >= 0 && pe.selected < pk.porder.count && !busy) {
             select_process(&pk, pk.procs.items[pk.porder.items[pe.selected]].pid);
@@ -568,11 +556,6 @@ static Err picker(Arena *arena, Request *rq)
             ui_redraw(p);
             continue;
         }
-        if (options && !busy) {
-            if (options_dialog(d.hwnd) == ERR_CANCELLED)
-                return ERR_CANCELLED;
-            ui_redraw(p);
-        }
         if (download && !busy && pk.pid) {
             work.pid = pk.pid;
             buf_clear(&status);
@@ -584,21 +567,13 @@ static Err picker(Arena *arena, Request *rq)
         }
 
         Msg *m = NULL;
-        bool act = launch || all || selected || pe.activated >= 0 || te.activated >= 0;
+        bool act = all || selected || pe.activated >= 0 || te.activated >= 0;
         if (!act && ui_next(p, WANTS(wants), &m) != OK)
             return ERR_CANCELLED;
         if (m && m->msg == WM_CLOSE)
             return OK;
         if (m && m->msg == WM_APP_OPENED)
             return OK;   // a capture was opened from the main window
-        if (m && m->msg == WM_COMMAND && m->hwnd == g_main) {
-            menu_note(LOWORD(m->wp));
-            asked = LOWORD(m->wp);
-            if (asked == IDM_ATTACH)
-                SetActiveWindow(d.hwnd);   // this is the picker
-            ui_redraw(p);
-            continue;
-        }
         if (m && m->msg == WM_COMMAND && m->wp == IDC_DIALOG_REFRESH) {
             refresh = !busy;   // F5, as wx's Tools > Refresh
             continue;
@@ -658,7 +633,7 @@ static Err picker(Arena *arena, Request *rq)
         if (!act && !m)
             continue;
 
-        // Profile: All (and Enter), Selected (and a double click), or Launch.
+        // Profile: All (and Enter), or Selected (and a double click).
         int limit = -1;
         if (timed && (str_to_int(str_trim(buf_str(&seconds)), &limit) != OK || limit < 1)) {
             buf_clear(&status);
@@ -669,14 +644,6 @@ static Err picker(Arena *arena, Request *rq)
         if (!timed)
             limit = -1;
         rq->time_limit_s = limit;
-        if (launch) {
-            Err le;
-            if (launch_dialog(d.hwnd, arena, rq, &le))
-                return OK;
-            if (le != OK)
-                return le;
-            continue;
-        }
         if (!can_profile)
             continue;
         int row = row_of(&pk, pk.pid);

@@ -1,5 +1,5 @@
 // --auto: the capture flow. Attaches to a spinsleep process from the picker and launches one from
-// the launch dialog; both captures must end up open in the main window.
+// File > Launch; both captures must end up open in the main window. Then Tools > Options.
 #include "autopilot.h"
 #include "dialogs.h"
 #include "profile.h"
@@ -8,6 +8,7 @@
 #include "settings.h"
 #include "cmdline.h"
 #include "appinfo.h"
+#include "menu.h"
 
 // The newest pane dialog once its title is title, NULL after ms.
 static HWND wait_pane_dialog(const wchar_t *title, int ms)
@@ -82,9 +83,12 @@ void profile_autotest(void)
     PostMessageW(g_main, WM_APP_PICKER, 0, 0);
     HWND dlg = wait_pane_dialog(L"" APPNAME L" - Profile", 5000);
     check(dlg != NULL, "the picker opens");
+    check(!IsWindowEnabled(g_main), "the picker is modal");
     check(wait_for(&g_picker_refreshes, refreshes + 1, 10000), "the picker reads the processes");
     sync_ui();
     HWND pane = pane_of_dialog(dlg);
+    check(!FindWindowExW(pane, NULL, WC_BUTTONW, L"&Launch...") && !FindWindowExW(pane, NULL, WC_BUTTONW, L"&Options..."),
+          "Launch and Options are the menu's, not the picker's");
     HWND procs = FindWindowExW(pane, NULL, WC_LISTVIEWW, L"Processes");
     HWND threads = FindWindowExW(pane, NULL, WC_LISTVIEWW, L"Threads");
     check(procs && ListView_GetItemCount(procs) > 10, "the picker lists the processes (%d)",
@@ -178,23 +182,18 @@ void profile_autotest(void)
     sync_ui();
     check(g_pane_dialog == NULL && IsWindowEnabled(g_main), "no dialog is left open");
 
-    // Launch: the dialog, then Stop in the capture window.
+    // Launch from the menu: the dialog, then Stop in the capture window.
     say("launch");
-    refreshes = g_picker_refreshes;
-    PostMessageW(g_main, WM_APP_PICKER, 0, 0);
-    dlg = wait_pane_dialog(L"" APPNAME L" - Profile", 5000);
-    check(dlg && wait_for(&g_picker_refreshes, refreshes + 1, 10000), "the picker opens again");
-    threads = FindWindowExW(pane_of_dialog(dlg), NULL, WC_LISTVIEWW, L"Threads");
-    check(threads && ListView_GetColumnWidth(threads, 3) == S(123), "the picker's thread list has the width set last time");
     g_settings.prev_launch_path = STR(L"\"last.exe\" -x");   // shown selected
-    check(click(pane_of_dialog(dlg), L"&Launch..."), "Launch is there");
+    PostMessageW(g_main, WM_COMMAND, IDM_LAUNCH, 0);
     HWND launch = wait_pane_dialog(L"Launch an EXE", 5000);
-    check(launch != NULL, "the launch dialog opens");
-    check(!IsWindowEnabled(dlg), "it is modal over the picker");
+    check(launch != NULL, "File > Launch opens the launch dialog");
+    check(!IsWindowEnabled(g_main), "it is modal");
     check(click(pane_of_dialog(launch), L"Cancel"), "the dialog's Cancel is there");
-    check(wait_pane_dialog(L"" APPNAME L" - Profile", 5000) == dlg && !wait_pane_dialog(L"Launch an EXE", 500) &&
-          IsWindowEnabled(dlg), "Cancel closes the launch dialog, and it stays closed");
-    check(click(pane_of_dialog(dlg), L"&Launch..."), "Launch is there again");
+    for (int i = 0; i < 200 && g_pane_dialog; i++)
+        Sleep(10);
+    check(g_pane_dialog == NULL && IsWindowEnabled(g_main), "Cancel closes the launch dialog, and nothing else opens");
+    PostMessageW(g_main, WM_COMMAND, IDM_LAUNCH, 0);
     launch = wait_pane_dialog(L"Launch an EXE", 5000);
     check(launch != NULL, "the launch dialog opens again");
     HWND lpane = pane_of_dialog(launch);
@@ -212,7 +211,7 @@ void profile_autotest(void)
     a11y_check(launch, "launch dialog");
     sessions = g_sessions_done;
     jobs = g_jobs_done;
-    g_cmdline.delay_s = 60;   // as /d:60, which a launch from the picker takes too
+    g_cmdline.delay_s = 60;   // as /d:60, which a launch from the menu takes too
     check(click(lpane, L"&Launch"), "the dialog's Launch is there");
     cap = wait_pane_dialog(L"" APPNAME L" - profiling", 5000);
     check(cap != NULL, "the capture window opens");
@@ -230,13 +229,15 @@ void profile_autotest(void)
     check(wait_for(&g_jobs_done, jobs + 1, 30000) && g_job_result == SLEEPY_OK, "the launched capture opens");
     sync_ui();
 
-    // Esc closes the picker without a capture.
+    // F5 refreshes the picker, Esc closes it without a capture.
     say("Esc");
     refreshes = g_picker_refreshes;
     PostMessageW(g_main, WM_APP_PICKER, 0, 0);
     dlg = wait_pane_dialog(L"" APPNAME L" - Profile", 5000);
-    check(dlg && wait_for(&g_picker_refreshes, refreshes + 1, 10000), "the picker opens a third time");
+    check(dlg && wait_for(&g_picker_refreshes, refreshes + 1, 10000), "the picker opens again");
     sync_ui();
+    threads = FindWindowExW(pane_of_dialog(dlg), NULL, WC_LISTVIEWW, L"Threads");
+    check(threads && ListView_GetColumnWidth(threads, 3) == S(123), "the picker's thread list has the width set last time");
     HWND rbtn = FindWindowExW(pane_of_dialog(dlg), NULL, WC_BUTTONW, L"Refresh");
     for (int i = 0; i < 300 && rbtn && !IsWindowEnabled(rbtn); i++)
         Sleep(100);   // as the button, F5 waits for the symbol load
@@ -244,17 +245,18 @@ void profile_autotest(void)
     PostMessageW(FindWindowExW(pane_of_dialog(dlg), NULL, WC_LISTVIEWW, L"Processes"), WM_KEYDOWN, VK_F5, 0);
     check(wait_for(&g_picker_refreshes, refreshes + 1, 10000), "F5 refreshes");
     sync_ui();
+    PostMessageW(FindWindowExW(pane_of_dialog(dlg), NULL, WC_LISTVIEWW, L"Processes"), WM_KEYDOWN, VK_ESCAPE, 0);
+    for (int i = 0; i < 200 && g_pane_dialog; i++)
+        Sleep(10);
+    check(g_pane_dialog == NULL && IsWindowEnabled(g_main), "Esc closes the picker");
 
-    // Options: OK keeps a slider and a radio change, Esc drops the next change.
+    // Tools > Options: OK keeps a slider and a radio change, Esc drops the next change.
     say("Options");
     bool wine = g_settings.use_wine;
     int done = g_options_done;
-    HWND obtn = FindWindowExW(pane_of_dialog(dlg), NULL, WC_BUTTONW, L"&Options...");
-    for (int i = 0; i < 300 && obtn && !IsWindowEnabled(obtn); i++)
-        Sleep(100);   // the selected process's symbols load first
-    check(click(pane_of_dialog(dlg), L"&Options..."), "Options is there");
+    PostMessageW(g_main, WM_COMMAND, IDM_OPTIONS, 0);
     HWND opt = wait_pane_dialog(L"Options", 5000);
-    check(opt && !IsWindowEnabled(dlg), "the Options dialog opens, modal over the picker");
+    check(opt && !IsWindowEnabled(g_main), "Tools > Options opens the Options dialog, modal");
     HWND opane = pane_of_dialog(opt);
     HWND slider = FindWindowExW(opane, NULL, TRACKBAR_CLASSW, NULL);
     check(slider != NULL, "the sample rate slider is there");
@@ -271,7 +273,7 @@ void profile_autotest(void)
     bool closed = wait_for(&g_options_done, done + 1, 5000);
     check(closed && g_settings.throttle == 50 && g_settings.use_wine == !wine, "OK keeps the changes (throttle %d)",
           g_settings.throttle);
-    click(pane_of_dialog(dlg), L"&Options...");
+    PostMessageW(g_main, WM_COMMAND, IDM_OPTIONS, 0);
     opt = wait_pane_dialog(L"Options", 5000);
     opane = pane_of_dialog(opt);
     slider = FindWindowExW(opane, NULL, TRACKBAR_CLASSW, NULL);
@@ -283,12 +285,14 @@ void profile_autotest(void)
     sync_ui();
     PostMessageW(slider, WM_KEYDOWN, VK_ESCAPE, 0);
     check(wait_for(&g_options_done, done + 2, 5000) && g_settings.throttle == 50, "Esc drops the change");
-    check(wait_pane_dialog(L"" APPNAME L" - Profile", 5000) == dlg && IsWindowEnabled(dlg), "back in the picker");
+    for (int i = 0; i < 200 && g_pane_dialog; i++)
+        Sleep(10);
+    check(g_pane_dialog == NULL && IsWindowEnabled(g_main), "back in the main window");
 
     // A setting from the command line: disabled at its value, and OK leaves it out of the saved ones (as wx).
     g_cmdline.over.throttle = 30;
     g_cmdline.over.given |= OV_THROTTLE;
-    click(pane_of_dialog(dlg), L"&Options...");
+    PostMessageW(g_main, WM_COMMAND, IDM_OPTIONS, 0);
     opt = wait_pane_dialog(L"Options", 5000);
     opane = pane_of_dialog(opt);
     slider = FindWindowExW(opane, NULL, TRACKBAR_CLASSW, NULL);
@@ -298,11 +302,9 @@ void profile_autotest(void)
     check(wait_for(&g_options_done, done + 3, 5000) && g_settings.throttle == 50 && (g_cmdline.over.given & OV_THROTTLE),
           "OK keeps the override and the saved value (throttle %d)", g_settings.throttle);
     g_cmdline.over = (Overrides){ 0 };
-    check(wait_pane_dialog(L"" APPNAME L" - Profile", 5000) == dlg && IsWindowEnabled(dlg), "back in the picker again");
-    PostMessageW(FindWindowExW(pane_of_dialog(dlg), NULL, WC_LISTVIEWW, L"Processes"), WM_KEYDOWN, VK_ESCAPE, 0);
     for (int i = 0; i < 200 && g_pane_dialog; i++)
         Sleep(10);
-    check(g_pane_dialog == NULL, "Esc closes the picker");
+    check(g_pane_dialog == NULL && IsWindowEnabled(g_main), "back in the main window again");
 
     TerminateProcess(pi.hProcess, 0);
     CloseHandle(pi.hThread);

@@ -6,7 +6,7 @@ differently (a note says how), `[ ]` missing, `[-]` dropped on purpose.
 
 The main difference behind many `[~]`: the main window comes first, and the picker, Launch,
 Options and the capture window are dialogs over it. The picker has no menu of its own; Open,
-Recent, Exit and Help are the main window's. Progress shows in the status bar, not in dialogs.
+Recent, Launch, Options, Exit and Help are the main window's. Progress shows in the status bar, not in dialogs.
 
 ## 0. Startup and the app
 
@@ -47,14 +47,14 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 
 ## 1. Picker (threadpicker.cpp, processlist.cpp, threadlist.cpp)
 
-- [~] Modal, titled "Very Sleepy", app icon; 80% of the display, centred; close = quit (threadpicker.cpp:86-89, 214-217, 268-271) — not modal, "Very Sleepy - Profile", 900x520 DIP; close goes back to the main window
-- [~] File > Open... Ctrl-O (threadpicker.cpp:92, 234-242) — the main window's menu; the picker closes when the file opens
-- [~] File > Launch... Ctrl-N (threadpicker.cpp:93, 296-314) — a Launch... button, and the main window's File > Launch... Ctrl-L; Ctrl-N starts a new instance
+- [~] Modal, titled "Very Sleepy", app icon; 80% of the display, centred; close = quit (threadpicker.cpp:86-89, 214-217, 268-271) — "Very Sleepy - Profile", 900x520 DIP; close goes back to the main window
+- [~] File > Open... Ctrl-O (threadpicker.cpp:92, 234-242) — the main window's menu, once the picker is closed
+- [~] File > Launch... Ctrl-N (threadpicker.cpp:93, 296-314) — the main window's File > Launch... Ctrl-L; Ctrl-N starts a new instance
 - [~] File > Recent files, disabled when empty; a missing file is dropped silently (threadpicker.cpp:94-103, 220-232) — the main window's; a missing file is logged
 - [~] File > Exit Alt-X (threadpicker.cpp:105) — the main window's
 - [~] Tools > Refresh F5 (threadpicker.cpp:108) — the button and F5
 - [~] Tools > Download Symbols (threadpicker.cpp:109) — the button
-- [~] Tools > Options... (threadpicker.cpp:110-111) — an Options... button, and the main window's Tools > Options...
+- [~] Tools > Options... (threadpicker.cpp:110-111) — the main window's Tools > Options...
 - [~] Help > Documentation F1, Support, About... (threadpicker.cpp:114-117) — the main window's
 - [~] Labels "Select a process to profile:" and "Select thread(s) to profile: (CTRL-click for multiple)" (threadpicker.cpp:165-170) — "(Ctrl+click for several):"
 - [x] Bottom row: Refresh, Download, [x] "Profile for set time (s)" + field, Profile All, Profile Selected (threadpicker.cpp:184-194)
@@ -284,6 +284,6 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 ## 16. Small things
 
 - [~] Recent files shared by the picker and the main window — one list, the main window's
-- [~] Ctrl-N: Launch in the picker, New in the main window — New everywhere; Launch is Alt+L in the picker, Ctrl+L in the main window
+- [~] Ctrl-N: Launch in the picker, New in the main window — New everywhere; Launch is Ctrl+L in the main window
 - [x] Selecting a symbol anywhere switches the bottom pane to Source
 - [x] Load symbols from minidump switches to Log first
