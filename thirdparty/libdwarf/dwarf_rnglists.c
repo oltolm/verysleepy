@@ -172,7 +172,7 @@ read_single_rle_entry(Dwarf_Debug dbg,
     default: {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_RNGLISTS_ERROR: "
             "The rangelists entry at .debug_rnglists[.dwo]"
@@ -256,7 +256,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     /*  Sanity checks */
     if (sectionlength > secsize_dbg) {
         dwarfstring m;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_RNGLISTS_ERROR: "
             " section_length argument (%lu) mismatch vs.",
@@ -281,7 +281,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
         sum_size < arealen ||
         sum_size > sectionlength) {
         dwarfstring m;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_RNGLISTS_ERROR: A .debug_rnglists[.dwo] "
             "area size of 0x%x ",arealen);
@@ -306,7 +306,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
         SIZEOFT16,error,end_data);
     if (version != DW_CU_VERSION5) {
         dwarfstring m;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_RNGLISTS_ERROR: The version should be 5 "
             "but we find %u instead.",version);
@@ -323,7 +323,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     if (address_size != 4 && address_size != 8 &&
         address_size != 2) {
         dwarfstring m;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo] "
             "The address size "
@@ -344,7 +344,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     localoff++;
     if (segment_selector_size) {
         dwarfstring m;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo]"
             " The segment selector size "
@@ -356,7 +356,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     }
     if ((starting_offset+localoff+SIZEOFT32) > secsize_dbg) {
         dwarfstring m;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo]"
             " Header runs off the end of the section "
@@ -374,7 +374,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     localoff+= SIZEOFT32;
     if (offset_entry_count > (arealen/offset_size)) {
         dwarfstring m;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo]"
             " offset entry size impossibly large "
@@ -423,7 +423,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
 
         _dwarf_free(dbg, buildhere->rc_offset_value_array);
         buildhere->rc_offset_value_array = 0;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo]"
             " offset entry count"
@@ -443,7 +443,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
         _dwarf_free(dbg, buildhere->rc_offset_value_array);
         buildhere->rc_offset_value_array = 0;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo]"
             " length of rnglists header too large at"
@@ -462,7 +462,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
 
         _dwarf_free(dbg, buildhere->rc_offset_value_array);
         buildhere->rc_offset_value_array = 0;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo]"
             " length of rnglists header (%u) "
@@ -719,7 +719,7 @@ _dwarf_which_rnglists_context(Dwarf_Debug dbg,
     {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_RNGLISTS_ERROR: rnglist ran off end "
             " finding target offset of"
@@ -950,7 +950,7 @@ build_array_of_rle(Dwarf_Debug dbg,
         default: {
             dwarfstring m;
 
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
             dwarfstring_append_printf_u(&m,
                 " DW_DLE_RNGLISTS_ERROR: "
                 " The .debug_rnglists[.dwo] "
@@ -1080,7 +1080,7 @@ _dwarf_fill_in_rle_head(Dwarf_Debug dbg,
     if (is_rnglistx && attr_val >= entrycount) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_RNGLISTS_ERROR: rnglists table index of"
             " %u"  ,attr_val);

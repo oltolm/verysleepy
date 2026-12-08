@@ -33,7 +33,6 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.  */
 #include <config.h>
 
 #include <stdio.h>  /* printf() */
-#include <string.h> /* memcpy() memset() strcmp() strdup() strlen() */
 #ifdef HAVE_STDINT_H
 #include <stdint.h> /* uintptr_t */
 #endif /* HAVE_STDINT_H */
@@ -137,7 +136,7 @@ _dwarf_pathjoinl(dwarfstring *target,dwarfstring * input)
         but debuglink won't be useful anyway. */
     dwarfstring winput;
 
-    dwarfstring_constructor_static(&winput,winbuf,sizeof(winbuf));
+    dwarfstring_constructor_static(&winput,target->s_dbg,winbuf,sizeof(winbuf));
     transform_to_posix_slash(&winput,inputs);
     targlenszt = dwarfstring_strlen(target);
     inputs = dwarfstring_string(&winput);

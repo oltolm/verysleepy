@@ -66,7 +66,7 @@ generate_form_error(Dwarf_Debug dbg,
     char mbuf[DWARFSTRING_ALLOC_SIZE];
     const char * defaultname = "<unknown form>";
 
-    dwarfstring_constructor_static(&m,mbuf,
+    dwarfstring_constructor_static(&m,dbg,mbuf,
         sizeof(mbuf));
     dwarfstring_append(&m,(char *)errname);
     dwarfstring_append(&m,": In function ");
@@ -218,7 +218,7 @@ show_not_ref_error(Dwarf_Debug dbg,
     const char *aname = 0;
 
     /*DW_DLE_NOT_REF_FORM */
-    dwarfstring_constructor(&m);
+    dwarfstring_constructor(&m, dbg);
 
     dwarf_get_FORM_name(form,&fname);
     dwarf_get_AT_name(attr,&aname);
@@ -579,8 +579,8 @@ _dwarf_internal_global_formref_b(Dwarf_Attribute attr,
                 dwarfstring m;
                 dwarfstring k;
 
-                dwarfstring_constructor_fixed(&m,400);
-                dwarfstring_constructor_fixed(&k,200);
+                dwarfstring_constructor_fixed(&m,dbg,400);
+                dwarfstring_constructor_fixed(&k,dbg,200);
                 /* *error non null */
                 dwarfstring_append(&k,dwarf_errmsg(*error));
                 dwarfstring_append(&m,
@@ -610,7 +610,7 @@ _dwarf_internal_global_formref_b(Dwarf_Attribute attr,
         int fcres = 0;
         const char *name = 0;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_BAD_REF_FORM: The form code is 0x%x.. ",
             formcode);
@@ -1153,7 +1153,7 @@ _dwarf_extract_string_offset_via_str_offsets(Dwarf_Debug dbg,
         (baseoffset+indexoffset) > sectionlen) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_ATTR_FORM_SIZE_BAD: "
             "An Attribute value (offset  into "
@@ -1225,7 +1225,7 @@ _dwarf_extract_string_offset_via_str_offsets(Dwarf_Debug dbg,
         end_offsettotable  > sectionlen) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_ATTR_FORM_SIZE_BAD: The end offset of "
             "a .debug_str_offsets table is 0x%x ",
@@ -1310,7 +1310,7 @@ _dwarf_extract_local_debug_str_string_given_offset(Dwarf_Debug dbg,
 
             dwarf_get_FORM_name(attrform,&name);
 
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
             dwarfstring_append(&m,(char *)errname);
             dwarfstring_append_printf_s(&m,
                 " Form %s ",(char *)name);

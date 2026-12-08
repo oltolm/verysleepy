@@ -94,7 +94,7 @@ _dwarf_create_area_len_error(Dwarf_Debug dbg, Dwarf_Error *error,
 {
     dwarfstring m;
 
-    dwarfstring_constructor(&m);
+    dwarfstring_constructor(&m, dbg);
     dwarfstring_append_printf_u(&m,
         "DW_DLE_HEADER_LEN_BIGGER_THAN_SECSIZE: "
         " The header length of 0x%x is larger",
@@ -495,7 +495,7 @@ _dwarf_get_size_of_val(Dwarf_Debug dbg,
         so generate error. */
     {
         dwarfstring m;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
 
         dwarfstring_append_printf_u(&m,
             "DW_DLE_DEBUG_FORM_HANDLING_INCOMPLETE: "
@@ -585,7 +585,7 @@ _dwarf_format_TAG_err_msg(Dwarf_Debug dbg,
 {
     dwarfstring v;
 
-    dwarfstring_constructor(&v);
+    dwarfstring_constructor(&v, dbg);
     dwarfstring_append(&v,(char *)m);
     dwarfstring_append(&v," The value ");
     dwarfstring_append_printf_u(&v,"0x%" DW_PR_DUx

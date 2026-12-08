@@ -29,7 +29,7 @@
 #include <config.h>
 
 #include <stddef.h> /* NULL size_t */
-#include <string.h> /* memset() strdup() strlen() */
+#include <string.h> /* memset() */
 #include <stdio.h> /* printf for debugging */
 
 
@@ -146,7 +146,7 @@ _dwarf_count_abbrev_entries(Dwarf_Debug dbg,
         if (!_dwarf_valid_form_we_know(attr_form,attr_number)) {
             dwarfstring m;
 
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_UNKNOWN_FORM: Abbrev form 0x%x",
                 attr_form);
@@ -201,7 +201,7 @@ _dwarf_count_abbrev_entries(Dwarf_Debug dbg,
                 const char *atname = 0;
                 dwarfstring m;
 
-                dwarfstring_constructor(&m);
+                dwarfstring_constructor(&m, dbg);
                 dwarfstring_append_printf_u(&m,
                     "DW_DLE_ABBREV_ATTR_DUPLICATION: "
                     "Abbreviation attribute 0x%x"
@@ -236,7 +236,7 @@ _dwarf_count_abbrev_entries(Dwarf_Debug dbg,
         if (abbrev_count > NONSENSE_AT_COUNT) {
             dwarfstring m;
 
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_ABBREV_ATTR_DUPLICATION: Abbreviation"
                 " count of %u is so high it is nonsensical"

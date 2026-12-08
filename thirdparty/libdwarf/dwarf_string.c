@@ -46,11 +46,13 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <config.h>
 
-#include <stdlib.h> /* free() malloc() strtol() */
+#include <stdlib.h> /* strtol() */
 #include <string.h> /* memcpy() strlen() */
 #include <stddef.h> /* size_t */
 
+#include "libdwarf.h"
 #include "libdwarf_private.h"
+#include "dwarf_alloc.h"
 #include "dwarf_string.h"
 
 /*  m must be a string, like  "DWARFSTRINGERR..."  for this to work */
@@ -61,8 +63,9 @@ static unsigned long minimumnewlen = 30;
 /*  Here we set s_data to a valid pointer to a null byte, though
     the s_size and s_avail are set to zero. */
 int
-dwarfstring_constructor(struct dwarfstring_s *g)
+dwarfstring_constructor(struct dwarfstring_s *g, Dwarf_Debug dbg)
 {
+    g->s_dbg = dbg;
     g->s_data = "";
     g->s_size = 0;
     g->s_avail = 0;
@@ -88,7 +91,10 @@ dwarfstring_add_to(struct dwarfstring_s *g,size_t newlen)
         malloclen = minimumnewlen;
     }
     /*  Not zeroing the new buffer block. */
-    b = malloc(malloclen);
+    if (!g->s_dbg) {
+        return FALSE;
+    }
+    b = _dwarf_calloc(g->s_dbg, 1, malloclen);
     if (!b) {
         return FALSE;
     }
@@ -97,8 +103,7 @@ dwarfstring_add_to(struct dwarfstring_s *g,size_t newlen)
         memcpy(b,g->s_data,lastpos);
     }
     if (g->s_malloc) {
-        free(g->s_data);
-        g->s_data = 0;
+        _dwarf_free(g->s_dbg, g->s_data);
     }
     g->s_data = b;
     /*  s_data[lastpos] is one past the end of anything
@@ -129,11 +134,11 @@ dwarfstring_reset(struct dwarfstring_s *g)
 
 int
 dwarfstring_constructor_fixed(struct dwarfstring_s *g,
-    size_t len)
+    Dwarf_Debug dbg, size_t len)
 {
     int r = FALSE;
 
-    dwarfstring_constructor(g);
+    dwarfstring_constructor(g, dbg);
     if (len == 0) {
         return TRUE;
     }
@@ -146,10 +151,11 @@ dwarfstring_constructor_fixed(struct dwarfstring_s *g,
 
 int
 dwarfstring_constructor_static(struct dwarfstring_s *g,
+    Dwarf_Debug dbg,
     char * space,
     size_t len)
 {
-    dwarfstring_constructor(g);
+    dwarfstring_constructor(g, dbg);
     g->s_data =    space;
     g->s_data[0] = 0;
     g->s_size =    len;
@@ -162,14 +168,10 @@ void
 dwarfstring_destructor(struct dwarfstring_s *g)
 {
     if (g->s_malloc) {
-        free(g->s_data);
-        g->s_data   = 0;
-        g->s_malloc = 0;
+        _dwarf_free(g->s_dbg, g->s_data);
     }
-    /*  The constructor sets all the fields, most to zero.
-        s_data is set to point to static string ""
-        s_malloc set to FALSE. */
-    dwarfstring_constructor(g);
+    /*  Back to the empty string, still of the same dbg. */
+    dwarfstring_constructor(g, g->s_dbg);
 }
 
 /*  For the case where one wants just the first 'len'
@@ -194,16 +196,21 @@ dwarfstring_append_length(struct dwarfstring_s *g,char *str,
         newlen = g->s_size + slen+2;
         r = dwarfstring_add_to(g,newlen);
         if (!r) {
-            /* Unable to resize, dare not do anything. */
-            return FALSE;
+            /*  What fits, cut. */
+            if (g->s_avail < 2) {
+                return FALSE;
+            }
+            slen = g->s_avail - 1;
         }
+    } else {
+        r = TRUE;
     }
     memcpy(g->s_data + lastpos,str,slen);
     g->s_avail -= slen;
     /*  Adding string terminating null byte.
         Space is guaranteed available to do this.*/
     g->s_data[g->s_size - g->s_avail] = 0;
-    return TRUE;
+    return r;
 }
 
 int

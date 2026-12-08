@@ -168,9 +168,9 @@ ret_simple_full_path(Dwarf_Debug dbg,
     dwarfstring targ;
     dwarfstring nxt;
 
-    dwarfstring_constructor_static(&targ,
+    dwarfstring_constructor_static(&targ,dbg,
         targbuf,sizeof(targbuf));
-    dwarfstring_constructor_static(&nxt,
+    dwarfstring_constructor_static(&nxt,dbg,
         nbuf,sizeof(nbuf));
 
     dwarfstring_append(&nxt,file_name);
@@ -288,12 +288,12 @@ create_fullest_file_path(Dwarf_Debug dbg,
         dwarfstring incdir;
         dwarfstring filename;
 
-        dwarfstring_constructor_static(&targ,
+        dwarfstring_constructor_static(&targ,dbg,
             targbuf,sizeof(targbuf));
-        dwarfstring_constructor_static(&compdir,
+        dwarfstring_constructor_static(&compdir,dbg,
             compdirbuf,sizeof(compdirbuf));
-        dwarfstring_constructor_fixed(&incdir,300);
-        dwarfstring_constructor_static(&filename,
+        dwarfstring_constructor_fixed(&incdir,dbg,300);
+        dwarfstring_constructor_static(&filename,dbg,
             filenamebuf,sizeof(filenamebuf));
         if (line_context->lc_compilation_directory) {
             char * comp_dir_name =
@@ -408,7 +408,7 @@ report_bogus_stmt_list_form(Dwarf_Debug dbg,
     const char *formname = 0;
 
     buf[0] = 0;
-    dwarfstring_constructor_static(&f,buf,sizeof(buf));
+    dwarfstring_constructor_static(&f,dbg,buf,sizeof(buf));
     dwarf_get_FORM_name(attrform,&formname);
     if (!formname) {
         dwarfstring_append_printf_u(&f,"Invalid Form Code "
@@ -416,7 +416,7 @@ report_bogus_stmt_list_form(Dwarf_Debug dbg,
     } else {
         dwarfstring_append(&f,(char *)formname);
     }
-    dwarfstring_constructor_fixed(&m,200);
+    dwarfstring_constructor_fixed(&m,dbg,200);
     dwarfstring_append_printf_s(&m,
         "DW_DLE_LINE_OFFSET_WRONG_FORM: form %s "
         "instead of an allowed section offset form.",
@@ -1416,7 +1416,7 @@ _dwarf_report_bad_lnct( Dwarf_Debug dbg,
     char tnbuf[48];
     char mnbuf[100];
 
-    dwarfstring_constructor_static(&f2,tnbuf,sizeof(tnbuf));
+    dwarfstring_constructor_static(&f2,dbg,tnbuf,sizeof(tnbuf));
     dwarf_get_LNCT_name((unsigned int)ltype,&typename);
     if (!typename) {
         dwarfstring_append_printf_u(&f2,
@@ -1425,7 +1425,7 @@ _dwarf_report_bad_lnct( Dwarf_Debug dbg,
     } else {
         dwarfstring_append(&f2,(char *)typename);
     }
-    dwarfstring_constructor_static(&m,mnbuf,sizeof(mnbuf));
+    dwarfstring_constructor_static(&m,dbg,mnbuf,sizeof(mnbuf));
     dwarfstring_append_printf_s(&m,
         "%s: Unexpected DW_LNCT type",(char *)dlename);
     dwarfstring_append_printf_s(&m,
@@ -1453,8 +1453,8 @@ report_ltype_form_issue(Dwarf_Debug dbg,
     char f2buf[32];
     char mbuf[120];
 
-    dwarfstring_constructor_static(&f,fnbuf,sizeof(fnbuf));
-    dwarfstring_constructor_static(&f2,f2buf,sizeof(f2buf));
+    dwarfstring_constructor_static(&f,dbg,fnbuf,sizeof(fnbuf));
+    dwarfstring_constructor_static(&f2,dbg,f2buf,sizeof(f2buf));
     dwarf_get_LNCT_name(ltype,&typename);
     if (!typename) {
         dwarfstring_append_printf_u(&f2,
@@ -1471,7 +1471,7 @@ report_ltype_form_issue(Dwarf_Debug dbg,
     } else {
         dwarfstring_append(&f,(char *)formname);
     }
-    dwarfstring_constructor_static(&m,mbuf,sizeof(mbuf));
+    dwarfstring_constructor_static(&m,dbg,mbuf,sizeof(mbuf));
     dwarfstring_append_printf_s(&m,
         "DW_DLE_LNCT_FORM_CODE_NOT_HANDLED: form %s "
         "instead of a specifically "

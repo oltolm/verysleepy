@@ -200,7 +200,7 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
     if (ranges_base >= localdbg->de_debug_ranges.dss_size) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_DEBUG_RANGES_OFFSET_BAD: "
             " ranges base is 0x%lx ",ranges_base);
@@ -216,7 +216,7 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
     if (rangesoffset >= localdbg->de_debug_ranges.dss_size) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_DEBUG_RANGES_OFFSET_BAD: "
             " ranges base+offset  is 0x%lx ",
@@ -248,7 +248,7 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
             dwarfstring m;
 
             free_allocated_ranges(dbg, base);
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
             dwarfstring_append(&m,
                 "DW_DLE_DEBUG_RANGES_OFFSET_BAD: "
                 " ranges pointer ran off the end "

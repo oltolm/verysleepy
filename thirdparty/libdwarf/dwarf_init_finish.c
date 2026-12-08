@@ -781,9 +781,11 @@ dwarf_object_init_b(Dwarf_Obj_Access_Interface_a* obj,
         here  */
     {
         Dwarf_Unsigned myerr = 0;
+        char buf[256];
         dwarfstring msg;
 
-        dwarfstring_constructor(&msg);
+        /*  Not in dbg, which is freed before msg is used. */
+        dwarfstring_constructor_static(&msg,NULL,buf,sizeof(buf));
         /* We cannot use any _dwarf_setup()
             error here as
             we are freeing dbg, making that error (setup
@@ -932,7 +934,7 @@ do_decompress(Dwarf_Debug dbg,
             char buf[100];
             dwarfstring m;
 
-            dwarfstring_constructor_static(&m,buf,sizeof(buf));
+            dwarfstring_constructor_static(&m,dbg,buf,sizeof(buf));
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_ZDEBUG_INPUT_FORMAT_ODD"
                 " The SHF_COMPRESSED type field is 0x%x, neither"

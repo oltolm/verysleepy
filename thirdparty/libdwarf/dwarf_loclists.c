@@ -125,7 +125,7 @@ _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
     if (arealen > sectionlength ||
         (arealen+offset_size+exten_size) > sectionlength) {
         dwarfstring m;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_SECTION_SIZE_ERROR: A .debug_loclists "
             "area size of 0x%x ",arealen);
@@ -150,7 +150,7 @@ _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
         SIZEOFT16,error,end_data);
     if (version != DW_CU_VERSION5) {
         dwarfstring m;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_VERSION_STAMP_ERROR: The version should be 5 "
             "but we find %u instead.",version);
@@ -167,7 +167,7 @@ _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
     if (address_size != 4 && address_size != 8 &&
         address_size != 2) {
         dwarfstring m;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_ADDRESS_SIZE_ERROR: The address size "
             "of %u is not supported.",address_size);

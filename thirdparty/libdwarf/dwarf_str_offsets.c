@@ -89,7 +89,7 @@ emit_invalid_dw5tab(Dwarf_Debug dbg,
 {
     dwarfstring m;
 
-    dwarfstring_constructor(&m);
+    dwarfstring_constructor(&m, dbg);
     dwarfstring_append_printf_u(&m,
         "DW_DLE_SECTION_SIZE_ERROR: "
         "header length 0x%x is too small "
@@ -109,7 +109,7 @@ emit_offsets_array_msg(Dwarf_Debug dbg,
 {
     dwarfstring m;
 
-    dwarfstring_constructor(&m);
+    dwarfstring_constructor(&m, dbg);
     dwarfstring_append_printf_u(&m,
         "DW_DLE_STR_OFFSETS_ARRAY_SIZE: "
         " total length 0x%x  with table offset larger than ",
@@ -132,7 +132,7 @@ emit_wrong_version(Dwarf_Debug dbg,
 {
     dwarfstring m;
 
-    dwarfstring_constructor(&m);
+    dwarfstring_constructor(&m, dbg);
     dwarfstring_append_printf_u(&m,
         "DW_DLE_STR_OFFSETS_VERSION_WRONG: "
         "%u. Only version 5 is supported "

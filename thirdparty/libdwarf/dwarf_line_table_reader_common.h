@@ -136,7 +136,7 @@ IssueExpError(Dwarf_Debug dbg,
     dwarfstring m;
     char buf[200];
 
-    dwarfstring_constructor_static(&m, buf,sizeof(buf));
+    dwarfstring_constructor_static(&m,dbg, buf,sizeof(buf));
     dwarfstring_append(&m , "ERROR: ");
     dwarfstring_append(&m ,(char *)msg);
     dwarfstring_append_printf_u(&m , " Bad value: 0x%x", val);
@@ -235,7 +235,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
     if (line_ptr_end > section_end) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,"DW_DLE_DEBUG_LINE_LENGTH_BAD "
             " the total length of this line table is too large at"
             " %" DW_PR_DUu  " bytes",total_length);
@@ -291,7 +291,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
         err,line_ptr_end);
     if (prologue_length > total_length) {
         dwarfstring m;
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_DEBUG_LINE_LENGTH_BAD "
             " the prologue length of "
@@ -700,7 +700,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
 
             _dwarf_free(dbg, format_values);
             format_values = 0;
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_DEBUG_LINE_LENGTH_BAD "
                 " the directories count of "
@@ -855,7 +855,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
         if (files_count > total_length) {
             dwarfstring m;
 
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_DEBUG_LINE_LENGTH_BAD "
                 " the files count of "
@@ -1445,7 +1445,7 @@ read_line_table_program(Dwarf_Debug dbg,
                 /* Something is badly wrong */
                 dwarfstring m;
 
-                dwarfstring_constructor(&m);
+                dwarfstring_constructor(&m, dbg);
                 dwarfstring_append_printf_i(&m,
                     "\nERROR: DW_DLE_LINE_TABLE_LINENO_ERROR "
                     "The line number computes as %d "
@@ -1641,7 +1641,7 @@ read_line_table_program(Dwarf_Debug dbg,
                 if ((Dwarf_Signed)regs.lr_line < 0) {
                     dwarfstring m;
 
-                    dwarfstring_constructor(&m);
+                    dwarfstring_constructor(&m, dbg);
                     dwarfstring_append_printf_i(&m,
                         "\nERROR: DW_DLE_LINE_TABLE_LINENO_ERROR"
                         " The line number is %d "
@@ -1790,7 +1790,7 @@ read_line_table_program(Dwarf_Debug dbg,
                         (line_ptr >= section_start)?
                         (line_ptr - section_start):0xfffffff;
 
-                    dwarfstring_constructor(&g);
+                    dwarfstring_constructor(&g, dbg);
                     dwarfstring_append_printf_u(&g,
                         "DW_DLE_LINE_TABLE_BAD reading "
                         "DW_LNS_fixed_advance_pc we are "
@@ -1897,7 +1897,7 @@ read_line_table_program(Dwarf_Debug dbg,
                     if ((Dwarf_Signed)regs.lr_line < 0) {
                         dwarfstring m;
 
-                        dwarfstring_constructor(&m);
+                        dwarfstring_constructor(&m, dbg);
                         dwarfstring_append_printf_i(&m,
                             "\nERROR: DW_DLE_LINE_TABLE_LINENO_ERROR"
                             " The line number is %d "
@@ -2047,7 +2047,7 @@ read_line_table_program(Dwarf_Debug dbg,
                     (line_ptr >= section_start)?
                     (line_ptr - section_start) : 0;
 
-                dwarfstring_constructor(&g);
+                dwarfstring_constructor(&g, dbg);
                 dwarfstring_append_printf_u(&g,
                     "DW_DLE_LINE_TABLE_BAD reading "
                     "extended op we are "
@@ -2073,7 +2073,7 @@ read_line_table_program(Dwarf_Debug dbg,
                     (line_ptr >= section_start)?
                     (line_ptr - section_start):0xfffffff;
 
-                dwarfstring_constructor(&g);
+                dwarfstring_constructor(&g, dbg);
                 dwarfstring_append_printf_u(&g,
                     "DW_DLE_LINE_TABLE_BAD reading "
                     "extended op opcode we are "
@@ -2214,7 +2214,7 @@ read_line_table_program(Dwarf_Debug dbg,
                         (line_ptr >= section_start)?
                         (line_ptr - section_start):0xfffffff;
 
-                    dwarfstring_constructor(&g);
+                    dwarfstring_constructor(&g, dbg);
                     dwarfstring_append_printf_u(&g,
                         "DW_DLE_LINE_TABLE_BAD reading "
                         "DW_LNE_set_address we are "
@@ -2353,7 +2353,7 @@ read_line_table_program(Dwarf_Debug dbg,
                         (line_ptr >= section_start)?
                         (line_ptr - section_start):0xfffffff;
 
-                    dwarfstring_constructor(&g);
+                    dwarfstring_constructor(&g, dbg);
                     dwarfstring_append_printf_u(&g,
                         "DW_DLE_LINE_TABLE_BAD reading "
                         "unknown DW_LNE_extended op opcode 0x%x ",
@@ -2386,7 +2386,7 @@ read_line_table_program(Dwarf_Debug dbg,
                         (line_ptr >= section_start)?
                         (line_ptr - section_start):0xfffffff;
 
-                    dwarfstring_constructor(&g);
+                    dwarfstring_constructor(&g, dbg);
                     dwarfstring_append_printf_u(&g,
                         "DW_DLE_LINE_TABLE_BAD reading "
                         "DW_LNE extended op remaining bytes "

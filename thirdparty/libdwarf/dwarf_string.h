@@ -46,7 +46,10 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 extern "C" {
 #endif /* __cplusplus */
 
+/*  A string grows in the pools of its Dwarf_Debug; with none it
+    is cut at its static space, and append returns FALSE. */
 struct dwarfstring_s {
+    struct Dwarf_Debug_s * s_dbg;
     char *        s_data;
     size_t        s_size;
     size_t        s_avail;
@@ -57,17 +60,18 @@ typedef unsigned long long   dwarfstring_u;
 typedef signed long long     dwarfstring_i;
 typedef struct dwarfstring_s dwarfstring;
 
-int dwarfstring_constructor(struct dwarfstring_s *g);
+int dwarfstring_constructor(struct dwarfstring_s *g,
+    struct Dwarf_Debug_s *dbg);
 int dwarfstring_constructor_fixed(struct dwarfstring_s *g,
-    size_t len);
+    struct Dwarf_Debug_s *dbg, size_t len);
 
 /*  When you have an output of a limited length string
     and can allocate a local array to hold it,
-    dwarfstring_constructor_static() is good since no malloc
-    is used unless the final string length exceeds the buffer
+    dwarfstring_constructor_static() is good since nothing
+    is allocated unless the final string length exceeds the buffer
     length.  */
 int dwarfstring_constructor_static(struct dwarfstring_s *g,
-    char * space, size_t len);
+    struct Dwarf_Debug_s *dbg, char * space, size_t len);
 void dwarfstring_destructor(struct dwarfstring_s *g);
 int dwarfstring_reset(struct dwarfstring_s *g);
 

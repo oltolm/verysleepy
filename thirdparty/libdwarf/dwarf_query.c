@@ -181,7 +181,7 @@ dwarf_attrlist(Dwarf_Die die,
     if (lres == DW_DLV_NO_ENTRY) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_ABBREV_MISSING "
             "There is no abbrev present for code %u "
@@ -210,7 +210,7 @@ dwarf_attrlist(Dwarf_Die die,
             /* Stepped off the end SKIPping the leb  */
             dwarfstring m;
 
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_DIE_BAD: In building an attrlist "
                 "we run off the end of the DIE while skipping "
@@ -303,7 +303,7 @@ dwarf_attrlist(Dwarf_Die die,
             if (!_dwarf_valid_form_we_know(attr_form,attr)) {
                 dwarfstring m;
 
-                dwarfstring_constructor(&m);
+                dwarfstring_constructor(&m, dbg);
                 dwarfstring_append_printf_u(&m,
                     "DW_DLE_UNKNOWN_FORM "
                     " form indirect leads to form"
@@ -422,7 +422,7 @@ build_alloc_qu_error(Dwarf_Debug dbg,
 {
     dwarfstring m;
 
-    dwarfstring_constructor(&m);
+    dwarfstring_constructor(&m, dbg);
     dwarfstring_append_printf_s(&m,
         "DW_DLE_ALLOC_FAIL :"
         " Attempt to malloc space for %s failed",
@@ -483,7 +483,7 @@ _dwarf_get_value_ptr(Dwarf_Die die,
     if (lres == DW_DLV_NO_ENTRY) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_CU_DIE_NO_ABBREV_LIST "
             "There is no abbrev present for code %u "
@@ -514,7 +514,7 @@ _dwarf_get_value_ptr(Dwarf_Die die,
             /* Stepped off the end SKIPping the leb  */
             dwarfstring m;
 
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_DIE_BAD: In building an attrlist "
                 "we run off the end of the DIE while skipping "
@@ -801,7 +801,7 @@ _dwarf_extract_address_from_debug_addr(Dwarf_Debug dbg,
         dwarfstring m;
 
         /* Was DW_DLE_ATTR_FORM_SIZE_BAD. Regression issue */
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_ATTR_FORM_OFFSET_BAD: "
             "Extracting an address from .debug_addr fails"
@@ -1155,7 +1155,7 @@ _dwarf_die_attr_unsigned_constant(Dwarf_Die die,
         if (implicit_const_value < (Dwarf_Signed)0) {
             dwarfstring m;
 
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
             dwarfstring_append_printf_i(&m,
                 "DW_DLE_NEGATIVE_SIZE "
                 "An implicit const value of "

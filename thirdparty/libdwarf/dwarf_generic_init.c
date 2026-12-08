@@ -33,7 +33,6 @@
 #include <config.h>
 
 #include <stddef.h> /* size_t */
-#include <string.h> /* strdup() */
 #include <stdio.h> /* debugging */
 
 #include "dwarf.h"

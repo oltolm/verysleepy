@@ -114,7 +114,7 @@ fill_in_offsets_headerline(Dwarf_Debug dbg,
         if (v > DW_SECT_RNGLISTS) {
             dwarfstring s;
 
-            dwarfstring_constructor(&s);
+            dwarfstring_constructor(&s, dbg);
             dwarfstring_append_printf_u(&s,
                 "ERROR: DW_DLE_XU_NAME_COL_ERROR  The "
                 "section number of %u ",v);
@@ -215,7 +215,7 @@ dwarf_get_xu_index_header(Dwarf_Debug dbg,
     if (sect->dss_size < (4*datalen32) ) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_s(&m,
             "DW_DLE_ERRONEOUS_XU_INDEX_SECTION: "
             "The size of the %s ",
@@ -240,7 +240,7 @@ dwarf_get_xu_index_header(Dwarf_Debug dbg,
             apply to DWARF4, and even down to...DWARF2! */
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
 
         dwarfstring_append_printf_u(&m,"DW_DLE_XU_NAME_COL_ERROR: "
             "The CU/TU Index Section version is %u ",local_version);
@@ -257,7 +257,7 @@ dwarf_get_xu_index_header(Dwarf_Debug dbg,
     if (num_secs > DW_SECT_RNGLISTS) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_s(&m,
             "DW_DLE_XU_NAME_COL_ERROR: "
             " %s index section header ",
@@ -298,7 +298,7 @@ dwarf_get_xu_index_header(Dwarf_Debug dbg,
     if (num_slots > sect->dss_size) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_s(&m,
             "DW_DLE_ERRONEOUS_XU_INDEX_SECTION: "
             "The size of the %s ",(char *)section_type);
@@ -316,7 +316,7 @@ dwarf_get_xu_index_header(Dwarf_Debug dbg,
     if ( (4*num_slots) > sect->dss_size) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_s(&m,
             "DW_DLE_ERRONEOUS_XU_INDEX_SECTION: "
             "The size of the %s ",(char *)section_type);
@@ -342,7 +342,7 @@ dwarf_get_xu_index_header(Dwarf_Debug dbg,
     if ( num_secs > sect->dss_size) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_s(&m,
             "DW_DLE_ERRONEOUS_XU_INDEX_SECTION: "
             "The size of the %s ",(char *)section_type);
@@ -360,7 +360,7 @@ dwarf_get_xu_index_header(Dwarf_Debug dbg,
     if ( (datalen32*num_secs) > sect->dss_size) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_s(&m,
             "DW_DLE_ERRONEOUS_XU_INDEX_SECTION: "
             "The size of the %s ",(char *)section_type);
@@ -384,7 +384,7 @@ dwarf_get_xu_index_header(Dwarf_Debug dbg,
         /* Something is badly wrong here. */
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,"ERROR: "
             "DW_DLE_ERRONEOUS_XU_INDEX_SECTION as the end offset "
             "0x%lx is greater than ",tables_end_offset);
@@ -474,7 +474,7 @@ int dwarf_get_xu_hash_entry(Dwarf_Xu_Index_Header xuhdr,
         (indexentry+SIZEOFT32) > section_end) {
         dwarfstring m;
 
-        dwarfstring_constructor(&m);
+        dwarfstring_constructor(&m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_XU_HASH_ROW_ERROR the index passed in, "
             " %u, results in entry not fitting"
@@ -521,7 +521,7 @@ _dwarf_find_xu_target_sec_size(Dwarf_Debug dbg,
     if ( column_index >= xuhdr->gx_column_count_sections) {
         dwarfstring s;
 
-        dwarfstring_constructor(&s);
+        dwarfstring_constructor(&s, dbg);
         dwarfstring_append_printf_u(&s,
             "ERROR: DW_DLE_XU_NAME_COL_ERROR as the "
             "column index of %u ",column_index);
@@ -575,7 +575,7 @@ _dwarf_find_xu_target_sec_size(Dwarf_Debug dbg,
         {
             dwarfstring s;
 
-            dwarfstring_constructor(&s);
+            dwarfstring_constructor(&s, dbg);
             dwarfstring_append_printf_u(&s,
                 "DW_DLE_XU_NAME_COL_ERROR the .debug_cu/tu_index "
                 "section has an unexpected DW_SECT  number "
@@ -631,7 +631,7 @@ dwarf_get_xu_section_names(Dwarf_Xu_Index_Header xuhdr,
     if ( column_index >= xuhdr->gx_column_count_sections) {
         dwarfstring s;
 
-        dwarfstring_constructor(&s);
+        dwarfstring_constructor(&s, dbg);
         dwarfstring_append_printf_u(&s,
             "ERROR: DW_DLE_XU_NAME_COL_ERROR as the "
             "column index of %u ",column_index);
@@ -717,7 +717,7 @@ dwarf_get_xu_section_offset(Dwarf_Xu_Index_Header xuhdr,
     if (!_dwarf_valid_col_index(column_index,column_count)) {
         dwarfstring s;
 
-        dwarfstring_constructor(&s);
+        dwarfstring_constructor(&s, dbg);
         dwarfstring_append_printf_u(&s,"DW_DLE_XU_TYPE_ARG_ERROR: "
             " dwarf_get_xu_section_offset was passed an invalid"
             " cu/tu column index of %u",column_index);
@@ -730,7 +730,7 @@ dwarf_get_xu_section_offset(Dwarf_Xu_Index_Header xuhdr,
     if (!irow_index) {
         dwarfstring s;
 
-        dwarfstring_constructor(&s);
+        dwarfstring_constructor(&s, dbg);
         dwarfstring_append(&s,
             "ERROR: DW_DLE_ERRONEOUS_XU_INDEX_SECTION "
             "The row index passed to dwarf_get_xu_section_offset() "
@@ -746,7 +746,7 @@ dwarf_get_xu_section_offset(Dwarf_Xu_Index_Header xuhdr,
     if (row_index >= xuhdr->gx_units_in_index) {
         dwarfstring s;
 
-        dwarfstring_constructor(&s);
+        dwarfstring_constructor(&s, dbg);
         dwarfstring_append_printf_u(&s,
             "ERROR: DW_DLE_XU_NAME_COL_ERROR as the "
             "row index of %u ",row_index);
@@ -761,7 +761,7 @@ dwarf_get_xu_section_offset(Dwarf_Xu_Index_Header xuhdr,
     if (column_index >= column_count) {
         dwarfstring s;
 
-        dwarfstring_constructor(&s);
+        dwarfstring_constructor(&s, dbg);
         dwarfstring_append_printf_u(&s,
             "ERROR: DW_DLE_XU_NAME_COL_ERROR as the "
             "column index of %u ",column_index);
@@ -855,7 +855,7 @@ dwarf_get_xu_section_offset(Dwarf_Xu_Index_Header xuhdr,
         if (offset && (offset >= target_sec_size)) {
             dwarfstring m;
 
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_XU_NAME_COL_ERROR area offset 0x%x ",offset);
             dwarfstring_append_printf_u(&m," larger than"
@@ -867,7 +867,7 @@ dwarf_get_xu_section_offset(Dwarf_Xu_Index_Header xuhdr,
         }
         if (size > target_sec_size) {
             dwarfstring m;
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
 
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_XU_NAME_COL_ERROR area size 0x%x ",size);
@@ -903,7 +903,7 @@ _dwarf_search_fission_for_key(Dwarf_Debug dbg,
     if (slots > xuhdr->gx_section_length) {
         dwarfstring s;
 
-        dwarfstring_constructor(&s);
+        dwarfstring_constructor(&s, dbg);
         dwarfstring_append_printf_u(&s,
             "ERROR: DW_DLE_XU_NAME_COL_ERROR as the "
             "slots count of %u ",slots);
@@ -921,7 +921,7 @@ _dwarf_search_fission_for_key(Dwarf_Debug dbg,
     if ( (4*slots) > xuhdr->gx_section_length) {
         dwarfstring s;
 
-        dwarfstring_constructor(&s);
+        dwarfstring_constructor(&s, dbg);
         dwarfstring_append_printf_u(&s,
             "ERROR: DW_DLE_XU_NAME_COL_ERROR as the "
             "slots count *4 of %u ",slots*4);
@@ -937,7 +937,7 @@ _dwarf_search_fission_for_key(Dwarf_Debug dbg,
         /* The hash won't work right in this case */
         dwarfstring s;
 
-        dwarfstring_constructor(&s);
+        dwarfstring_constructor(&s, dbg);
         dwarfstring_append_printf_u(&s,
             "DW_DLE_XU_HASH_ROW_ERROR "
             "We require 8 byte keys, not %u byte keys",

@@ -92,8 +92,9 @@ The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is un
    ranges, loclists, rnglists, line tables. The tied-file
    (split DWARF secondary) code and the section-group map are gone: nothing set a tied file, and
    without ELF COMDAT groups a section's group follows from its name; tsearch went with them. An
-   error carries its message in its own allocation. Next: `dwarfstring`, the last CRT allocation;
-   then, if it pays, scoped scratch for the temporaries.
+   error carries its message in its own allocation. A `dwarfstring` grows in the pools
+   of the `Dwarf_Debug` it is constructed with; one with none is cut at its static space. libdwarf
+   makes no CRT allocation now. Next, if it pays: scoped scratch for the temporaries.
 
 Each stage: golden, ctest (the capture tests resolve DWARF frames, 32-bit targets too), `--auto`
 dark and light, a commit.

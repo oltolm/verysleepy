@@ -53,7 +53,7 @@ build_alloc_ab_error(Dwarf_Debug dbg,
 {
     dwarfstring m;
 
-    dwarfstring_constructor(&m);
+    dwarfstring_constructor(&m, dbg);
     dwarfstring_append_printf_s(&m,
         "DW_DLE_ALLOC_FAIL :"
         " Attempt to malloc space for %s ",
@@ -122,7 +122,7 @@ _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
         }
         if (attr > 0xffff) {
             dwarfstring m;
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
             dwarfstring_append(&m,
                 "DW_DLE_ATTR_FORM_SIZE_BAD :"
                 " reading Attribute number ");
@@ -156,7 +156,7 @@ _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
         if (!_dwarf_valid_form_we_know(attr_form,attr)) {
             dwarfstring m;
 
-            dwarfstring_constructor(&m);
+            dwarfstring_constructor(&m, dbg);
             dwarfstring_append(&m,"Reading an abbreviation list "
                 " we find the attribute  form pair to be "
                 " impossible or unknown.");
