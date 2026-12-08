@@ -135,13 +135,11 @@ struct Dwarf_Alloc_s {
     Arena arena;   /* holds this, the Dwarf_Debug and the pools */
     Pool pools[CLASS_COUNT];
     Link live;
-    Arena scratch;
 };
 
 /*  A Dwarf_Debug's arena reserves address space only, committing
     as it fills. */
 #define DEBUG_ARENA_RESERVE ((size_t)4 << 30)
-#define SCRATCH_ARENA_RESERVE ((size_t)256 << 20)
 
 /*  Errors made with no Dwarf_Debug to hold them, as when an init
     fails: a few slots, free again once dealloc'd. */
@@ -324,33 +322,13 @@ _dwarf_make_error(Dwarf_Debug dbg, Dwarf_Signed errval, const char *msg)
     return e;
 }
 
-Dwarf_Scratch
-_dwarf_scratch_begin(Dwarf_Debug dbg)
-{
-    Dwarf_Scratch s = { dbg, 0 };
-    if (!IS_INVALID_DBG(dbg)) {
-        s.sc_mark = arena_mark(&dbg->de_alloc->scratch);
-    }
-    return s;
-}
-
-void
-_dwarf_scratch_end(Dwarf_Scratch *s)
-{
-    if (!IS_INVALID_DBG(s->sc_dbg)) {
-        arena_reset(&s->sc_dbg->de_alloc->scratch, s->sc_mark);
-    }
-}
-
 void *
-_dwarf_scratch_alloc(Dwarf_Scratch *s, Dwarf_Unsigned count, size_t size)
+_dwarf_arena_calloc(Arena *arena, Dwarf_Unsigned count, size_t size)
 {
-    if (IS_INVALID_DBG(s->sc_dbg) ||
-        (size && count > (size_t)-1 / size)) {
+    if (!arena || (size && count > (size_t)-1 / size)) {
         return NULL;
     }
-    return arena_push(&s->sc_dbg->de_alloc->scratch,
-        (size_t)count * size, 16);
+    return arena_push(arena, (size_t)count * size, 16);
 }
 
 static enum Dwarf_Sec_Alloc_Pref _dwarf_global_load_preference =
@@ -459,15 +437,9 @@ _dwarf_get_debug(void)
     if (arena_init(&a, DEBUG_ARENA_RESERVE) != OK) {
         return NULL;
     }
-    Arena scratch;
-    if (arena_init(&scratch, SCRATCH_ARENA_RESERVE) != OK) {
-        arena_release(&a);
-        return NULL;
-    }
     /* The first pushes of a fresh arena fit. */
     struct Dwarf_Alloc_s *al = ARENA_NEW(&a, struct Dwarf_Alloc_s, 1);
     al->arena = a;
-    al->scratch = scratch;
     for (int c = 0; c < CLASS_COUNT; ++c) {
         pool_init(&al->pools[c], &al->arena,
             (size_t)1 << (CLASS_MIN_SHIFT + c));
@@ -499,7 +471,6 @@ _dwarf_free_debug(Dwarf_Debug dbg)
         }
     }
     dbg->de_magic = 0;
-    arena_release(&al->scratch);
     Arena a = al->arena;
     arena_release(&a);
 }

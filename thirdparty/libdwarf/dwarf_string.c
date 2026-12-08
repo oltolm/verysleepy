@@ -66,7 +66,7 @@ int
 dwarfstring_constructor(struct dwarfstring_s *g, Dwarf_Debug dbg)
 {
     g->s_dbg = dbg;
-    g->s_scratch = 0;
+    g->s_arena = 0;
     g->s_data = "";
     g->s_size = 0;
     g->s_avail = 0;
@@ -92,8 +92,8 @@ dwarfstring_add_to(struct dwarfstring_s *g,size_t newlen)
         malloclen = minimumnewlen;
     }
     /*  Not zeroing the new buffer block. */
-    if (g->s_scratch) {
-        b = _dwarf_scratch_alloc(g->s_scratch, 1, malloclen);
+    if (g->s_arena) {
+        b = _dwarf_arena_calloc(g->s_arena, 1, malloclen);
     } else if (g->s_dbg) {
         b = _dwarf_calloc(g->s_dbg, 1, malloclen);
     }
@@ -118,7 +118,7 @@ dwarfstring_add_to(struct dwarfstring_s *g,size_t newlen)
     g->s_data[lastpos] = 0;
     g->s_size = newlen;
     g->s_avail = newlen - lastpos;
-    g->s_malloc = !g->s_scratch;
+    g->s_malloc = !g->s_arena;
     return TRUE;
 }
 
@@ -153,10 +153,14 @@ dwarfstring_constructor_fixed(struct dwarfstring_s *g,
 
 int
 dwarfstring_constructor_scratch(struct dwarfstring_s *g,
-    Dwarf_Scratch *scratch)
+    Dwarf_Debug dbg, Scratch *scratch)
 {
-    dwarfstring_constructor(g, scratch->sc_dbg);
-    g->s_scratch = scratch;
+    dwarfstring_constructor(g, dbg);
+    if (scratch_begin(NULL, 0, scratch) == OK) {
+        g->s_arena = scratch->arena;
+    } else {
+        g->s_dbg = 0;
+    }
     return TRUE;
 }
 
@@ -182,9 +186,9 @@ dwarfstring_destructor(struct dwarfstring_s *g)
         _dwarf_free(g->s_dbg, g->s_data);
     }
     /*  Back to the empty string, still of the same dbg. */
-    Dwarf_Scratch *scratch = g->s_scratch;
+    Arena *arena = g->s_arena;
     dwarfstring_constructor(g, g->s_dbg);
-    g->s_scratch = scratch;
+    g->s_arena = arena;
 }
 
 /*  For the case where one wants just the first 'len'

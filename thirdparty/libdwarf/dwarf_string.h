@@ -42,16 +42,16 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 #ifndef DWARFSTRING_H
 #define DWARFSTRING_H
+#include "arena.h"
 #ifdef __cplusplus
 extern "C" {
 #endif /* __cplusplus */
 
 /*  A string grows in the pools of its Dwarf_Debug; with none it
     is cut at its static space, and append returns FALSE. */
-struct Dwarf_Scratch_s;
 struct dwarfstring_s {
     struct Dwarf_Debug_s * s_dbg;
-    struct Dwarf_Scratch_s * s_scratch; /* grows there if set */
+    Arena *       s_arena; /* grows there if set */
     char *        s_data;
     size_t        s_size;
     size_t        s_avail;
@@ -74,15 +74,16 @@ int dwarfstring_constructor_fixed(struct dwarfstring_s *g,
     length.  */
 int dwarfstring_constructor_static(struct dwarfstring_s *g,
     struct Dwarf_Debug_s *dbg, char * space, size_t len);
-/*  A string that grows in scratch and needs no destructor. */
+/*  A string that grows in a scratch it begins, and needs no
+    destructor; cut at nothing when the scratch cannot begin. */
 int dwarfstring_constructor_scratch(struct dwarfstring_s *g,
-    struct Dwarf_Scratch_s *scratch);
+    struct Dwarf_Debug_s *dbg, Scratch *scratch);
 /*  Declares name, a string in a scratch scope of its own, given back
-    when name goes out of scope. Needs dwarf_alloc.h. */
+    when name goes out of scope. */
 #define DWARFSTRING_SCRATCH(name, dbg) \
-    DWARF_SCRATCH(name##_scratch, (dbg)); \
+    SCRATCH(name##_scratch); \
     dwarfstring name; \
-    dwarfstring_constructor_scratch(&name, &name##_scratch)
+    dwarfstring_constructor_scratch(&name, (dbg), &name##_scratch)
 void dwarfstring_destructor(struct dwarfstring_s *g);
 int dwarfstring_reset(struct dwarfstring_s *g);
 

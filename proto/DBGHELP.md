@@ -99,7 +99,7 @@ decorated `dbghelp.def`) was unused.
    without ELF COMDAT groups a section's group follows from its name; tsearch went with them. An
    error carries its message in its own allocation. A `dwarfstring` grows in the pools
    of the `Dwarf_Debug` it is constructed with; one with none is cut at its static space. libdwarf
-   makes no CRT allocation now. Temporaries have scoped scratch, a second arena per `Dwarf_Debug`,
+   makes no CRT allocation now. Temporaries use the fiber's scratch arenas (base's `scratch_begin`),
    reset when a scope ends: the line-table header's format arrays and the error-message strings
    (`DWARFSTRING_SCRATCH`) use it, so neither has frees or destructors on its error paths.
 

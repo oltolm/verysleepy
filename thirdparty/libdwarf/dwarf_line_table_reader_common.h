@@ -213,7 +213,9 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
     Dwarf_Small *lp_begin = 0;
     int res = 0;
     Dwarf_Unsigned htmp = 0;
-    DWARF_SCRATCH(scratch, dbg);
+    SCRATCH(scratch);
+    /*  If it cannot begin, the allocations from it fail. */
+    (void)scratch_begin(NULL, 0, &scratch);
 
     if (bogus_bytes_ptr) *bogus_bytes_ptr = 0;
     if (bogus_bytes) *bogus_bytes= 0;
@@ -656,7 +658,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             directory_format_count;
         line_ptr = line_ptr + sizeof(Dwarf_Small);
         if (directory_format_count > 0) {
-            format_values = _dwarf_scratch_alloc(&scratch,
+            format_values = _dwarf_arena_calloc(scratch.arena,
                 directory_format_count,
                 sizeof(struct Dwarf_Unsigned_Pair_s));
             if (format_values == NULL) {
@@ -781,7 +783,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
         line_context->lc_file_name_format_count =
             filename_format_count;
         line_ptr = line_ptr + sizeof(Dwarf_Small);
-        filename_entry_pairs = _dwarf_scratch_alloc(&scratch,
+        filename_entry_pairs = _dwarf_arena_calloc(scratch.arena,
             filename_format_count,
             sizeof(struct Dwarf_Unsigned_Pair_s));
         if (!filename_entry_pairs) {
@@ -1027,7 +1029,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
         }
         subprog_format_count = *(unsigned char *) line_ptr;
         line_ptr = line_ptr + sizeof(Dwarf_Small);
-        subprog_entry_types = _dwarf_scratch_alloc(&scratch,
+        subprog_entry_types = _dwarf_arena_calloc(scratch.arena,
             subprog_format_count, sizeof(Dwarf_Unsigned));
         if (subprog_entry_types == NULL) {
             _dwarf_error_string(dbg, err, DW_DLE_ALLOC_FAIL,
@@ -1049,7 +1051,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             return DW_DLV_ERROR;
         }
 
-        subprog_entry_forms = _dwarf_scratch_alloc(&scratch,
+        subprog_entry_forms = _dwarf_arena_calloc(scratch.arena,
             subprog_format_count, sizeof(Dwarf_Unsigned));
         if (subprog_entry_forms == NULL) {
             _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);

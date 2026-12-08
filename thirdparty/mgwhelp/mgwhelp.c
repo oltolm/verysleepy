@@ -27,8 +27,6 @@
 #include "modules.h"
 #include "text.h"
 
-// Conversions, demangling, and the wide calls the narrow functions make.
-static Arena scratch;
 // The file name the last line function returned, wide and narrow.
 static Arena line_w, line_a;
 
@@ -36,15 +34,14 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved)
 {
     (void)instance;
     if (reason == DLL_PROCESS_ATTACH) {
-        if (modules_init() != OK || arena_init(&scratch, 64 << 20) != OK || arena_init(&line_w, 1 << 20) != OK
-            || arena_init(&line_a, 1 << 20) != OK)
+        if (modules_init() != OK || arena_init(&line_w, 1 << 20) != OK || arena_init(&line_a, 1 << 20) != OK)
             return FALSE;
     } else if (reason == DLL_PROCESS_DETACH && !reserved) {
         // At process exit they go with the process.
         arena_release(&line_a);
         arena_release(&line_w);
-        arena_release(&scratch);
         modules_release();
+        scratch_shutdown();
     }
     return TRUE;
 }
@@ -133,9 +130,9 @@ static void symbol_w_to_a(SYMBOL_INFOW *w, SYMBOL_INFO *a)
 
     // NameLen, as dbghelp's, does not count the terminator. A name too long for the buffer is
     // cut short, and still terminated.
-    ARENA_SCOPE(scope, &scratch);
+    SCRATCH(scratch);
     int len = 0;
-    const char *name = to_narrow(&scratch, CP_ACP, w->Name, &len);
+    const char *name = scratch_begin(NULL, 0, &scratch) == OK ? to_narrow(scratch.arena, CP_ACP, w->Name, &len) : NULL;
     a->NameLen = copy_truncated_a(name ? name : "", len, a->Name, a->MaxNameLen);
 }
 
@@ -161,9 +158,9 @@ static void symbol_set_w(SYMBOL_INFOW *symbol, DWORD64 mod_base, DWORD64 address
     symbol->Scope = 0;
     symbol->Tag = tag;
 
-    ARENA_SCOPE(scope, &scratch);
+    SCRATCH(scratch);
     int len = 0;
-    const wchar_t *w = to_wide(&scratch, code_page, name, &len);
+    const wchar_t *w = scratch_begin(NULL, 0, &scratch) == OK ? to_wide(scratch.arena, code_page, name, &len) : NULL;
     symbol->NameLen = copy_truncated_w(w ? w : L"", len, symbol->Name, symbol->MaxNameLen);
 }
 
@@ -185,9 +182,11 @@ BOOL WINAPI MgwSymFromAddr(HANDLE hProcess, DWORD64 Address, PDWORD64 Displaceme
 {
     // The wide function, into a zeroed buffer with room for as many characters as the caller's;
     // the other fields, such as Flags, which tells symbols merely derived from DLL exports, too.
-    ARENA_SCOPE(scope, &scratch);
+    SCRATCH(scratch);
     ULONG max = Symbol->MaxNameLen;
-    SYMBOL_INFOW *w = arena_push(&scratch, sizeof(SYMBOL_INFOW) + (size_t)max * sizeof(WCHAR), _Alignof(SYMBOL_INFOW));
+    SYMBOL_INFOW *w = scratch_begin(NULL, 0, &scratch) == OK
+        ? arena_push(scratch.arena, sizeof(SYMBOL_INFOW) + (size_t)max * sizeof(WCHAR), _Alignof(SYMBOL_INFOW))
+        : NULL;
     if (!w) {
         SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         return FALSE;
@@ -213,9 +212,11 @@ BOOL WINAPI MgwSymFromInlineContext(HANDLE hProcess, DWORD64 Address, ULONG Inli
     PSYMBOL_INFO Symbol)
 {
     // As MgwSymFromAddr.
-    ARENA_SCOPE(scope, &scratch);
+    SCRATCH(scratch);
     ULONG max = Symbol->MaxNameLen;
-    SYMBOL_INFOW *w = arena_push(&scratch, sizeof(SYMBOL_INFOW) + (size_t)max * sizeof(WCHAR), _Alignof(SYMBOL_INFOW));
+    SYMBOL_INFOW *w = scratch_begin(NULL, 0, &scratch) == OK
+        ? arena_push(scratch.arena, sizeof(SYMBOL_INFOW) + (size_t)max * sizeof(WCHAR), _Alignof(SYMBOL_INFOW))
+        : NULL;
     if (!w) {
         SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         return FALSE;
@@ -245,15 +246,17 @@ DWORD WINAPI MgwUnDecorateSymbolName(PCSTR DecoratedName, PSTR UnDecoratedName, 
 
     // No character takes less than a byte, so whatever fits the caller's buffer fits in as many
     // UTF-16 characters.
-    ARENA_SCOPE(scope, &scratch);
+    SCRATCH(scratch);
+    if (scratch_begin(NULL, 0, &scratch) != OK)
+        return 0;
     int len = 0;
-    wchar_t *undecorated = ARENA_NEW(&scratch, wchar_t, UndecoratedLength);
-    const wchar_t *decorated = to_wide(&scratch, CP_ACP, DecoratedName, &len);
+    wchar_t *undecorated = ARENA_NEW(scratch.arena, wchar_t, UndecoratedLength);
+    const wchar_t *decorated = to_wide(scratch.arena, CP_ACP, DecoratedName, &len);
     if (!undecorated || !decorated)
         return 0;
     if (MgwUnDecorateSymbolNameW(decorated, undecorated, UndecoratedLength, Flags) == 0)
         return 0;
-    const char *a = to_narrow(&scratch, CP_ACP, undecorated, &len);
+    const char *a = to_narrow(scratch.arena, CP_ACP, undecorated, &len);
     return a ? copy_truncated_a(a, len, UnDecoratedName, UndecoratedLength) : 0;
 }
 
@@ -290,10 +293,10 @@ static BOOL dwarf_fill_symbol(const DwarfFrame *frame, DWORD64 mod_base, DWORD64
     if (!frame->function[0])
         return FALSE;
 
-    ARENA_SCOPE(scope, &scratch);
+    SCRATCH(scratch);
     const char *name = frame->function;
-    if (SymGetOptions() & SYMOPT_UNDNAME) {
-        const char *demangled = demangle(&scratch, name, UNDNAME_NAME_ONLY);
+    if ((SymGetOptions() & SYMOPT_UNDNAME) && scratch_begin(NULL, 0, &scratch) == OK) {
+        const char *demangled = demangle(scratch.arena, name, UNDNAME_NAME_ONLY);
         if (demangled)
             name = demangled;
     }
@@ -339,14 +342,14 @@ BOOL WINAPI MgwSymFromAddrW(HANDLE hProcess, DWORD64 Address, PDWORD64 Displacem
         int found_len;
         DWORD64 symbol_displacement = 0;
         if (lookup_pe_symbol(l, &found, &found_len, &symbol_displacement)) {
-            ARENA_SCOPE(scope, &scratch);
-            char *name = ARENA_NEW(&scratch, char, found_len + 1);
+            SCRATCH(scratch);
+            char *name = scratch_begin(NULL, 0, &scratch) == OK ? ARENA_NEW(scratch.arena, char, found_len + 1) : NULL;
             if (!name) {
                 SetLastError(ERROR_NOT_ENOUGH_MEMORY);
                 return FALSE;
             }
             mem_copy(name, found, (size_t)found_len);
-            const char *demangled = options & SYMOPT_UNDNAME ? demangle(&scratch, name, UNDNAME_NAME_ONLY) : NULL;
+            const char *demangled = options & SYMOPT_UNDNAME ? demangle(scratch.arena, name, UNDNAME_NAME_ONLY) : NULL;
             symbol_set_w(Symbol, l->module_base, Address - symbol_displacement, MGW_SYMTAG_PUBLIC_SYMBOL, CP_ACP,
                 demangled ? demangled : name);
             if (Displacement)
@@ -370,13 +373,15 @@ BOOL WINAPI MgwSymGetLineFromAddrW64(HANDLE hProcess, DWORD64 dwAddr, PDWORD pdw
 DWORD WINAPI MgwUnDecorateSymbolNameW(PCWSTR DecoratedName, PWSTR UnDecoratedName, DWORD UndecoratedLength,
     DWORD Flags)
 {
-    ARENA_SCOPE(scope, &scratch);
+    SCRATCH(scratch);
     int len = 0;
-    const char *decorated = to_narrow(&scratch, CP_UTF8, DecoratedName, &len);
-    const char *demangled = decorated ? demangle(&scratch, decorated, Flags) : NULL;
+    const char *decorated = scratch_begin(NULL, 0, &scratch) == OK
+        ? to_narrow(scratch.arena, CP_UTF8, DecoratedName, &len)
+        : NULL;
+    const char *demangled = decorated ? demangle(scratch.arena, decorated, Flags) : NULL;
     if (demangled) {
         // Like dbghelp, the length without the terminator.
-        const wchar_t *w = to_wide(&scratch, CP_UTF8, demangled, &len);
+        const wchar_t *w = to_wide(scratch.arena, CP_UTF8, demangled, &len);
         return w ? copy_truncated_w(w, len, UnDecoratedName, UndecoratedLength) : 0;
     }
 
