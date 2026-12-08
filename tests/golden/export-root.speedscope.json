@@ -1,7 +1,7 @@
 {
     "$schema": "https://www.speedscope.app/file-format-schema.json",
     "name": "C:\\src\\verysleepy\\build-gcc64\\tests\\spinsleep.exe",
-    "exporter": "Very Sleepy@local-g6d5104d-dirty",
+    "exporter": "VERSION",
     "shared": {
         "frames": [
             {

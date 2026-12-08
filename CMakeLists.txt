@@ -126,13 +126,18 @@ endif()
 # statically, so the exe needs only Windows DLLs and the dbghelp files staged beside it.
 include(cmake/scintilla.cmake)
 
+# What the GUI and the core build on (src/base, C23).
+add_library(sleepybase STATIC src/base/base.c)
+set_target_properties(sleepybase PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_compile_options(sleepybase PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
+target_include_directories(sleepybase PUBLIC src/base src/core)
+
 # Compiled once; linked as the GUI program and as a console one.
 add_library(sleepy-objs OBJECT
   src/gui/app.c
   src/gui/autopilot.c
   src/gui/autoviews.c
   src/gui/autoprofile.c
-  src/gui/base.c
   src/gui/cmdline.c
   src/gui/complete.c
   src/gui/dialogs.c
@@ -154,7 +159,7 @@ add_library(sleepy-objs OBJECT
 set_target_properties(sleepy-objs PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_compile_options(sleepy-objs PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
 target_include_directories(sleepy-objs PRIVATE thirdparty/clay "${PROJECT_BINARY_DIR}/src")
-target_link_libraries(sleepy-objs PRIVATE sleepycore lexilla scintilla)
+target_link_libraries(sleepy-objs PRIVATE sleepybase sleepycore lexilla scintilla)
 
 # sleepy.exe is the GUI subsystem build; sleepy.com is the console one, which cmd finds first
 # (PATHEXT lists .com before .exe) and waits for: its output redirects, and a target it
@@ -166,7 +171,7 @@ foreach(target sleepy sleepy_com)
   set_target_properties(${target} PROPERTIES LINKER_LANGUAGE CXX RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
   target_include_directories(${target} PRIVATE "${PROJECT_BINARY_DIR}/src")
   target_link_options(${target} PRIVATE -static -static-libstdc++ -static-libgcc)
-  target_link_libraries(${target} PRIVATE sleepy-objs sleepycore lexilla scintilla comctl32 dwmapi gdi32
+  target_link_libraries(${target} PRIVATE sleepy-objs sleepybase sleepycore lexilla scintilla comctl32 dwmapi gdi32
     imm32 uxtheme ole32 oleaut32 oleacc uuid shell32 advapi32 user32)
   add_dependencies(${target} stage_mgwhelp)
 endforeach()

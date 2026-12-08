@@ -106,6 +106,29 @@ static void dump_details(FILE *f, SleepyCapture *cap)
 	free(addrs);
 }
 
+static bool read_file(const wchar_t *path, char **data, long *len);
+
+// The speedscope export names the build ("exporter"); the expected files name none.
+static void drop_version(const wchar_t *path)
+{
+	char *data = NULL;
+	long len = 0;
+	CHECK(read_file(path, &data, &len));
+	data[len] = 0;
+	const char *key = "\"exporter\": \"";
+	char *at = strstr(data, key);
+	CHECK(at);
+	at += strlen(key);
+	char *end = strchr(at, '"');
+	CHECK(end);
+	FILE *f DEFER(close_file) = _wfopen(path, L"wb");
+	CHECK(f);
+	fwrite(data, 1, at - data, f);
+	fputs("VERSION", f);
+	fwrite(end, 1, data + len - end, f);
+	free(data);
+}
+
 static void dump_exports(SleepyCapture *cap, const wchar_t *dir, const wchar_t *suffix)
 {
 	static const wchar_t *names[] = { L"csv", L"callgrind", L"speedscope.json", L"flamegraph.txt" };
@@ -117,6 +140,8 @@ static void dump_exports(SleepyCapture *cap, const wchar_t *dir, const wchar_t *
 			: i == 1 ? sleepy_capture_export_callgrind(cap, p, NULL, NULL)
 			: i == 2 ? sleepy_capture_export_speedscope(cap, p)
 			: sleepy_capture_export_flamegraph(cap, p));
+		if (i == 2)
+			drop_version(path);
 	}
 }
 

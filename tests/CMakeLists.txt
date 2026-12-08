@@ -98,7 +98,7 @@ get_property(capture_tests DIRECTORY PROPERTY TESTS)
 set_tests_properties(${capture_tests} PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 
 # The GUI's base layer (arenas, strings, containers) and its command line, on their own.
-add_executable(basetest basetest.c ${PROJECT_SOURCE_DIR}/src/gui/base.c ${PROJECT_SOURCE_DIR}/src/gui/cmdline.c)
+add_executable(basetest basetest.c ${PROJECT_SOURCE_DIR}/src/base/base.c ${PROJECT_SOURCE_DIR}/src/gui/cmdline.c)
 set_target_properties(basetest PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON)
 target_include_directories(basetest PRIVATE ${PROJECT_SOURCE_DIR}/src/gui ${PROJECT_SOURCE_DIR}/src/core)
 target_compile_definitions(basetest PRIVATE UNICODE _UNICODE)
@@ -106,7 +106,7 @@ target_compile_options(basetest PRIVATE -Wall -Wextra -fsanitize=bounds -fsaniti
 add_test(NAME gui_base COMMAND basetest)
 
 # The immediate-mode widget layer, with the fiber dispatcher it runs on.
-add_executable(uitest WIN32 uitest.c ${PROJECT_SOURCE_DIR}/src/gui/base.c ${PROJECT_SOURCE_DIR}/src/gui/fiber.c
+add_executable(uitest WIN32 uitest.c ${PROJECT_SOURCE_DIR}/src/base/base.c ${PROJECT_SOURCE_DIR}/src/gui/fiber.c
   ${PROJECT_SOURCE_DIR}/src/gui/ui.c)
 set_target_properties(uitest PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON)
 target_include_directories(uitest PRIVATE ${PROJECT_SOURCE_DIR}/src/gui ${PROJECT_SOURCE_DIR}/src/core)

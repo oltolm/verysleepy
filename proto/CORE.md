@@ -22,10 +22,9 @@ strings, no CRT string functions, `-fsanitize=bounds`.
 
 1. **One base library.** `src/gui/base.{c,h}` minus its GDI/window helpers moves to `src/base`;
    the core and the GUI both use it. The capture's UTF-8 text uses `Bytes`.
-2. **Bottom-up, one part at a time**, the build green after each, each part redesigned rather
-   than transliterated. A converted part gets a C header the remaining C++ can include (plain structs and functions; base.h's types usable
-   from C++, its C-only macros behind `#ifndef __cplusplus`). C++ that calls it changes only
-   at the call sites.
+2. **One part at a time**, the build green after each, each part redesigned rather than
+   transliterated. A part in C implements its own `sleepy_*` functions, so the remaining C++
+   reaches it through `sleepyapi.h` or a small internal header of plain types, never base.h.
 3. **Lifetimes by arena.** A capture owns one arena (symbols, names, addresses, call stacks);
    each query result goes into a scratch arena reset by the next query, which is what the API
    already promises ("valid until the next call"). A session owns its sampling arena; a
@@ -44,8 +43,9 @@ strings, no CRT string functions, `-fsanitize=bounds`.
    The C++ core's output is committed as the expected text; a ctest compares. Every later
    stage must keep it identical, or change it on purpose (`--update`, the diff reviewed).
    List ties are broken by address: the order no longer comes from a hash map's.
-1. **Base and utils.** `src/base`; stringutils, osutils, log, mythread, zipwriter (miniz
-   directly), except, container replaced or converted.
+1. **Base** (done). `src/gui/base` without its window and GDI parts is `src/base`, the library
+   sleepybase. The utils (stringutils, osutils, log, mythread, zipwriter, except, container) wrap
+   std types for their C++ callers, so each goes with the last caller that needs it.
 2. **Capture model.** database, latesymbolinfo, export, and the capture half of sleepyapi
    (open, queries, root, filters, collapse, exports) in C. The biggest stage.
 3. **Symbols.** dbginterface, symbolinfo: dbghelp through the function table, module caches
