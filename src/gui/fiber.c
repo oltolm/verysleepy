@@ -376,7 +376,7 @@ Msg *ui_wait(Wants wants)
     for (int i = 0; i < wants.n; i++)
         for (UINT k = wants.items[i].lo; k <= wants.items[i].hi; k++)
             if (!posted_kind(k) && !queued_kind(k))
-                out_printf("-- fiber %.*ls waits for 0x%x, which is sent: it goes to common()", STR_ARG(running->name), k);
+                out_printf("-- fiber %.*ls waits for 0x%x, which no fiber gets: it goes to common()", STR_ARG(running->name), k);
     if (running->cancelled)
         return NULL;
     Msg *m = suspend(wants);

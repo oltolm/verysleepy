@@ -1,7 +1,7 @@
 // The immediate-mode widget layer (src/gui/ui.c): creation, layout, applying only what changed,
 // user input as events, the layer's own changes not as events, stale row events dropped, hiding,
 // timers, owner-data rows. One hidden window; the pane's fiber declares the frames, the main
-// fiber plays the user and checks.
+// fiber plays the user and checks. Then the fibers' scopes and the dispatcher's rules (fiber.h).
 #include "ui.h"
 
 int g_dark;
@@ -15,8 +15,13 @@ LRESULT CALLBACK list_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWOR
     return DefSubclassProc(h, m, w, l);
 }
 
+static HWND box;          // a window on the dispatcher, for its tests
+static int box_common;   // WM_USER + 1 to box that went to common()
+
 int common(Msg *m)
 {
+    if (m->hwnd == box && m->msg == WM_USER + 1)
+        box_common++;
     return ui_common(m);
 }
 
@@ -429,6 +434,147 @@ static void test_scopes(void)
           STR(L"cancellation reaches the grandchildren, which unwind before their parent"));
 }
 
+// ---- The dispatcher's rules ----------------------------------------------------------------------
+
+enum { MSG_PING = WM_APP + 90, MSG_PING2, MSG_MODAL, MSG_STOP };
+enum { REC_MAX = 300 };
+
+// A fiber that waits for one Want and notes the wp of each message it gets.
+typedef struct {
+    Str name;
+    Want want;
+    int n;
+    WPARAM wp[REC_MAX];
+} Rec;
+
+static Rec r_old, r_new, r_cmd, r_close, r_user, r_ping, r_many, r_timer;
+static Rec *const recs[] = { &r_old, &r_new, &r_cmd, &r_close, &r_user, &r_ping, &r_many, &r_timer };
+static int late_runs;
+static struct { int ping, many, timer, late; } in_modal;
+
+static Err recorder(void *arg)
+{
+    Rec *r = arg;
+    for (Msg *m; (m = ui_wait((Wants){ 1, &r->want }));) {
+        if (r->n < REC_MAX)
+            r->wp[r->n] = m->wp;
+        r->n++;
+    }
+    return OK;
+}
+
+// What the user does while a dialog is open; its message loop is the pump.
+static void during_modal(void)
+{
+    PostMessageW(box, MSG_PING2, 0, 0);
+    for (int i = 0; i < 3; i++)
+        PostMessageW(box, WM_TIMER, 5, 0);
+    if (scope_spawn(ui_root(), STR(L"late"), counter, &late_runs) != OK)
+        check(false, STR(L"spawn in a modal loop"));
+    pump(20);
+    for (int i = 0; i < 260; i++)
+        SendMessageW(box, WM_COMMAND, MAKEWPARAM(8, i), 0);
+    pump(20);
+    in_modal.ping = r_ping.n;
+    in_modal.many = r_many.n;
+    in_modal.timer = r_timer.n;
+    in_modal.late = late_runs;
+}
+
+// Runs a message loop of its own on MSG_MODAL, as a file dialog or a context menu would.
+static Err modal(void *arg)
+{
+    (void)arg;
+    const Want w[] = { { NULL, MSG_MODAL, MSG_MODAL, 0 } };
+    while (ui_wait(WANTS(w)))
+        during_modal();
+    return OK;
+}
+
+// The recorders, oldest first, and the modal fiber, until MSG_STOP.
+static Err holder(void *arg)
+{
+    (void)arg;
+    Scope s;
+    scope_open(&s);
+    Err e = OK;
+    for (int i = 0; i < COUNTOF(recs) && e == OK; i++)
+        e = scope_spawn(&s, recs[i]->name, recorder, recs[i]);
+    if (e == OK)
+        e = scope_spawn(&s, STR(L"modal"), modal, NULL);
+    const Want w[] = { { NULL, MSG_STOP, MSG_STOP, 0 } };
+    if (e == OK)
+        (void)ui_wait(WANTS(w));
+    scope_cancel(&s);
+    Err c = scope_close(&s);
+    return e != OK ? e : c;
+}
+
+static void test_dispatch(void)
+{
+    HINSTANCE inst = GetModuleHandleW(NULL);
+    WNDCLASSW wc = { .lpfnWndProc = wndproc, .hInstance = inst, .lpszClassName = L"DispatchTest" };
+    RegisterClassW(&wc);
+    box = CreateWindowExW(0, L"DispatchTest", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, inst, NULL);
+    if (!box) {
+        check(false, STR(L"create the dispatcher's test window"));
+        return;
+    }
+    r_old = (Rec){ .name = STR(L"old"), .want = { box, MSG_PING, MSG_PING, 0 } };
+    r_new = (Rec){ .name = STR(L"new"), .want = { box, MSG_PING, MSG_PING, 0 } };
+    r_cmd = (Rec){ .name = STR(L"command"), .want = { box, WM_COMMAND, WM_COMMAND, 7 } };
+    r_close = (Rec){ .name = STR(L"close"), .want = { box, WM_CLOSE, WM_CLOSE, 0 } };
+    r_user = (Rec){ .name = STR(L"user"), .want = { box, WM_USER + 1, WM_USER + 1, 0 } };   // warned: it never gets one
+    r_ping = (Rec){ .name = STR(L"ping"), .want = { box, MSG_PING2, MSG_PING2, 0 } };
+    r_many = (Rec){ .name = STR(L"many"), .want = { box, WM_COMMAND, WM_COMMAND, 8 } };
+    r_timer = (Rec){ .name = STR(L"timer"), .want = { box, WM_TIMER, WM_TIMER, 5 } };
+    if (scope_spawn(ui_root(), STR(L"holder"), holder, NULL) != OK) {
+        check(false, STR(L"spawn the dispatcher's test fibers"));
+        return;
+    }
+    start_pending();
+    pump(20);
+
+    PostMessageW(box, MSG_PING, 0, 0);
+    pump(20);
+    check(r_new.n == 1 && r_old.n == 0, STR(L"a posted message goes to the newest fiber waiting for it"));
+
+    LRESULT r = SendMessageW(box, WM_COMMAND, MAKEWPARAM(7, 1), 0);
+    int inside = r_cmd.n;
+    SendMessageW(box, WM_COMMAND, MAKEWPARAM(7, 2), 0);
+    SendMessageW(box, WM_COMMAND, MAKEWPARAM(7, 3), 0);
+    pump(20);
+    check(r == 0 && inside == 0 && r_cmd.n == 3,
+          STR(L"a sent WM_COMMAND is answered 0 at once; the fiber gets it after the send, not in it"));
+    check(r_cmd.n == 3 && HIWORD(r_cmd.wp[0]) == 1 && HIWORD(r_cmd.wp[1]) == 2 && HIWORD(r_cmd.wp[2]) == 3,
+          STR(L"queued messages reach the fiber in order"));
+
+    SendMessageW(box, WM_CLOSE, 0, 0);
+    pump(20);
+    check(IsWindow(box) && r_close.n == 1, STR(L"a sent WM_CLOSE goes to the fiber without the default: the window stays"));
+
+    SendMessageW(box, WM_USER + 1, 0, 0);
+    PostMessageW(box, WM_USER + 1, 0, 0);
+    pump(20);
+    check(r_user.n == 0 && box_common == 2, STR(L"other messages, sent or posted, never reach a fiber: common() gets them"));
+
+    PostMessageW(box, MSG_MODAL, 0, 0);
+    pump(50);
+    check(in_modal.ping == 0 && in_modal.many == 0 && in_modal.timer == 0 && in_modal.late == 0,
+          STR(L"while a fiber is in a modal loop, no other fiber runs, and none starts"));
+    check(r_ping.n == 1 && late_runs == 1, STR(L"once the loop ends, they do"));
+    // The queue holds 256: the ping, one timer and 254 of the 260 commands, in order.
+    bool ordered = r_many.n == 254;
+    for (int i = 0; ordered && i < r_many.n; i++)
+        ordered = HIWORD(r_many.wp[i]) == i;
+    check(ordered, STR(L"a full queue keeps what came first, in order, and drops the rest"));
+    check(r_timer.n == 1, STR(L"a timer queued three times arrives once"));
+
+    PostMessageW(box, MSG_STOP, 0, 0);
+    pump(20);
+    DestroyWindow(box);
+}
+
 int main(void)
 {
     out_init();
@@ -468,6 +614,7 @@ int main(void)
     test_hide_and_timer();
     test_diff();
     test_scopes();
+    test_dispatch();
 
     fibers_shutdown();
     check(pane_unwound, STR(L"shutdown cancels the root: the pane's fiber returns through its cleanups"));
