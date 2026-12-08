@@ -78,62 +78,65 @@ set(parse
   -j "${cores}"
 )
 
-# What each file's calls give the functions other files define, learned in runs that report
-# nothing until it holds still, and read back by the run that reports.
-set(given "${BUILD_DIR}/region-tidy-given")
-file(REMOVE_RECURSE "${given}")
-list(APPEND options "{key: regions.GivenDirectory, value: '${given}'}")
-list(JOIN options ", " joined)
-set(before "")
-
-foreach(pass RANGE 1 3)
-  execute_process(
-    COMMAND "${REGION_TIDY}" --quiet "--checks=-*,regions"
-            "--config={CheckOptions: [${joined}, {key: regions.LearnOnly, value: true}]}"
-            ${parse} ${files}
-    OUTPUT_QUIET
-    ERROR_QUIET
-  )
-  file(GLOB learned "${given}/*.given")
-  set(now "")
-
-  foreach(one IN LISTS learned)
-    file(READ "${one}" text)
-    string(APPEND now "${text}")
-  endforeach()
-
-  if(now STREQUAL before)
-    break()
-  endif()
-
-  set(before "${now}")
-endforeach()
-
 if(MODE STREQUAL "check")
-  list(JOIN options ", " joined)
-  execute_process(
-    COMMAND "${REGION_TIDY}" --quiet "--checks=-*,regions,regions-unmarked"
-            "--warnings-as-errors=regions*" "--config={CheckOptions: [${joined}]}" ${parse} ${files}
-    RESULT_VARIABLE result
-  )
-
-  if(NOT result EQUAL 0)
-    message(FATAL_ERROR "region-tidy: the region checks failed")
-  endif()
+  set(checks "--checks=-*,regions,regions-unmarked" "--warnings-as-errors=regions*")
 elseif(MODE STREQUAL "suggest")
+  set(checks "--checks=-*,regions")
   set(suggestions "${BUILD_DIR}/region-tidy-suggestions")
   file(REMOVE_RECURSE "${suggestions}")
   list(APPEND options
     "{key: regions.Suggest, value: true}"
     "{key: regions.SuggestionsDirectory, value: '${suggestions}'}"
   )
-  list(JOIN options ", " joined)
+else()
+  message(FATAL_ERROR "region-tidy: MODE is check or suggest, not ${MODE}")
+endif()
+
+# What each file's calls give the functions other files define: a run reads what the last one
+# wrote and writes what it learns, until one writes what it read. That run's report stands.
+set(given "${BUILD_DIR}/region-tidy-given")
+file(REMOVE_RECURSE "${given}")
+file(MAKE_DIRECTORY "${given}")
+list(APPEND options
+  "{key: regions.GivenDirectory, value: '${given}/read'}"
+  "{key: regions.LearnedDirectory, value: '${given}/written'}"
+)
+list(JOIN options ", " joined)
+
+foreach(pass RANGE 1 4)
+  file(REMOVE_RECURSE "${given}/written")
   execute_process(
-    COMMAND "${REGION_TIDY}" --quiet "--checks=-*,regions" "--config={CheckOptions: [${joined}]}"
-            ${parse} ${files}
-    COMMAND_ERROR_IS_FATAL ANY
+    COMMAND "${REGION_TIDY}" --quiet ${checks} "--config={CheckOptions: [${joined}]}" ${parse} ${files}
+    OUTPUT_FILE "${given}/report"
+    ERROR_FILE "${given}/report"
+    RESULT_VARIABLE result
   )
 
+  foreach(side read written)
+    file(GLOB learned "${given}/${side}/*.given")
+    set(${side} "")
+
+    foreach(one IN LISTS learned)
+      file(READ "${one}" text)
+      string(APPEND ${side} "${text}")
+    endforeach()
+  endforeach()
+
+  if(written STREQUAL read)
+    break()
+  endif()
+
+  file(REMOVE_RECURSE "${given}/read")
+  file(RENAME "${given}/written" "${given}/read")
+endforeach()
+
+execute_process(COMMAND "${CMAKE_COMMAND}" -E cat "${given}/report")
+
+if(NOT result EQUAL 0)
+  message(FATAL_ERROR "region-tidy: the region checks failed")
+endif()
+
+if(MODE STREQUAL "suggest")
   set(merge "${REGION_TIDY}" "--merge-suggestions=${suggestions}")
 
   if(FIXES)
@@ -141,6 +144,4 @@ elseif(MODE STREQUAL "suggest")
   endif()
 
   execute_process(COMMAND ${merge} COMMAND_ERROR_IS_FATAL ANY)
-else()
-  message(FATAL_ERROR "region-tidy: MODE is check or suggest, not ${MODE}")
 endif()
