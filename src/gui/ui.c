@@ -275,10 +275,9 @@ static Err theme_widget(Widget *w, int dark)
         SetWindowTheme(h, dark ? L"DarkMode_DarkTheme" : NULL, NULL);
         return OK;
     case W_PROGRESS:
-        // The themed bar ignores colours, so dark mode uses the classic one (as the status bar's).
-        SetWindowTheme(h, dark ? L"" : NULL, dark ? L"" : NULL);
-        SendMessageW(h, PBM_SETBARCOLOR, 0, dark ? CLR_ACCENT : CLR_DEFAULT);
-        SendMessageW(h, PBM_SETBKCOLOR, 0, dark ? CLR_MAIN : CLR_DEFAULT);
+        if (!SetWindowSubclass(h, progress_proc, 1, 0))
+            return ERR_WIN32;
+        InvalidateRect(h, NULL, TRUE);
         return OK;
     default:
         return OK;

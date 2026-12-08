@@ -138,14 +138,13 @@ static LRESULT CALLBACK status_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR
     return 0;
 }
 
-Err status_theme(int dark)
+Err status_theme(void)
 {
     if (!SetWindowSubclass(g_status, status_proc, 1, 0))
         return ERR_WIN32;
-    // The themed progress bar ignores colours, so dark mode uses the classic one.
-    SetWindowTheme(progress, dark ? L"" : NULL, dark ? L"" : NULL);
-    SendMessageW(progress, PBM_SETBARCOLOR, 0, dark ? CLR_ACCENT : CLR_DEFAULT);
-    SendMessageW(progress, PBM_SETBKCOLOR, 0, dark ? CLR_BORDER : CLR_DEFAULT);
+    if (!SetWindowSubclass(progress, progress_proc, 1, 0))
+        return ERR_WIN32;
     InvalidateRect(g_status, NULL, TRUE);
+    InvalidateRect(progress, NULL, TRUE);
     return OK;
 }

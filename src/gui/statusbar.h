@@ -5,7 +5,7 @@
 
 Err status_create(void);
 // Dark or light; subclasses and themes the bar and its progress bar.
-Err status_theme(int dark);
+Err status_theme(void);
 // Part widths and the progress bar's place, after the bar was moved or resized.
 void status_layout(void);
 // The text of part 0 (copied).

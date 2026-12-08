@@ -40,6 +40,7 @@ Err theme_apply(int dark);
 
 LRESULT CALLBACK tab_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR);
 LRESULT CALLBACK list_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR);
+LRESULT CALLBACK progress_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR);
 
 // WM_CTLCOLOR*: answers (returns 1) only in dark mode.
 int theme_ctlcolor(Msg *m);

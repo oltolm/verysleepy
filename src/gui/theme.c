@@ -113,6 +113,51 @@ LRESULT CALLBACK list_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
     return DefSubclassProc(h, m, w, l);
 }
 
+// Dark progress bar, flat: the accent on the border colour; a marquee is a block running across.
+// The themed one ignores colours, and the classic one has a 3D edge.
+LRESULT CALLBACK progress_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR)
+{
+    if (!g_dark)
+        return DefSubclassProc(h, m, w, l);
+    switch (m) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_TIMER:   // the marquee's step: the block moves by the clock
+        InvalidateRect(h, NULL, FALSE);
+        return 0;
+    case WM_PAINT:
+    case WM_PRINTCLIENT:
+        break;
+    default:
+        return DefSubclassProc(h, m, w, l);
+    }
+    Paint paint DEFER(defer_end_paint) = {};
+    HDC dc = (HDC)w;
+    if (m == WM_PAINT) {
+        paint.hwnd = h;
+        dc = BeginPaint(h, &paint.ps);
+    }
+    RECT rc;
+    GetClientRect(h, &rc);
+    FillRect(dc, &rc, g_br_border);
+    int width = rc.right - rc.left;
+    if (width <= 0)
+        return 0;
+    RECT bar = rc;
+    if (GetWindowLongPtrW(h, GWL_STYLE) & PBS_MARQUEE) {
+        int block = width / 4 + 1;
+        bar.left = rc.left + (int)(GetTickCount64() * (ULONGLONG)S(1) / 4 % (ULONGLONG)(width + block)) - block;
+        bar.right = bar.left + block;
+    } else {
+        PBRANGE range;
+        SendMessageW(h, PBM_GETRANGE, TRUE, (LPARAM)&range);
+        int pos = (int)SendMessageW(h, PBM_GETPOS, 0, 0);
+        bar.right = range.iHigh > range.iLow ? rc.left + MulDiv(width, pos - range.iLow, range.iHigh - range.iLow) : rc.left;
+    }
+    FillRect(dc, &bar, g_br_accent);
+    return 0;
+}
+
 int theme_ctlcolor(Msg *m)
 {
     if (!g_dark)
@@ -140,7 +185,7 @@ Err theme_apply(int dark)
     for (int i = 0; i < MAX_GROUPS; i++)
         if (!SetWindowSubclass(g_tabs[i], tab_proc, 1, (DWORD_PTR)&tab_hot[i]))
             return ERR_WIN32;
-    Err e = status_theme(dark);
+    Err e = status_theme();
     if (e != OK)
         return e;
 
