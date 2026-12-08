@@ -752,7 +752,9 @@ static void drag_splitter(Dock *d, int split)
         float at = nd->vertical ? p.y - r.top : p.x - r.left;
         nd->frac = at / len < 0.1f ? 0.1f : at / len > 0.9f ? 0.9f : at / len;
         SetCursor(LoadCursorW(NULL, nd->vertical ? IDC_SIZENS : IDC_SIZEWE));
-        dock_relayout(d);
+        // Only this dock changes; paint now, or the mouse moves starve WM_PAINT and leave trails.
+        dock_place(d, d->area);
+        RedrawWindow(d->host, NULL, NULL, RDW_UPDATENOW | RDW_ALLCHILDREN);
     }
     if (GetCapture() == d->host)
         ReleaseCapture();
