@@ -219,6 +219,7 @@ add_executable(verysleepy-ng WIN32
   src/gui/autoprofile.c
   src/gui/base.c
   src/gui/cmdline.c
+  src/gui/complete.c
   src/gui/dialogs.c
   src/gui/fiber.c
   src/gui/filedlg.c

@@ -7,6 +7,7 @@
 #include "menu.h"
 #include "open.h"
 #include "views.h"
+#include "complete.h"
 #include "theme.h"
 #include "source.h"
 #include "statusbar.h"
@@ -210,6 +211,11 @@ static LRESULT ui_focus_match(void *arg)
 }
 
 // Fills q with the list sizes, the selected function row's name and address, the list's total.
+static LRESULT ui_dropped(void *c)
+{
+    return complete_dropped(c);
+}
+
 static LRESULT ui_state(void *arg)
 {
     Q *q = arg;
@@ -1148,6 +1154,43 @@ void views_autotest(void)
     sync_ui();
     on_ui(ui_state, &q);
     check(q.n[0] == all, "clearing the module box restores the list");
+
+    // Suggestions, read from this thread as the shell's worker reads them: the names and their parts.
+    const struct { int box; Str want; } wants[] = {
+        { VC_FILTER, STR_INIT(L"spin") }, { VC_FILTER_MODULE, STR_INIT(L"spinsleep") },
+        { VC_FILTER_FILE, STR_INIT(L"spinsleep.cpp") },
+    };
+    for (int w = 0; w < COUNTOF(wants); w++) {
+        IEnumString *es = &views_completion(wants[w].box)->iface;
+        es->lpVtbl->Reset(es);
+        int n = 0, found = 0;
+        LPOLESTR got[64];
+        ULONG fetched;
+        while (SUCCEEDED(es->lpVtbl->Next(es, COUNTOF(got), got, &fetched)) && fetched) {
+            for (ULONG k = 0; k < fetched; k++) {
+                Str s = str_from_win32(got[k], 4096);
+                found |= wants[w].box == VC_FILTER_MODULE ? str_find_nocase(s, wants[w].want) >= 0 : str_eq(s, wants[w].want);
+                CoTaskMemFree(got[k]);
+            }
+            n += (int)fetched;
+        }
+        say("filter box %d: %d suggestions", w, n);
+        check(found, "the filter box suggests \"%.*ls\"", STR_ARG(wants[w].want));
+    }
+    // Typing shows the list.
+    SendMessageW(g_main, WM_APP_FOCUS, (WPARAM)medit, 0);
+    PostMessageW(medit, WM_CHAR, L's', 1);
+    bool dropped = false;
+    for (int i = 0; i < 200 && !dropped; i++, Sleep(10))
+        dropped = SendMessageW(g_main, WM_APP_CALL, (WPARAM)views_completion(VC_FILTER_MODULE),
+                               (LPARAM)(void *)ui_dropped) != 0;
+    Sleep(200);
+    shot(g_main, STR(L"shot-suggest"), 1);
+    check(dropped, "typing in the module box shows the suggestions");
+    PostMessageW(medit, WM_KEYDOWN, VK_ESCAPE, 0);
+    SendMessageW(medit, WM_SETTEXT, 0, (LPARAM)L"");
+    Sleep(500);
+    sync_ui();
 
     // Highlight paints the row; Unhighlight puts it back.
     r.name = STR(L"spin");

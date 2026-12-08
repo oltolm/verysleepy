@@ -39,3 +39,5 @@ bool views_has_root(void);
 void views_refresh(void);
 // The control, for the tests; NULL before its pane's first frame.
 HWND views_control(int which);
+// A filter box's suggestions (VC_FILTER, VC_FILTER_MODULE, VC_FILTER_FILE), for the tests.
+struct Completion *views_completion(int which);

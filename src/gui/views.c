@@ -8,6 +8,7 @@
 #include "logview.h"
 #include "filedlg.h"
 #include "source.h"
+#include "complete.h"
 
 enum { NVIEWS = VC_SAMPLES + 1, R_ALL = (1 << NVIEWS) - 1 };
 #define R(v) (1u << (v))
@@ -138,6 +139,8 @@ static struct {
 static BUF(filter_name, FILTER_CAP);
 static BUF(filter_module, FILTER_CAP);
 static BUF(filter_file, FILTER_CAP);
+// Their suggestions: the capture's names, as wx's.
+static Completion completions[3] = { COMPLETION_INIT, COMPLETION_INIT, COMPLETION_INIT };
 
 volatile int g_ctx_inject;
 BUF(g_job_name, 512);
@@ -483,6 +486,13 @@ void views_after_job(int kind, bool ok)
         }
         refresh(R_ALL);
     }
+    // The suggestions follow the capture's names, as wx's do after an open or a reload.
+    SleepyNames names;
+    if ((((kind == JOB_OPEN || kind == JOB_SESSION) && ok) || reload) && sleepy_capture_names(g_capture, &names) == SLEEPY_OK &&
+        (complete_set(&completions[0], &names.functions, STR(L":")) != OK ||
+         complete_set(&completions[1], &names.modules, STR(L"")) != OK ||
+         complete_set(&completions[2], &names.source_files, STR(L"\\/")) != OK))
+        log_line(STR(L"out of memory for the filter suggestions"));
     menu_update();
 }
 
@@ -490,6 +500,11 @@ bool views_can_back(void) { return !busy() && st.hpos > 0; }
 bool views_can_forward(void) { return !busy() && st.hpos + 1 < st.history.count; }
 bool views_has_focus(void) { return !busy() && st.has_focus; }
 bool views_has_root(void) { return !busy() && sleepy_capture_root(g_capture, NULL); }
+
+Completion *views_completion(int which)
+{
+    return which >= VC_FILTER && which <= VC_FILTER_FILE ? &completions[which - VC_FILTER] : NULL;
+}
 
 HWND views_control(int which)
 {
@@ -836,10 +851,10 @@ static Err funcs_fiber(void *arg)
 {
     (void)arg;
     UiPane *p = panes[P_FUNCS];
-    for (;;) {
+    for (bool first = true;; first = false) {
         MenuRequest menu = { -1, -1, { 0, 0 } };
         ui_begin(p);
-        // wx's filter grid as plain edits; a change applies once typing pauses.
+        // wx's filter grid as plain edits with suggestions; a change applies once typing pauses.
         ui_row(p, UI_PX(30), UI_PAD);
         ui_label(p, id_filter_label, STR(L"Function:"));
         ui_width(p, UI_GROW(2));
@@ -861,6 +876,9 @@ static Err funcs_fiber(void *arg)
         ui_row(p, UI_GROW(1), 0);
         list_frame(p, VC_FUNCS, &menu);
         ui_end(p);
+        for (int v = VC_FILTER; first && v <= VC_FILTER_FILE; v++)
+            if (complete_attach(&completions[v - VC_FILTER], ui_hwnd(p, ids[v])) != OK)
+                log_line(STR(L"the filter boxes have no suggestions: the shell's autocomplete failed"));
         if (menu.list >= 0)
             context_menu(&menu);
         if (ui_next(p, UI_NO_WANTS, NULL) != OK)
