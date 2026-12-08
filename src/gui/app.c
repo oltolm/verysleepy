@@ -31,8 +31,7 @@ SleepyCapture *g_capture;
 int g_exit_code;
 
 Page pages[NPAGES] = {
-    { STR_INIT(L"Functions"), NULL, PK_PANE }, { STR_INIT(L"Callers"), NULL, PK_LIST },
-    { STR_INIT(L"Callees"), NULL, PK_LIST }, { STR_INIT(L"Per Thread Samples"), NULL, PK_LIST },
+    { STR_INIT(L"Functions"), NULL, PK_PANE }, { STR_INIT(L"Averages"), NULL, PK_PANE },
     { STR_INIT(L"Call Stacks"), NULL, PK_PANE }, { STR_INIT(L"Filters"), NULL, PK_PANE }, { STR_INIT(L"Source"), NULL, PK_SOURCE },
     { STR_INIT(L"Log"), NULL, PK_TEXT },
 };

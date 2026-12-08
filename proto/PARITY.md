@@ -170,10 +170,10 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 
 ### Layout
 
-- [~] Panes: Main Views (Functions), Details (Averages, Call Stacks, Filters), Source / Log (Source, Log) — tab groups: Functions beside Callers, Callees, Per Thread Samples, Call Stacks, Filters, above Source, Log
+- [~] Panes: Main Views (Functions), Details (Averages, Call Stacks, Filters), Source / Log (Source, Log) — tab groups: Functions beside Averages, Call Stacks, Filters, above Source, Log
 - [~] Panes resize only; minimum sizes — a splitter per split, 10-90%; tabs move
 - [~] Tabs move and split — at most four groups
-- [~] Averages: Called From, Child Calls, Per Thread Samples — Callers, Callees and Per Thread Samples are tabs
+- [x] Averages: Called From, Child Calls, Per Thread Samples, stacked as wx had them before ef4d314
 - [x] Filters: the three boxes, then Threads
 
 ### Navigation

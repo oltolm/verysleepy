@@ -17,7 +17,7 @@ enum { NVIEWS = VC_SAMPLES + 1, R_ALL = (1 << NVIEWS) - 1 };
 enum { HISTORY_MAX = 256, FILTER_DELAY_MS = 200, NAME_CAP = 1024, FILTER_CAP = 1024 };
 enum { F_NAME, F_EXCL, F_INCL, F_EXCL_PCT, F_INCL_PCT, F_MODULE, F_FILE, F_LINE, F_ADDR, F_TID };
 enum { NOSORT = -1 };
-enum { P_FUNCS, P_CALLERS, P_CALLEES, P_SAMPLES, P_STACK, P_FILTERS, NPANES };
+enum { P_FUNCS, P_AVERAGES, P_STACK, P_FILTERS, NPANES };
 enum { STATE_ARENA = 4 << 20, SCRATCH_ARENA = 16 << 20, ORDER_ARENA = 4 << 20 };
 
 // ---- Lists -------------------------------------------------------------------------------------
@@ -90,20 +90,20 @@ typedef struct {
 
 static List lists[NVIEWS] = {
     [VC_FUNCS] = LIST(L"Functions", ui_funcs, fields_funcs, P_FUNCS, COLS_FUNCTIONS, 1, false),
-    [VC_CALLERS] = LIST(L"Callers", ui_calls, fields_calls, P_CALLERS, COLS_CALLERS, 1, false),
-    [VC_CALLEES] = LIST(L"Callees", ui_calls, fields_calls, P_CALLEES, COLS_CALLEES, 1, false),
+    [VC_CALLERS] = LIST(L"Callers", ui_calls, fields_calls, P_AVERAGES, COLS_CALLERS, 1, false),
+    [VC_CALLEES] = LIST(L"Callees", ui_calls, fields_calls, P_AVERAGES, COLS_CALLEES, 1, false),
     [VC_STACK] = LIST(L"Call stack frames", ui_stack, fields_stack, P_STACK, COLS_STACK, -1, false),
     [VC_TFILTER] = LIST(L"Thread filter", ui_tfilter, fields_tfilter, P_FILTERS, COLS_TFILTER, 0, true),
-    [VC_SAMPLES] = LIST(L"Thread samples of the focused function", ui_samples, fields_samples, P_SAMPLES, COLS_SAMPLES, 2, false),
+    [VC_SAMPLES] = LIST(L"Thread samples of the focused function", ui_samples, fields_samples, P_AVERAGES, COLS_SAMPLES, 2, false),
 };
 
-static const int pane_page[NPANES] = { PAGE_FUNCTIONS, PAGE_CALLERS, PAGE_CALLEES, PAGE_SAMPLES, PAGE_CALLSTACKS, PAGE_FILTERS };
+static const int pane_page[NPANES] = { PAGE_FUNCTIONS, PAGE_AVERAGES, PAGE_CALLSTACKS, PAGE_FILTERS };
 static UiPane *panes[NPANES];
 
 static const struct { int pane; Str name; } controls[VC_COUNT] = {
-    [VC_FUNCS] = { P_FUNCS, STR_INIT(L"functions") }, [VC_CALLERS] = { P_CALLERS, STR_INIT(L"callers") },
-    [VC_CALLEES] = { P_CALLEES, STR_INIT(L"callees") }, [VC_STACK] = { P_STACK, STR_INIT(L"frames") },
-    [VC_TFILTER] = { P_FILTERS, STR_INIT(L"thread filter") }, [VC_SAMPLES] = { P_SAMPLES, STR_INIT(L"thread samples") },
+    [VC_FUNCS] = { P_FUNCS, STR_INIT(L"functions") }, [VC_CALLERS] = { P_AVERAGES, STR_INIT(L"callers") },
+    [VC_CALLEES] = { P_AVERAGES, STR_INIT(L"callees") }, [VC_STACK] = { P_STACK, STR_INIT(L"frames") },
+    [VC_TFILTER] = { P_FILTERS, STR_INIT(L"thread filter") }, [VC_SAMPLES] = { P_AVERAGES, STR_INIT(L"thread samples") },
     [VC_FILTER] = { P_FILTERS, STR_INIT(L"filter") }, [VC_FILTER_MODULE] = { P_FILTERS, STR_INIT(L"module filter") },
     [VC_FILTER_FILE] = { P_FILTERS, STR_INIT(L"source filter") },
     [VC_STACK_PREV] = { P_STACK, STR_INIT(L"previous") }, [VC_STACK_NEXT] = { P_STACK, STR_INIT(L"next") },
@@ -111,6 +111,7 @@ static const struct { int pane; Str name; } controls[VC_COUNT] = {
 };
 static UiId ids[VC_COUNT];
 static UiId id_filter_label, id_module_label, id_file_label, id_filter_timer, id_tfilter_label;
+static UiId id_callers_label, id_callees_label, id_samples_label;
 
 // ---- State -------------------------------------------------------------------------------------
 
@@ -864,7 +865,7 @@ static void list_frame(UiPane *p, int v, MenuRequest *menu)
         *menu = (MenuRequest){ v, e.context, e.context_at };
 }
 
-// Functions, Callers, Callees or Per Thread Samples: arg is the list.
+// Functions: arg is the list.
 static Err calls_fiber(void *arg)
 {
     int v = (int)(intptr_t)arg;
@@ -924,6 +925,37 @@ static Err stack_fiber(void *arg)
             context_menu(&menu);
         if (export)
             export_stack_csv();
+        if (ui_next(p, UI_NO_WANTS, NULL) != OK)
+            return OK;
+    }
+}
+
+// wx's Averages page: Called From, Child Calls and Per Thread Samples, stacked.
+static Err averages_fiber(void *arg)
+{
+    (void)arg;
+    UiPane *p = panes[P_AVERAGES];
+    for (;;) {
+        MenuRequest menu = { -1, -1, { 0, 0 } };
+        ui_begin(p);
+        ui_row(p, UI_PX(22), UI_PAD);
+        ui_width(p, UI_GROW(1));
+        ui_label(p, id_callers_label, STR(L"Called From"));
+        ui_row(p, UI_GROW(1), 0);
+        list_frame(p, VC_CALLERS, &menu);
+        ui_row(p, UI_PX(22), UI_PAD);
+        ui_width(p, UI_GROW(1));
+        ui_label(p, id_callees_label, STR(L"Child Calls"));
+        ui_row(p, UI_GROW(1), 0);
+        list_frame(p, VC_CALLEES, &menu);
+        ui_row(p, UI_PX(22), UI_PAD);
+        ui_width(p, UI_GROW(1));
+        ui_label(p, id_samples_label, STR(L"Per Thread Samples"));
+        ui_row(p, UI_GROW(1), 0);
+        list_frame(p, VC_SAMPLES, &menu);
+        ui_end(p);
+        if (menu.list >= 0)
+            context_menu(&menu);
         if (ui_next(p, UI_NO_WANTS, NULL) != OK)
             return OK;
     }
@@ -1024,11 +1056,7 @@ Err views_start(void)
 {
     Err e = scope_spawn(ui_root(), STR(L"functions"), calls_fiber, (void *)(intptr_t)VC_FUNCS);
     if (e == OK)
-        e = scope_spawn(ui_root(), STR(L"callers"), calls_fiber, (void *)(intptr_t)VC_CALLERS);
-    if (e == OK)
-        e = scope_spawn(ui_root(), STR(L"callees"), calls_fiber, (void *)(intptr_t)VC_CALLEES);
-    if (e == OK)
-        e = scope_spawn(ui_root(), STR(L"thread samples"), calls_fiber, (void *)(intptr_t)VC_SAMPLES);
+        e = scope_spawn(ui_root(), STR(L"averages"), averages_fiber, NULL);
     if (e == OK)
         e = scope_spawn(ui_root(), STR(L"call stacks"), stack_fiber, NULL);
     if (e == OK)
@@ -1056,6 +1084,9 @@ Err views_create(HINSTANCE inst)
     id_file_label = ui_id(STR(L"source filter label"));
     id_filter_timer = ui_id(STR(L"filter timer"));
     id_tfilter_label = ui_id(STR(L"thread filter label"));
+    id_callers_label = ui_id(STR(L"callers label"));
+    id_callees_label = ui_id(STR(L"callees label"));
+    id_samples_label = ui_id(STR(L"thread samples label"));
     for (int i = 0; i < NPANES; i++) {
         Page *page = &pages[pane_page[i]];
         e = ui_pane_create(g_main, IDC_PAGE + pane_page[i], page->title, &panes[i]);

@@ -41,7 +41,7 @@ enum {
     MK_AUTOPILOT = 0x10000        // --auto: marks the autopilot's mouse messages
 };
 
-enum { PAGE_FUNCTIONS, PAGE_CALLERS, PAGE_CALLEES, PAGE_SAMPLES, PAGE_CALLSTACKS, PAGE_FILTERS, PAGE_SOURCE, PAGE_LOG, NPAGES };
+enum { PAGE_FUNCTIONS, PAGE_AVERAGES, PAGE_CALLSTACKS, PAGE_FILTERS, PAGE_SOURCE, PAGE_LOG, NPAGES };
 enum { MAX_GROUPS = 4 };   // tab groups the dock shows at most
 enum { PK_LIST, PK_TEXT, PK_PANE, PK_SOURCE };   // a list view, a read-only multi-line edit, a window holding controls (views.c), or Scintilla (source.c)
 typedef struct { Str title; HWND hwnd; int kind; } Page;

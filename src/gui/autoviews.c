@@ -444,13 +444,12 @@ void views_theme_test(void)
     COLORREF want_bk = g_dark ? CLR_EDIT : GetSysColor(COLOR_WINDOW);
     COLORREF want_tx = g_dark ? CLR_FG : GetSysColor(COLOR_WINDOWTEXT);
     COLORREF want_pane = g_dark ? CLR_EDIT : GetSysColor(COLOR_BTNFACE);
-    static const struct { int page; int lists[2]; } pg[] = { { PAGE_FUNCTIONS, { 0, -1 } }, { PAGE_CALLERS, { 1, -1 } },
-                                                              { PAGE_CALLEES, { 2, -1 } }, { PAGE_CALLSTACKS, { 3, -1 } },
-                                                              { PAGE_SAMPLES, { 5, -1 } }, { PAGE_FILTERS, { 4, -1 } } };
+    static const struct { int page; int lists[3]; } pg[] = { { PAGE_FUNCTIONS, { 0, -1 } }, { PAGE_AVERAGES, { 1, 2, 5 } },
+                                                              { PAGE_CALLSTACKS, { 3, -1 } }, { PAGE_FILTERS, { 4, -1 } } };
     for (int p = 0; p < COUNTOF(pg); p++) {
         show_page(pg[p].page);
         Sleep(100);
-        for (int k = 0; k < 2 && pg[p].lists[k] >= 0; k++) {
+        for (int k = 0; k < 3 && pg[p].lists[k] >= 0; k++) {
             HWND l = list_of(pg[p].lists[k]);
             RECT r;
             GetWindowRect(l, &r);
@@ -933,7 +932,7 @@ void views_autotest(void)
         BUF(caller, 256);
         cell(callers, 0, 0, &caller);
         // Selecting a caller only moves the source position and the function list's selection ...
-        show_page(PAGE_CALLERS);
+        show_page(PAGE_AVERAGES);
         select_row(1, 0);
         on_ui(ui_state, &q);
         check(str_eq(q.name, buf_str(&caller)) && q.n[2] == cl.n[2],
@@ -1309,7 +1308,7 @@ void views_autotest(void)
     show_page(PAGE_FUNCTIONS);
     Sleep(200);
     shot(g_main, STR(L"main-functions"), 0);
-    show_page(PAGE_CALLERS);
+    show_page(PAGE_AVERAGES);
     shot(g_main, STR(L"main-callers"), 0);
     show_page(PAGE_CALLSTACKS);
     shot(g_main, STR(L"main-callstacks"), 0);

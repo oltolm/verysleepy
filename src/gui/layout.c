@@ -386,7 +386,7 @@ typedef struct Dock {
 
 // wx's: Functions beside the details, over Source and Log.
 static const Dock *const default_layout =
-    STACKED(0.67f, BESIDE(0.67f, TABS(PAGE_FUNCTIONS), TABS(PAGE_CALLERS, PAGE_CALLEES, PAGE_SAMPLES, PAGE_CALLSTACKS, PAGE_FILTERS)),
+    STACKED(0.67f, BESIDE(0.67f, TABS(PAGE_FUNCTIONS), TABS(PAGE_AVERAGES, PAGE_CALLSTACKS, PAGE_FILTERS)),
             TABS(PAGE_SOURCE, PAGE_LOG));
 
 static int build(const Dock *d)
