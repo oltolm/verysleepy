@@ -52,6 +52,8 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-nsis
+            mingw-w64-clang-x86_64-toolchain
+            mingw-w64-clang-x86_64-clang-tools-extra
 
       - name: Configure
         run: cmake --preset gcc64 -DVERYSLEEPY_BUILD_NUMBER=${{ steps.build_number.outputs.build_number }}
@@ -61,6 +63,15 @@ jobs:
 
       - name: Run capture tests
         run: ctest --test-dir build-gcc64 --output-on-failure
+
+      # region-tidy builds against clang64's LLVM, and its DLLs are there.
+      - name: Test region-tidy
+        run: |
+          cmake --build --preset gcc64 --target region-tidy-build
+          PATH="/clang64/bin:$PATH" ctest --test-dir build-gcc64/region-tidy --output-on-failure
+
+      - name: Check regions
+        run: cmake --build --preset gcc64 --target region-tidy
 
       - name: Build NSIS package
         run: cmake --build --preset gcc64 --config Release --parallel --target package
