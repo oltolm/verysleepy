@@ -201,7 +201,7 @@ typedef struct Table {
     int cap;                                      // a power of two, or 0 before the first put
     unsigned long long *hashes REGION_IN(arena) COUNTED_BY(cap);   // 0: empty slot
     Key *keys REGION_IN(arena) COUNTED_BY(cap);
-    unsigned char *values;                        // value_size bytes per slot
+    unsigned char *values REGION_IN(arena);       // value_size bytes per slot
 } Table;
 
 void table_init(Table *t, Arena *a, KeyKind kind, size_t value_size);
