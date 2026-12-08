@@ -45,7 +45,6 @@ static HHOOK getmsg_hook;
 static MSG taken;
 static bool taken_fresh;
 
-static struct { int delivered, deferred, common, fallback, dropped; } stats;
 int verbose;
 int quit;
 volatile LONG g_synthetic;
@@ -173,29 +172,22 @@ static LRESULT dispatch(Msg *m, bool posted)
     Fiber *f = posted || queued_kind(m->msg) ? target(m) : NULL;
     // A fiber that is running here is in a modal loop (a dialog, a menu): the others wait for it.
     if (f && posted && f->state == F_WAITING && !running) {
-        stats.delivered++;
         run_fiber(f, m);
         return 0;
     }
     if (f && !(m->msg == WM_TIMER && timer_pending(m->wp))) {   // a timer once is enough
         if (deferred.count == MAX_DEFERRED || deque_push_back(&deferred, *m) != OK) {
-            stats.dropped++;
             out_printf("-- dropped 0x%x for fiber %.*ls: the queue is full", m->msg, STR_ARG(f->name));
-        } else {
-            stats.deferred++;
-            if (verbose)
-                say(f->name, STR(L" queued: "), m->msg);
+        } else if (verbose) {
+            say(f->name, STR(L" queued: "), m->msg);
         }
     }
     if (f) {
         kick();
         return 0;
     }
-    if (common(m)) {
-        stats.common++;
+    if (common(m))
         return m->replied ? m->result : DefWindowProcW(m->hwnd, m->msg, m->wp, m->lp);
-    }
-    stats.fallback++;
     return DefWindowProcW(m->hwnd, m->msg, m->wp, m->lp);
 }
 
@@ -261,7 +253,6 @@ static void drain_and_reap(void)
             Msg d = deque_pop_front(&deferred);
             Fiber *f = target(&d);
             if (f) {
-                stats.delivered++;
                 run_fiber(f, &d);
             } else if (IsWindow(d.hwnd) && !common(&d)) {
                 DefWindowProcW(d.hwnd, d.msg, d.wp, d.lp);
@@ -405,8 +396,6 @@ void fibers_shutdown(void)
 {
     mark(&root);
     drain_and_reap();
-    out_printf("delivered %d, deferred %d, common %d, default %d, dropped %d",
-               stats.delivered, stats.deferred, stats.common, stats.fallback, stats.dropped);
     // What is left never started, or is stuck in a modal loop.
     LIST_FOR(it, &live)
         DeleteFiber(LIST_ENTRY(it, Fiber, link)->handle);

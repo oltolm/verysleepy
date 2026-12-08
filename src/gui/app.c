@@ -302,12 +302,10 @@ static Err idle(void *arg)
                 }
                 int next = cur < 0 ? (back ? ngroups - 1 : 0) : (cur + (back ? ngroups - 1 : 1)) % ngroups;
                 SetFocus(pages[groups[next].page[groups[next].active]].hwnd);
-                out_printf("-- F6: focus to group %d", next);
             } else if (split_vertical ? (vk == VK_UP || vk == VK_DOWN) : (vk == VK_LEFT || vk == VK_RIGHT)) {
                 float f = split_frac + (vk == VK_LEFT || vk == VK_UP ? -0.05f : 0.05f);
                 split_frac = f < 0.1f ? 0.1f : f > 0.9f ? 0.9f : f;
                 layout();
-                out_printf("-- splitter at %.2f (keyboard)", split_frac);
             }
             break;
         }

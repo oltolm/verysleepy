@@ -25,22 +25,6 @@ static void clay_error(Clay_ErrorData e)
     out_printf("clay: %.*s", (int)e.errorText.length, e.errorText.chars);
 }
 
-static void say_layout(Str what, Str page)
-{
-    BUF(ls, LAYOUT_MAX);
-    if (layout_format(&ls) != OK)
-        buf_clear(&ls);
-    out_printf("-- %.*ls%.*ls; groups: %d, layout %.*ls", STR_ARG(what), STR_ARG(page), ngroups, STR_ARG(buf_str(&ls)));
-}
-
-static void say_ticks(Str what, int ticks)
-{
-    if (str_starts(what, STR(L"splitter")))
-        out_printf("-- %.*ls%.2f, ticks during the drag: %d", STR_ARG(what), split_frac, ticks);
-    else
-        out_printf("-- %.*ls%d", STR_ARG(what), ticks);
-}
-
 Err layout_init(void)
 {
     Clay_SetMaxElementCount(64);
@@ -381,7 +365,6 @@ static void apply_drop(int src, int idx, Drop d)
     }
     sync_tabs();
     layout();
-    say_layout(STR(L"moved "), pages[page].title);
 }
 
 // Hold a tab, drag past the threshold, show where it would land, then drop it there or cancel.
@@ -390,7 +373,6 @@ void drag_tab(const TabPress *p)
     TabPress press = *p;
     if (press.slot < 0 || press.slot >= ngroups || press.idx < 0 || press.idx >= groups[press.slot].n)
         return;   // the tabs changed since the press
-    int ticks = g_ticks;
     HWND focus = GetFocus();
     SetCapture(g_main);
     SetFocus(g_main);
@@ -436,13 +418,11 @@ void drag_tab(const TabPress *p)
         ReleaseCapture();
     if (focus)
         SetFocus(focus);
-    say_ticks(STR(L"ticks during the tab drag: "), g_ticks - ticks);
 }
 
 // Move the splitter with the mouse until the button comes up.
 void drag_splitter(void)
 {
-    int ticks = g_ticks;
     SetCapture(g_main);
     const Want wants[] = {
         { g_main, WM_MOUSEMOVE, WM_MOUSEMOVE, 0 },
@@ -462,5 +442,4 @@ void drag_splitter(void)
     }
     if (GetCapture() == g_main)
         ReleaseCapture();
-    say_ticks(STR(L"splitter at "), g_ticks - ticks);
 }
