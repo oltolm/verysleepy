@@ -82,6 +82,10 @@ decorated `dbghelp.def`) was unused.
    behind it), which appends the frames to the caller's array with their names in its arena. A
    module, its units, their ranges and libdwarf's PE object (`dwarf_pe.c`, internal) share one
    arena. The callback and its `DWST_*` line numbers, `dwarf_find` and the narrow paths went.
+   A lookup's walk checks a DIE's range before entering it, and enters only namespaces and the
+   functions, inlined calls and blocks that contain the address; dwarfstack read the unit's whole
+   tree first, every type in it included. Profiling GCC's cc1plus (745 MB of `.debug_info`),
+   resolution after the target exits took 119 s with drmingw's DLL, 75 s before this, 7 s after.
    mgwhelp is split into interfaces and implementations: `pe` (headers, COFF symbols), `text`
    (conversions, demangling), `modules` (processes, modules, lookups), and `mgwhelp.c` with the
    exports alone.
