@@ -59,10 +59,12 @@ set(options
   "{key: regions.InMark, value: 'REGION_IN({})'}"
   "{key: regions.HostMark, value: REGION_HOST}"
 )
+cmake_host_system_information(RESULT cores QUERY NUMBER_OF_LOGICAL_CORES)
 set(parse
   "--extra-arg=-resource-dir=${resource}"
   --extra-arg=-Wno-unknown-warning-option
   -p "${BUILD_DIR}"
+  -j "${cores}"
 )
 
 # What each file's calls give the functions other files define, learned in runs that report
