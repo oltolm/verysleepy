@@ -52,7 +52,7 @@ static struct {
 	BOOL (WINAPI *SymGetLineFromInlineContextW)(HANDLE, DWORD64, ULONG, DWORD64, PDWORD, PIMAGEHLP_LINEW64);
 } d;
 
-#define IMPORT(m, name) CHECK((*(FARPROC *)&d.name = GetProcAddress(m, #name)) != NULL)
+#define IMPORT(m, name) CHECK((d.name = (typeof(d.name))(void (*)(void))GetProcAddress(m, #name)) != NULL)
 
 // Not processes: dbghelp keeps symbols per handle, and these name no process to read.
 static HANDLE const wide = (HANDLE)(UINT_PTR)0x5157;
