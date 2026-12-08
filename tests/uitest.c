@@ -1,0 +1,476 @@
+// The immediate-mode widget layer (src/gui/ui.c): creation, layout, applying only what changed,
+// user input as events, the layer's own changes not as events, stale row events dropped, hiding,
+// timers, owner-data rows. One hidden window; the pane's fiber declares the frames, the main
+// fiber plays the user and checks.
+#include "ui.h"
+
+int g_dark;
+int dpi = 96;
+HBRUSH g_br_edit;
+
+LRESULT CALLBACK list_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR ref)
+{
+    (void)id;
+    (void)ref;
+    return DefSubclassProc(h, m, w, l);
+}
+
+int common(Msg *m)
+{
+    return ui_common(m);
+}
+
+static int failures;
+
+static void check(bool ok, Str what)
+{
+    BUF(line, 256);
+    buf_put(&line, ok ? STR(L"ok      ") : STR(L"FAILED  "));
+    buf_put(&line, what);
+    out_buf(&line);
+    failures += !ok;
+}
+
+// Runs the message loop for ms milliseconds.
+static void pump(int ms)
+{
+    DWORD end = GetTickCount() + (DWORD)ms;
+    for (;;) {
+        MSG msg;
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        DWORD now = GetTickCount();
+        if ((int)(end - now) <= 0)
+            break;
+        MsgWaitForMultipleObjects(0, NULL, FALSE, end - now, QS_ALLINPUT);
+    }
+}
+
+static bool text_is(HWND h, Str want)
+{
+    BUF(text, 64);
+    buf_wrote(&text, GetWindowTextW(h, buf_room(&text), buf_room_len(&text)));
+    return str_eq(buf_str(&text), want);
+}
+
+static bool shown(HWND h)
+{
+    return h && (GetWindowLongPtrW(h, GWL_STYLE) & WS_VISIBLE);
+}
+
+// ---- The pane's state and its frames ------------------------------------------------------------
+
+static UiPane *pane;
+static UiId id_label, id_edit, id_button, id_check, id_list, id_multi, id_timer;
+
+static const UiColumn columns[] = { { STR_INIT(L"Name"), 100, false }, { STR_INIT(L"Count"), 60, true } };
+
+static struct {
+    int frames, clicks, changes, selected, activated, sort, context, selections, timers;
+} seen = { .selected = -1, .activated = -1, .sort = -1, .context = -1 };
+
+static BUF(edit_text, 32);
+static bool checked, show_button = true, start_timer;
+static int rows = 100, select_row = -1;
+static unsigned version = 1;
+
+static void cell(void *ctx, int row, int col, Buf *out)
+{
+    (void)ctx;
+    buf_printf(out, "r%dc%d", row, col);
+}
+
+static bool pane_unwound;
+static void set_unwound(bool **p) { **p = true; }
+
+static Err pane_fiber(void *arg)
+{
+    bool *unwound DEFER(set_unwound) = &pane_unwound;
+    (void)arg;
+    for (;;) {
+        ui_begin(pane);
+        ui_row(pane, UI_PX(30), UI_PAD);
+        ui_label(pane, id_label, STR(L"Filter:"));
+        if (ui_edit(pane, id_edit, &edit_text, STR(L"Name filter"), STR(L"Names containing...")))
+            seen.changes++;
+        if (show_button && ui_button(pane, id_button, STR(L"Go")))
+            seen.clicks++;
+        ui_check(pane, id_check, STR(L"Only mine"), &checked);
+        ui_row(pane, UI_GROW(2), 0);
+        UiList spec = { STR_INIT(L"Rows"), COUNTOF(columns), columns, .rows = rows, .version = version,
+                        .select = select_row, .reveal = -1, .sort_col = 1, .cell = cell };
+        UiListEvent e = ui_list(pane, id_list, &spec);
+        if (e.selected >= 0)
+            seen.selected = e.selected;
+        if (e.activated >= 0)
+            seen.activated = e.activated;
+        if (e.sort >= 0)
+            seen.sort = e.sort;
+        if (e.context >= 0)
+            seen.context = e.context;
+        ui_row(pane, UI_GROW(1), 0);
+        UiList multi = { STR_INIT(L"Several"), COUNTOF(columns), columns, .multi = true, .rows = 10, .version = 1,
+                         .select = -1, .reveal = -1, .sort_col = -1, .cell = cell };
+        if (ui_list(pane, id_multi, &multi).selection)
+            seen.selections++;
+        if (start_timer) {
+            start_timer = false;
+            ui_timer_start(pane, id_timer, 50);
+        }
+        if (ui_timer(pane, id_timer))
+            seen.timers++;
+        seen.frames++;
+        ui_end(pane);
+        if (ui_next(pane, UI_NO_WANTS, NULL) != OK)
+            return OK;
+    }
+}
+
+// ---- The checks ---------------------------------------------------------------------------------
+
+static RECT rect_in_pane(HWND h)
+{
+    RECT r;
+    GetWindowRect(h, &r);
+    MapWindowPoints(NULL, ui_pane_hwnd(pane), (POINT *)&r, 2);
+    return r;
+}
+
+static void test_layout(void)
+{
+    HWND label = ui_hwnd(pane, id_label), edit = ui_hwnd(pane, id_edit), button = ui_hwnd(pane, id_button);
+    HWND list = ui_hwnd(pane, id_list), multi = ui_hwnd(pane, id_multi);
+    check(seen.frames >= 1 && label && edit && button && list && multi, STR(L"the first frame creates every control"));
+    check(text_is(label, STR(L"Filter:")) && text_is(button, STR(L"Go")), STR(L"texts are applied"));
+    check(shown(label) && shown(list), STR(L"declared controls are shown"));
+    RECT rl = rect_in_pane(label), re = rect_in_pane(edit), rb = rect_in_pane(button), rc = rect_in_pane(ui_hwnd(pane, id_check));
+    check(rl.left == 6 && re.left == rl.right + 4 && rb.left == re.right + 4 && rc.left == rb.right + 4 && rc.right == 600 - 6,
+          STR(L"a padded row: margins, gaps, the edit takes what is left"));
+    check(re.top == (30 - 22) / 2 && re.bottom - re.top == 22, STR(L"controls are centred in their row"));
+    RECT r1 = rect_in_pane(list), r2 = rect_in_pane(multi);
+    check(r1.left == 0 && r1.right == 600 && r1.top == 30 && r2.top == r1.bottom && r2.bottom == 400,
+          STR(L"grown rows fill the rest"));
+    check(r1.bottom - r1.top == (400 - 30) * 2 / 3, STR(L"grown rows share by weight"));
+    SetWindowPos(ui_pane_hwnd(pane), NULL, 0, 0, 500, 300, SWP_NOZORDER | SWP_NOMOVE);
+    pump(20);
+    check(rect_in_pane(multi).bottom == 300 && rect_in_pane(ui_hwnd(pane, id_check)).right == 500 - 6,
+          STR(L"a resize lays the last frame out again"));
+}
+
+static void test_input(void)
+{
+    int frames = seen.frames;
+    SendMessageW(ui_hwnd(pane, id_button), BM_CLICK, 0, 0);
+    pump(20);
+    check(seen.clicks == 1 && seen.frames == frames + 1, STR(L"a click is one event and one frame"));
+
+    SetWindowTextW(ui_hwnd(pane, id_edit), L"abc");
+    pump(20);
+    check(seen.changes == 1 && str_eq(buf_str(&edit_text), STR(L"abc")), STR(L"typing changes the edit's buffer"));
+
+    buf_clear(&edit_text);
+    buf_put(&edit_text, STR(L"xyz"));
+    ui_redraw(pane);
+    pump(20);
+    check(text_is(ui_hwnd(pane, id_edit), STR(L"xyz")) && seen.changes == 1,
+          STR(L"setting the buffer changes the control, without an event"));
+
+    SendMessageW(ui_hwnd(pane, id_check), BM_CLICK, 0, 0);
+    pump(20);
+    check(checked, STR(L"a check box click toggles the state"));
+    checked = false;
+    ui_redraw(pane);
+    pump(20);
+    check(Button_GetCheck(ui_hwnd(pane, id_check)) == BST_UNCHECKED, STR(L"the state unchecks the box"));
+}
+
+static void test_list(void)
+{
+    HWND list = ui_hwnd(pane, id_list);
+    BUF(text, 32);
+    ListView_GetItemText(list, 5, 1, text.chars, text.cap);
+    check(str_eq(str_from_win32(text.chars, text.cap), STR(L"r5c1")), STR(L"rows come from the cell callback"));
+    check(ListView_GetItemCount(list) == 100, STR(L"the row count is applied"));
+
+    ListView_SetItemState(list, 7, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+    pump(20);
+    check(seen.selected == 7, STR(L"selecting a row is an event"));
+
+    select_row = 3;
+    version++;
+    ui_redraw(pane);
+    pump(20);
+    check(ListView_GetNextItem(list, -1, LVNI_SELECTED) == 3 && seen.selected == 7,
+          STR(L"a new version applies the selection, without an event"));
+
+    ListView_SetItemState(list, 9, LVIS_SELECTED, LVIS_SELECTED);
+    version++;   // the rows changed before the frame that would read the event
+    select_row = -1;
+    pump(20);
+    check(seen.selected == 7, STR(L"a row event older than the rows is dropped"));
+
+    NMLISTVIEW nl = { .hdr = { list, (UINT_PTR)GetDlgCtrlID(list), LVN_COLUMNCLICK }, .iItem = -1, .iSubItem = 1 };
+    SendMessageW(ui_pane_hwnd(pane), WM_NOTIFY, nl.hdr.idFrom, (LPARAM)&nl);
+    pump(20);
+    check(seen.sort == 1, STR(L"a header click is a sort event"));
+
+    ListView_SetItemState(list, 4, LVIS_FOCUSED, LVIS_FOCUSED);
+    SendMessageW(ui_pane_hwnd(pane), WM_CONTEXTMENU, (WPARAM)list, -1);
+    pump(20);
+    check(seen.context == 4, STR(L"the menu key asks for a menu on the focused row"));
+
+    rows = 20;
+    ui_redraw(pane);
+    pump(20);
+    check(ListView_GetItemCount(list) == 20, STR(L"a new row count is applied without a new version"));
+
+    HWND multi = ui_hwnd(pane, id_multi);
+    ListView_SetItemState(multi, 2, LVIS_SELECTED, LVIS_SELECTED);
+    ListView_SetItemState(multi, 5, LVIS_SELECTED, LVIS_SELECTED);
+    pump(20);
+    check(seen.selections == 0, STR(L"a multiple selection waits to settle"));
+    pump(250);
+    check(seen.selections == 1 && ui_list_selected(pane, id_multi, 2) && ui_list_selected(pane, id_multi, 5) &&
+          !ui_list_selected(pane, id_multi, 3), STR(L"then it is one event"));
+}
+
+static void test_hide_and_timer(void)
+{
+    show_button = false;
+    ui_redraw(pane);
+    pump(20);
+    check(!shown(ui_hwnd(pane, id_button)), STR(L"a control the frame does not declare is hidden"));
+    check(rect_in_pane(ui_hwnd(pane, id_check)).left == rect_in_pane(ui_hwnd(pane, id_edit)).right + 4,
+          STR(L"and the row closes up"));
+    show_button = true;
+    ui_redraw(pane);
+    pump(20);
+    check(shown(ui_hwnd(pane, id_button)), STR(L"declared again, it is shown again"));
+
+    start_timer = true;
+    ui_redraw(pane);
+    pump(250);
+    check(seen.timers == 1, STR(L"a timer fires once"));
+
+    int frames = seen.frames;
+    pump(100);
+    check(seen.frames == frames, STR(L"an idle pane declares no frames"));
+    check(ui_err(pane) == OK, STR(L"no failures were noted"));
+}
+
+// Counts the messages that would show a frame re-applying what had not changed.
+static int moves, texts;
+
+static LRESULT CALLBACK spy(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR ref)
+{
+    (void)id;
+    (void)ref;
+    moves += m == WM_WINDOWPOSCHANGING;
+    texts += m == WM_SETTEXT;
+    return DefSubclassProc(h, m, w, l);
+}
+
+static void test_diff(void)
+{
+    HWND label = ui_hwnd(pane, id_label), list = ui_hwnd(pane, id_list);
+    SetWindowSubclass(label, spy, 1, 0);
+    SetWindowSubclass(list, spy, 1, 0);
+    int frames = seen.frames;
+    ui_redraw(pane);
+    pump(20);
+    check(seen.frames == frames + 1 && moves == 0 && texts == 0, STR(L"an unchanged frame moves and sets nothing"));
+    SetWindowPos(ui_pane_hwnd(pane), NULL, 0, 0, 520, 300, SWP_NOZORDER | SWP_NOMOVE);
+    pump(20);
+    check(moves > 0 && texts == 0, STR(L"a resize moves, and sets no text"));
+    RemoveWindowSubclass(label, spy, 1);
+    RemoveWindowSubclass(list, spy, 1);
+}
+
+// ---- Scopes ---------------------------------------------------------------------------------------
+
+enum { MSG_NEVER = WM_APP + 99, MSG_GO = WM_APP + 98 };
+
+static int trail[16], ntrail;   // who unwound, in order
+static void note_unwound(int *who) { if (ntrail < COUNTOF(trail)) trail[ntrail++] = *who; }
+
+// Waits for a message that never comes, until cancelled; its cleanup notes arg's number.
+static Err waiter(void *arg)
+{
+    int who DEFER(note_unwound) = (int)(intptr_t)arg;
+    const Want w[] = { { NULL, MSG_NEVER, MSG_NEVER, 0 } };
+    while (ui_wait(WANTS(w)))
+        ;
+    return OK;
+}
+
+static Err counter(void *arg)
+{
+    (*(int *)arg)++;
+    return OK;
+}
+
+static Err failer(void *arg)
+{
+    (void)arg;
+    return ERR_IO;
+}
+
+static struct { Err closed; int counted, after_close; bool done; } sc;
+
+// Opens a scope, spawns two counters and closes: they have run by then.
+static Err close_waits(void *arg)
+{
+    (void)arg;
+    Scope s;
+    scope_open(&s);
+    Err e = scope_spawn(&s, STR(L"c1"), counter, &sc.counted);
+    if (e == OK)
+        e = scope_spawn(&s, STR(L"c2"), counter, &sc.counted);
+    sc.closed = scope_close(&s);
+    sc.after_close = sc.counted;
+    sc.done = true;
+    return e;
+}
+
+// Spawns two waiters, cancels them and closes.
+static Err cancel_unwinds(void *arg)
+{
+    (void)arg;
+    Scope s;
+    scope_open(&s);
+    Err e = scope_spawn(&s, STR(L"w1"), waiter, (void *)1);
+    if (e == OK)
+        e = scope_spawn(&s, STR(L"w2"), waiter, (void *)2);
+    const Want w[] = { { NULL, MSG_GO, MSG_GO, 0 } };
+    if (ui_wait(WANTS(w)))   // the waiters wait by now
+        scope_cancel(&s);
+    sc.closed = scope_close(&s);
+    sc.done = true;
+    return e;
+}
+
+// A waiter and a failer: the error cancels the waiter and comes out of scope_close.
+static Err error_cancels(void *arg)
+{
+    (void)arg;
+    Scope s;
+    scope_open(&s);
+    Err e = scope_spawn(&s, STR(L"w3"), waiter, (void *)3);
+    if (e == OK)
+        e = scope_spawn(&s, STR(L"failer"), failer, NULL);
+    sc.closed = scope_close(&s);
+    sc.done = true;
+    return e;
+}
+
+// Child of grand: a scope of its own with a waiter, then waits itself.
+static Err middle(void *arg)
+{
+    (void)arg;
+    int who DEFER(note_unwound) = 5;
+    Scope s;
+    scope_open(&s);
+    Err e = scope_spawn(&s, STR(L"w4"), waiter, (void *)4);
+    const Want w[] = { { NULL, MSG_NEVER, MSG_NEVER, 0 } };
+    while (e == OK && ui_wait(WANTS(w)))
+        ;
+    Err c = scope_close(&s);
+    return e != OK ? e : c;
+}
+
+// Cancelling a scope reaches the scopes its fibers have open: the grandchild unwinds first.
+static Err grand(void *arg)
+{
+    (void)arg;
+    Scope s;
+    scope_open(&s);
+    Err e = scope_spawn(&s, STR(L"middle"), middle, NULL);
+    const Want w[] = { { NULL, MSG_GO, MSG_GO, 0 } };
+    if (ui_wait(WANTS(w)))
+        scope_cancel(&s);
+    sc.closed = scope_close(&s);
+    sc.done = true;
+    return e;
+}
+
+static void run_parent(Str name, Err (*fn)(void *))
+{
+    sc = (typeof(sc)){ .closed = ERR_FULL };
+    ntrail = 0;
+    if (scope_spawn(ui_root(), name, fn, NULL) != OK) {
+        check(false, STR(L"spawn a test parent"));
+        return;
+    }
+    start_pending();
+    pump(20);
+}
+
+static void test_scopes(void)
+{
+    run_parent(STR(L"close-waits"), close_waits);
+    check(sc.done && sc.closed == OK && sc.after_close == 2, STR(L"scope_close returns once its fibers have run"));
+
+    run_parent(STR(L"cancel-unwinds"), cancel_unwinds);
+    check(!sc.done && ntrail == 0, STR(L"a scope's fibers wait until something happens"));
+    PostMessageW(ui_pane_hwnd(pane), MSG_GO, 0, 0);
+    pump(20);
+    check(sc.done && sc.closed == OK && ntrail == 2, STR(L"cancelling a scope unwinds its fibers through their cleanups"));
+
+    run_parent(STR(L"error-cancels"), error_cancels);
+    check(sc.done && sc.closed == ERR_IO && ntrail == 1 && trail[0] == 3,
+          STR(L"an error cancels the siblings and comes out of scope_close"));
+
+    run_parent(STR(L"grand"), grand);
+    PostMessageW(ui_pane_hwnd(pane), MSG_GO, 0, 0);
+    pump(20);
+    check(sc.done && sc.closed == OK && ntrail == 2 && trail[0] == 4 && trail[1] == 5,
+          STR(L"cancellation reaches the grandchildren, which unwind before their parent"));
+}
+
+int main(void)
+{
+    out_init();
+    INITCOMMONCONTROLSEX icc = { sizeof icc, ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES };
+    InitCommonControlsEx(&icc);
+    if (FAILED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED)) || !ConvertThreadToFiber(NULL) ||
+        fibers_init() != OK || ui_init(GetModuleHandleW(NULL)) != OK) {
+        out_line(STR(L"FAILED  setup"));
+        return 1;
+    }
+    WNDCLASSW wc = { .lpfnWndProc = DefWindowProcW, .hInstance = GetModuleHandleW(NULL), .lpszClassName = L"UiTest" };
+    RegisterClassW(&wc);
+    HWND top = CreateWindowExW(0, L"UiTest", L"ui test", WS_OVERLAPPEDWINDOW, 0, 0, 800, 600, NULL, NULL,
+                               GetModuleHandleW(NULL), NULL);
+    if (!top || ui_pane_create(top, 100, STR(L"Test pane"), &pane) != OK) {
+        out_line(STR(L"FAILED  setup"));
+        return 1;
+    }
+    SetWindowPos(ui_pane_hwnd(pane), NULL, 0, 0, 600, 400, SWP_NOZORDER | SWP_SHOWWINDOW);
+    id_label = ui_id(STR(L"label"));
+    id_edit = ui_id(STR(L"edit"));
+    id_button = ui_id(STR(L"button"));
+    id_check = ui_id(STR(L"check"));
+    id_list = ui_id(STR(L"list"));
+    id_multi = ui_id(STR(L"multi"));
+    id_timer = ui_id(STR(L"timer"));
+    if (scope_spawn(ui_root(), STR(L"pane"), pane_fiber, NULL) != OK) {
+        out_line(STR(L"FAILED  setup"));
+        return 1;
+    }
+    start_pending();
+    pump(20);
+
+    test_layout();
+    test_input();
+    test_list();
+    test_hide_and_timer();
+    test_diff();
+    test_scopes();
+
+    fibers_shutdown();
+    check(pane_unwound, STR(L"shutdown cancels the root: the pane's fiber returns through its cleanups"));
+    out_printf("%d check(s) failed", failures);
+    return failures != 0;
+}

@@ -106,6 +106,25 @@ add_test(NAME rejects_run_with_attach COMMAND $<TARGET_FILE:capturetest>
 get_property(capture_tests DIRECTORY PROPERTY TESTS)
 set_tests_properties(${capture_tests} PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 
+# The new GUI's base layer (arenas, strings, containers), on its own.
+add_executable(basetest basetest.c ${PROJECT_SOURCE_DIR}/src/gui/base.c)
+set_target_properties(basetest PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON)
+target_include_directories(basetest PRIVATE ${PROJECT_SOURCE_DIR}/src/gui ${PROJECT_SOURCE_DIR}/src/core)
+target_compile_definitions(basetest PRIVATE UNICODE _UNICODE)
+target_compile_options(basetest PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
+add_test(NAME gui_base COMMAND basetest)
+
+# The immediate-mode widget layer, with the fiber dispatcher it runs on.
+add_executable(uitest WIN32 uitest.c ${PROJECT_SOURCE_DIR}/src/gui/base.c ${PROJECT_SOURCE_DIR}/src/gui/fiber.c
+  ${PROJECT_SOURCE_DIR}/src/gui/ui.c)
+set_target_properties(uitest PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON)
+target_include_directories(uitest PRIVATE ${PROJECT_SOURCE_DIR}/src/gui ${PROJECT_SOURCE_DIR}/src/core)
+target_compile_definitions(uitest PRIVATE UNICODE _UNICODE)
+target_compile_options(uitest PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
+target_link_options(uitest PRIVATE -mconsole)
+target_link_libraries(uitest PRIVATE comctl32 uxtheme ole32 gdi32 user32)
+add_test(NAME gui_ui COMMAND uitest)
+
 # The C API, called from C. It sits beside dbghelpdr.dll, which it loads by name.
 add_executable(apitest apitest.c)
 set_target_properties(apitest PROPERTIES

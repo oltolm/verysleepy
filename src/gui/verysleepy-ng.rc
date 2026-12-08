@@ -1,0 +1,40 @@
+#include <winresrc.h>
+#include "appinfo.h"
+#include "version.h"
+
+// The icon with the lowest id is the application's.
+1 ICON "../res/sleepy.ico"
+1 24 "verysleepy-ng.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION    VERSION_MAJOR,VERSION_MINOR,VERSION_PATCH,VERSION_DIRTY
+ PRODUCTVERSION VERSION_MAJOR,VERSION_MINOR,VERSION_PATCH,VERSION_DIRTY
+ FILEFLAGSMASK  0x3fL
+#ifdef _DEBUG
+ FILEFLAGS      VS_FF_DEBUG
+#else
+ FILEFLAGS      0
+#endif
+ FILEOS         VOS__WINDOWS32
+ FILETYPE       VFT_APP
+ FILESUBTYPE    0
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		BLOCK "040904E4"
+		BEGIN
+			VALUE "CompanyName",      VENDOR   "\0"
+			VALUE "FileDescription",  APPNAME  "\0"
+			VALUE "FileVersion",      VERSION  "\0"
+			VALUE "InternalName",     "verysleepy-ng" "\0"
+			VALUE "LegalCopyright",   "Copyright (C) " VENDOR " and contributors" "\0"
+			VALUE "OriginalFilename", "verysleepy-ng.exe" "\0"
+			VALUE "ProductName",      APPNAME "\0"
+			VALUE "ProductVersion",   VERSION "\0"
+		END
+	END
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x409, 1252
+	END
+END

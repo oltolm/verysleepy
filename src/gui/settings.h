@@ -1,0 +1,40 @@
+// Settings and recent files in the registry, under the key and value names the wx GUI's wxConfig
+// uses (HKCU\Software\<vendor>\<app>), so what the user set carries over. Under --auto a separate
+// test key is used instead.
+#pragma once
+#include "layout.h"
+
+enum { MAX_RECENT = 9, APPEAR_LIGHT = 0, APPEAR_DARK = 1, APPEAR_SYSTEM = 2 };
+
+typedef struct {
+    // Symbols and capture (same names and types as wx writes).
+    Str search_path, server, cache;   // in g_settings_arena, or literals
+    int use_server, use_wine, appearance, save_minidump, throttle;
+    // View and window.
+    int collapse_os;
+    int maximized, x, y, w, h;        // w == 0: no placement saved
+    Str layout;                       // len 0: none saved (our own value, not wx's MainWinLayout)
+    int nrecent;
+    Path recent[MAX_RECENT];          // newest first
+} Settings;
+
+extern Settings g_settings;
+extern Arena g_settings_arena;        // the text fields of every Settings loaded; UI thread only
+extern bool g_settings_test;          // --auto: the test key is used
+
+Err settings_init(void);              // the arena, before anything else here
+// The defaults wx has when a value is missing.
+void settings_defaults(Settings *s);
+// Missing values keep what s holds. No key at all is not an error. test: the test key, not the real one.
+Err settings_load(Settings *s, bool test);
+Err settings_save(const Settings *s, bool test);
+// The key's last write time, to show a run did not touch it.
+Err settings_key_time(bool test, FILETIME *out);
+// Deletes the test key and everything below it; true when it is gone.
+bool settings_delete_test(void);
+// Hands the symbol and capture settings to the core: sleepy_init the first time.
+Err settings_apply(const Settings *s);
+
+// Moves the file to the front of the list, at most MAX_RECENT; a path compares case-insensitively.
+void recent_add(Settings *s, Str path);
+void recent_remove(Settings *s, int index);

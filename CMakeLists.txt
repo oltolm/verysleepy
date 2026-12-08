@@ -207,6 +207,53 @@ else()
   message(FATAL_ERROR "The drmingw submodule did not define the mgwhelp target.")
 endif()
 
+# The GUI of the port (src/gui, C23, no wxWidgets) beside the wx one; see proto/PORT.md.
+# C++ runtime and winpthread are linked statically, so the exe needs only Windows DLLs and the
+# dbghelp files staged beside it.
+include(cmake/scintilla.cmake)
+
+add_executable(verysleepy-ng WIN32
+  src/gui/app.c
+  src/gui/autopilot.c
+  src/gui/autoviews.c
+  src/gui/base.c
+  src/gui/dialogs.c
+  src/gui/fiber.c
+  src/gui/filedlg.c
+  src/gui/layout.c
+  src/gui/logview.c
+  src/gui/menu.c
+  src/gui/open.c
+  src/gui/settings.c
+  src/gui/source.c
+  src/gui/statusbar.c
+  src/gui/theme.c
+  src/gui/ui.c
+  src/gui/views.c
+  src/gui/verysleepy-ng.rc
+)
+set_target_properties(verysleepy-ng PROPERTIES
+  C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
+  LINKER_LANGUAGE CXX
+  RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+target_compile_options(verysleepy-ng PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
+target_include_directories(verysleepy-ng PRIVATE thirdparty/clay "${PROJECT_BINARY_DIR}/src")
+target_link_options(verysleepy-ng PRIVATE -static -static-libstdc++ -static-libgcc)
+target_link_libraries(verysleepy-ng PRIVATE sleepycore lexilla scintilla comctl32 dwmapi gdi32 imm32 uxtheme ole32
+  oleaut32 oleacc uuid shell32 advapi32 user32)
+add_dependencies(verysleepy-ng stage_mgwhelp)
+add_custom_command(
+  TARGET verysleepy-ng POST_BUILD
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+          "${PROJECT_SOURCE_DIR}/dbghelp_x64/dbghelpms.dll"
+          "${PROJECT_SOURCE_DIR}/dbghelp_x64/symsrv.dll"
+          "${PROJECT_SOURCE_DIR}/dbghelp_x64/srcsrv.dll"
+          "${PROJECT_SOURCE_DIR}/dbghelp_x64/symsrv.yes"
+          "${PROJECT_BINARY_DIR}"
+  COMMENT "Staging dbghelp runtime files"
+  VERBATIM
+)
+
 # BUILD_TESTING is forced off above for drmingw, so enable CTest directly.
 enable_testing()
 add_subdirectory(tests)
