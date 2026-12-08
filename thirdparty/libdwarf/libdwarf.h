@@ -100,11 +100,6 @@ extern "C" {
 #define DW_LIBDWARF_VERSION_MINOR 3
 #define DW_LIBDWARF_VERSION_MICRO 1
 
-#define DW_PATHSOURCE_unspecified 0
-#define DW_PATHSOURCE_basic     1
-#define DW_PATHSOURCE_dsym      2 /* Macos dSYM */
-#define DW_PATHSOURCE_debuglink 3 /* GNU debuglink */
-
 #ifndef DW_FTYPE_UNKNOWN
 #define DW_FTYPE_UNKNOWN    0
 #define DW_FTYPE_ELF        1  /* Unix/Linux/etc */
@@ -144,12 +139,6 @@ extern "C" {
 #endif
 #define DW_FRAME_CFA_COL3 DW_FRAME_CFA_COL /*compatibility name*/
 /*  END FRAME special values */
-
-/* dwarf_pcline function, slide arguments
-*/
-#define DW_DLS_BACKWARD   -1  /* slide backward to find line */
-#define DW_DLS_NOSLIDE     0  /* match exactly without sliding */
-#define DW_DLS_FORWARD     1  /* slide forward to find line */
 
 /*  Defined larger than necessary.
     struct Dwarf_Debug_Fission_Per_CU_s,
@@ -310,26 +299,6 @@ typedef struct Dwarf_Sig8_s  {
     char signature[8];
 } Dwarf_Sig8;
 
-/*! @typedef Dwarf_Block
-
-    Used to hold uninterpreted blocks of data.
-    bl_data refers to on an uninterpreted block of data
-    Used with certain location information functions,
-    a frame expression function, expanded
-    frame instructions, and
-    DW_FORM_block functions.
-
-    @see dwarf_formblock
-    @see explainformblock
-
-*/
-typedef struct Dwarf_Block_s {
-    Dwarf_Unsigned  bl_len;
-    Dwarf_Ptr       bl_data;
-    Dwarf_Small     bl_from_loclist;
-    Dwarf_Unsigned  bl_section_offset;
-} Dwarf_Block;
-
 /*! @typedef Dwarf_Locdesc_c
     Provides access to Dwarf_Locdesc_c, a single
     location description
@@ -341,29 +310,6 @@ typedef struct Dwarf_Locdesc_c_s * Dwarf_Locdesc_c;
     for DWARF2,3,4, or 5.
 */
 typedef struct Dwarf_Loc_Head_c_s * Dwarf_Loc_Head_c;
-
-/*! @typedef  Dwarf_Gnu_Index_Head
-
-    A pointer to a struct Dwarf_Gnu_Index_Head_s
-    for sections
-    .debug_gnu_pubtypes or .debug_gnu_pubnames.
-    These are not standard DWARF, and can appear
-    with gcc -gdwarf-5
-*/
-typedef struct Dwarf_Gnu_Index_Head_s * Dwarf_Gnu_Index_Head;
-
-/*! @typedef Dwarf_Dsc_Head
-    Access to DW_AT_discr_list
-    array of discriminant values.
-*/
-typedef struct Dwarf_Dsc_Head_s * Dwarf_Dsc_Head;
-
-/*! @typedef Dwarf_Frame_Instr_Head
-    The basis for access to DWARF frame instructions
-    (FDE or CIE)
-    in full detail.
-*/
-typedef struct Dwarf_Frame_Instr_Head_s * Dwarf_Frame_Instr_Head;
 
 /*! @typedef Dwarf_Str_Offsets_Table
     Provides an access to the .debug_str_offsets
@@ -390,132 +336,6 @@ typedef struct Dwarf_Ranges_s {
     Dwarf_Addr dwr_addr2;
     enum Dwarf_Ranges_Entry_Type  dwr_type;
 } Dwarf_Ranges;
-
-/*! @typedef Dwarf_Regtable_Entry3
-    For each index i (naming a hardware register with dwarf number
-    i) the following is true and defines the value of that register:
-
-        If dw_regnum is Register DW_FRAME_UNDEFINED_VAL
-            it is not DWARF register number but
-            a place holder indicating the register
-            has no defined value.
-        If dw_regnum is Register DW_FRAME_SAME_VAL
-            it  is not DWARF register number but
-            a place holder indicating the register has the same
-            value in the previous frame.
-
-            DW_FRAME_UNDEFINED_VAL, DW_FRAME_SAME_VAL and
-            DW_FRAME_CFA_COL are only present at libdwarf runtime.
-            Never on disk.
-            DW_FRAME_* Values present on disk are in dwarf.h
-            Because DW_FRAME_SAME_VAL and DW_FRAME_UNDEFINED_VAL
-            and DW_FRAME_CFA_COL are definable at runtime
-            consider the names symbolic in this comment,
-            not absolute.
-
-        Otherwise: the register number is a DWARF register number
-            (see ABI documents for how this translates to hardware/
-            software register numbers in the machine hardware)
-            and the following applies:
-
-        In a cfa-defining entry (rt3_cfa_rule) the regnum is the
-        CFA 'register number'. Which is some 'normal' register,
-        not DW_FRAME_CFA_COL, nor DW_FRAME_SAME_VAL, nor
-        DW_FRAME_UNDEFINED_VAL.
-
-        If dw_value_type == DW_EXPR_OFFSET (the only
-        possible case for dwarf2):
-            If dw_offset_relevant is non-zero, then
-                the value is stored at at the address
-                CFA+N where N (dw_offset) is a signed offset,
-                (not unsigned) and must be cast to Dwarf_Signed
-                before use.
-                dw_regnum is the cfa register rule which means
-                one ignores dw_regnum and uses the CFA appropriately.
-                Rule: Offset(N)
-            If dw_offset_relevant is zero, then the
-                value of the register
-                is the value of (DWARF) register number dw_regnum.
-                Rule: register(R)
-        If dw_value_type  == DW_EXPR_VAL_OFFSET
-            the  value of this register is CFA +N where
-            N (dw_offset) is a signed offset (not unsigned)
-            and must be cast to Dwarf_Signed before use.
-            dw_regnum is the cfa register rule which means
-            one ignores dw_regnum and uses the CFA appropriately.
-            Rule: val_offset(N)
-        If dw_value_type  == DW_EXPR_EXPRESSION
-            The value of the register is the value at the address
-            computed by evaluating the DWARF expression E.
-            Rule: expression(E)
-            The expression E byte stream is pointed to by
-            block.bl_data.
-            The expression length in bytes is given by
-            block.bl_len.
-        If dw_value_type  == DW_EXPR_VAL_EXPRESSION
-            The value of the register is the value
-            computed by evaluating the DWARF expression E.
-            Rule: val_expression(E)
-            The expression E byte stream is pointed to
-            by block.bl_data.
-            The expression length in bytes is given by
-            block.bl_len.
-        Other values of dw_value_type are an error.
-
-        DWARF is showing what a debugger would act on to
-        calculate actual register values. Libdwarf does
-        not know any register values and cannot calculate
-        any.  If a caller wishes to actually do the
-        proper calculations the caller must provide
-        its own register data space and calculate new values
-        and new register status in the caller's register data.
-
-        Note that this definition can only deal correctly
-        with register numbers that fit in a 16 bit
-        unsigned value.  Removing this
-        restriction would force an incompatible
-        change to several functions in the libdwarf API.
-*/
-
-typedef struct Dwarf_Regtable_Entry3_s {
-    Dwarf_Small         dw_offset_relevant;
-    Dwarf_Small         dw_value_type;
-    Dwarf_Half          dw_regnum;
-    Dwarf_Unsigned      dw_offset; /* Should be Dwarf_Signed */
-    Dwarf_Unsigned      dw_args_size; /* Always zero. */
-    Dwarf_Block         dw_block;
-} Dwarf_Regtable_Entry3;
-
-/*! @typedef  Dwarf_Regtable3
-    This structs provides a way for applications
-    to select the number of frame registers
-    and to select names for them.
-
-    rt3_rules and rt3_reg_table_size must be filled in before
-    calling libdwarf.  Filled in with a pointer to an array
-    (pointer and array  set up by the calling application)
-    of rt3_reg_table_size Dwarf_Regtable_Entry3_s structs.
-    libdwarf does not allocate or deallocate space for the
-    rules, you must do so.   libdwarf will initialize the
-    contents rules array, you do not need to do so (though
-    if you choose to initialize the array somehow that is ok:
-    libdwarf will overwrite your initializations with its own).
-
-    Note that this definition can only deal correctly
-    with register table size that fits in a 16 bit
-    unsigned value.
-*/
-typedef struct Dwarf_Regtable3_s {
-    struct Dwarf_Regtable_Entry3_s   rt3_cfa_rule;
-    /*  Required Condition:
-        rt3_rules points to array rt3_reg_table_size
-            of struct Dwarf_Regtable_Entry3_s and the
-            array entries should be all zero bits
-            on calling dwarf_get_fde_info_for_all_regs3_b().
-    */
-    Dwarf_Half                       rt3_reg_table_size;
-    struct Dwarf_Regtable_Entry3_s * rt3_rules;
-} Dwarf_Regtable3;
 
 /* Opaque types for Consumer Library. */
 /*! @typedef Dwarf_Error
@@ -549,62 +369,16 @@ typedef struct Dwarf_Die_s*        Dwarf_Die;
     and nothing frees them one by one. */
 struct Arena;
 
-/*! @typedef Dwarf_Debug_Addr_Table
-    Used to reference a table in section .debug_addr
-*/
-typedef struct Dwarf_Debug_Addr_Table_s* Dwarf_Debug_Addr_Table;
-
 /*! @typedef Dwarf_Line
     Used to reference a line reference from the .debug_line
     section.
 */
 typedef struct Dwarf_Line_s*       Dwarf_Line;
 
-/*! @typedef Dwarf_Global
-    Used to reference a reference to an entry in
-    the .debug_pubnames section.
-*/
-typedef struct Dwarf_Global_s*     Dwarf_Global;
-
-/*! @typedef Dwarf_Type
-    Before release 0.6.0 used to reference a reference
-    to an entry in
-    the .debug_pubtypes section (as well as
-    the SGI-only extension .debug_types).
-    However, we use Dwarf_Global instead now.
-*/
-typedef struct Dwarf_Type_s*       Dwarf_Type;
-
-/*! @typedef Dwarf_Func
-    An SGI extension type which is no longer
-    used at all.
-    As of release 0.6.0 use Dwarf_Global instead.
-*/
-typedef struct Dwarf_Func_s*       Dwarf_Func;
-/*! @typedef Dwarf_Var
-    An SGI extension type which is no longer
-    used at all.
-    As of release 0.6.0 use Dwarf_Global instead.
-*/
-typedef struct Dwarf_Var_s*        Dwarf_Var;
-/*! @typedef Dwarf_Weak
-    An SGI extension type which is no longer
-    used at all.
-    As of release 0.6.0 use Dwarf_Global instead.
-*/
-typedef struct Dwarf_Weak_s*       Dwarf_Weak;
-
 /*! @typedef Dwarf_Attribute
     Used to reference a Dwarf_Die attribute
 */
 typedef struct Dwarf_Attribute_s*  Dwarf_Attribute;
-
-/*! @typedef Dwarf_Abbrev
-    Used to reference a Dwarf_Abbrev.
-    Usually Dwarf_Abbrev are fully handled inside the library
-    so one rarely needs to declare the type.
-*/
-typedef struct Dwarf_Abbrev_s*     Dwarf_Abbrev;
 
 /*! @typedef Dwarf_Fde
 
@@ -617,16 +391,6 @@ typedef struct Dwarf_Fde_s*        Dwarf_Fde;
 */
 typedef struct Dwarf_Cie_s*        Dwarf_Cie;
 
-/*! @typedef Dwarf_Arange
-    Used to reference a code address range
-    in a section such as .debug_info.
-*/
-typedef struct Dwarf_Arange_s*     Dwarf_Arange;
-/*! @typedef Dwarf_Gdbindex
-    Used to reference .gdb_index section data
-    which is a fast-access section by and for gdb.
-*/
-typedef struct Dwarf_Gdbindex_s*   Dwarf_Gdbindex;
 /*! @typedef Dwarf_Xu_Index_Header
     Used to reference .debug_cu_index or
     .debug_tu_index sections in a split-dwarf
@@ -637,18 +401,6 @@ typedef struct Dwarf_Xu_Index_Header_s  *Dwarf_Xu_Index_Header;
     Used as the general reference line data (.debug_line).
 */
 typedef struct Dwarf_Line_Context_s     *Dwarf_Line_Context;
-
-/*! @typedef Dwarf_Macro_Context
-    Used as the general reference to DWARF5 .debug_macro data.
-*/
-typedef struct Dwarf_Macro_Context_s    *Dwarf_Macro_Context;
-
-/*! @typedef Dwarf_Dnames_Head
-
-    Used as the general reference to the DWARF5 .debug_names
-    section.
-*/
-typedef struct Dwarf_Dnames_Head_s      *Dwarf_Dnames_Head;
 
 /*! @typedef Dwarf_Handler
 
@@ -677,11 +429,6 @@ struct Dwarf_Macro_Details_s {
     Dwarf_Signed dmd_fileindex;/* the source file index */
     char *       dmd_macro;  /* macro name string */
 };
-/*! @typedef Dwarf_Macro_Details
-
-    A handy short name for a Dwarf_Macro_Details_S struct.
-*/
-typedef struct Dwarf_Macro_Details_s Dwarf_Macro_Details;
 
 /*! @typedef Dwarf_Debug_Fission_Per_CU
 
@@ -850,22 +597,6 @@ typedef struct Dwarf_Rnglists_Head_s * Dwarf_Rnglists_Head;
 /*! @defgroup framedefines Default stack frame macros
     @{
 */
-/*  Special values for offset_into_exception_table field
-    of dwarf fde's
-    The following value indicates that there is no
-    Exception table offset
-    associated with a dwarf frame.
-*/
-#define DW_DLX_NO_EH_OFFSET         (-1LL)
-/*  The following value indicates that the producer
-    was unable to analyze the
-    source file to generate Exception tables for this function.
-*/
-#define DW_DLX_EH_OFFSET_UNAVAILABLE  (-2LL)
-
-/* The augmenter string for CIE */
-#define DW_CIE_AUGMENTER_STRING_V0  "z"
-
 /*  ***IMPORTANT NOTE, TARGET DEPENDENCY ****
     DW_REG_TABLE_SIZE must be at least as large as
     the number of registers
@@ -884,14 +615,6 @@ typedef struct Dwarf_Rnglists_Head_s * Dwarf_Rnglists_Head;
 #define DW_FRAME_REG_INITIAL_VALUE DW_FRAME_SAME_VAL
 #endif
 
-/* The following are all needed to evaluate DWARF3 register rules.
-   These have nothing to do simply printing
-   frame instructions.
-*/
-#define DW_EXPR_OFFSET         0 /* offset is from CFA reg */
-#define DW_EXPR_VAL_OFFSET     1
-#define DW_EXPR_EXPRESSION     2
-#define DW_EXPR_VAL_EXPRESSION 3
 /*! @} endgroup framedefines*/
 
 /*! @defgroup dwdle DW_DLE Dwarf_Error numbers
@@ -1434,75 +1157,6 @@ typedef struct Dwarf_Rnglists_Head_s * Dwarf_Rnglists_Head;
 
 */
 
-/*! @brief Initialization based on path, the most common
-    initialization.
-
-    On a Mach-O universal binary this function can
-    only return information about the first (zero index)
-    object in the universal binary.
-
-    @param dw_path
-    Pass in the path to the object file to open.
-    @param dw_true_path_out_buffer
-    Pass in NULL or the name of a string buffer
-    (The buffer should be initialized with an initial NUL byte)
-    The returned string will be null-terminated.
-    The path actually used is copied to true_path_out.
-    If true_path_buffer len is zero or true_path_out_buffer
-    is zero  then the Special Macos processing will not
-    occur, nor will the GNU_debuglink processing occur.
-    In case GNU debuglink data was followed or Macos
-    dSYM applies the true_path_out
-    will not match path and the initial byte will be
-    non-null.
-    The value put in true_path_out is the actual file name.
-    @param dw_true_path_bufferlen
-    Pass in the length in bytes of the buffer.
-    @param dw_groupnumber
-    The value passed in should be DW_GROUPNUMBER_ANY
-    unless one wishes to other than a standard
-    group.
-    @param dw_errhand
-    Pass in NULL unless one wishes libdwarf to call
-    this error handling function (which you must write)
-    instead of passing meaningful values to the
-    dw_error argument.
-    @param dw_errarg
-    If dw_errorhand is non-null, then this value
-    (a pointer or integer that means something
-    to you) is passed to the dw_errhand function
-    in case that is helpful to you.
-    @param dw_dbg
-    On success, *dw_dbg is set to a pointer to
-    a new Dwarf_Debug structure to be used in
-    calls to libdwarf functions.
-    @param dw_error
-    In case return is DW_DLV_ERROR
-    dw_error is set to point to
-    the error details.
-    @return DW_DLV_OK etc.
-
-    @link dwsec_separatedebug Details on separate DWARF object access @endlink
-    @see dwarf_init_path_dl dwarf_init_b
-    @see exampleinit
-*/
-
-/*! @brief Initialization based on path with debuglink
-
-    This identical to dwarf_init_path_dl() except that it
-    adds a new argument, dw_universalnumber,
-    with which you can specify which object in
-    a Mach-O universal binary you wish to open.
-
-    It is always safe and appropriate to pass
-    zero as the dw_universalnumber.
-    Elf and PE and (non-universal) Mach-O object
-    files ignore the value of dw_universalnumber.
-
-    Mach-O objects do not contain or use debuglink
-    data.
-*/
-
 /*! @brief Close the initialized dw_dbg and
     free all data libdwarf has for this dw_dbg.
     @param dw_dbg
@@ -1673,46 +1327,6 @@ DW_API int dwarf_siblingof_b(Dwarf_Debug dw_dbg,
     struct Arena *dw_arena,
     Dwarf_Die   *dw_return_siblingdie,
     Dwarf_Error *dw_error);
-
-/*! @brief Return some CU-relative facts.
-
-    Any Dwarf_Die will work.
-    The values returned through the pointers
-    are about the CU for a DIE
-
-    @param dw_die
-    Some open Dwarf_Die.
-    @param dw_version
-    Returns the DWARF version: 2,3,4, or 5
-    @param dw_is_info
-    Returns non-zero if the CU is .debug_info.
-    Returns zero if the CU is .debug_types (DWARF4).
-    @param dw_is_dwo
-    Returns ton-zero if the CU is a dwo/dwp object and
-    zero if it is a standard object.
-    @param dw_offset_size
-    Returns offset size, 4 and 8 are possible.
-    @param dw_address_size
-    Almost always returns 4 or 8. Could be 2
-    in unusual circumstances.
-    @param dw_extension_size
-    The sum of dw_offset_size and dw_extension_size
-    are the count of the initial bytes of the CU.
-    Standard lengths are 4 and 12.
-    For 1990's SGI objects the length could be 8.
-    @param dw_signature
-    Returns a pointer to an 8 byte signature.
-    @param dw_offset_of_length
-    Returns the section offset of the initial
-    byte of the CU.
-    @param dw_total_byte_length
-    Returns the total length of the CU including
-    the length field and the content of the CU.
-    @param dw_error
-    The usual Dwarf_Error*.
-    @return
-    Returns DW_DLV_OK etc.
-*/
 
 /*! @brief Return the child DIE, if any.
     The child may be the first of a list of
@@ -2038,30 +1652,6 @@ DW_API int dwarf_highpc_b(Dwarf_Die dw_die,
     enum Dwarf_Form_Class * dw_return_class,
     Dwarf_Error *           dw_error);
 
-/*! @brief Return the value of the DW_AT_language_version attribute.
-
-    New in v2.1.0 July 2025.
-
-    Finds the DW_AT_language_version of the DIE
-    if one is present.
-
-    The DIE should be a CU DIE.
-    @param dw_die
-    The DIE of interest.
-    @param dw_returned verstring
-    On success returns the language verion
-    string from a DW_AT_language_version
-    attributes (normally
-    only found on a CU DIE). For example DW_LNAME_C
-    would return a pointer to "YYYYMM"
-    Never free or dealloc the string returned
-    through dw_returned_verstring, it is in static memory.
-    @param dw_error
-    The usual error detail return pointer.
-    @return
-    Returns DW_DLV_OK etc.
-*/
-
 /*! @brief Return values associated with DW_AT_language_name
 
     Returns the value of a the default-lower-bound
@@ -2130,38 +1720,6 @@ DW_API int dwarf_lvn_name_direct(Dwarf_Unsigned dw_lv_lang,
     Dwarf_Unsigned dw_lv_ver,
     const char   **dw_ret_version_name,
     const char   **dw_ret_version_scheme);
-
-/*! @brief Return values associated with DW_AT_language_version
-
-    New in version 2.2.0 July 2025
-
-    Given any valid DIE for a Compilation Unit
-    returns the value of a the CU_DIE name of the DWARF6
-    DW_AT_language_version as a string, as "C++98" for example.
-    And the string defining the format of the language version,
-    for example 'YYYYMM" if  DW_LNAME_C.
-    Never free or dealloc the returned string, it is static memory
-
-    @param dw_die
-    Pass in any valid open Dwarf_Die for the compilation
-    unit of interest.
-    @param dw_reg_version_name
-    On success returns the language version name string through
-    the pointer. Never dealloc or free the string,
-    it points to static memory.
-    @param dw_ret_version_scheme
-    On success, return the version scheme,
-    For DW_LNAME_C the string returned through
-    the pointer would by "YYYYMM".
-    If there is no version scheme defined, return a NULL
-    through the pointer.
-    Never dealloc or free() the string returned through
-    dw_version_scheme as it is a static constant string.
-    @return
-    Returns DW_DLV_OK or the dw_lang_name
-    is unknown, returns  DW_DLV_NO_ENTRY.
-    Never returns DW_DLV_ERROR;
-*/
 
 /*! @} endgroup dieentry */
 
@@ -2589,28 +2147,6 @@ DW_API int dwarf_srclines_files_indexes(
     Dwarf_Signed * dw_endindex,
     Dwarf_Error  * dw_error);
 
-/*! @brief Return the include directories in the Line Table
-
-    @param dw_line_context
-    The line context of interest.
-    @param dw_index
-    Pass in an index to the line context list of include
-    directories.
-    If the line table is version 2,3, or 4, the
-    valid indexes are 1 through dw_count.
-    If the line table is version 5 the
-    valid indexes are 0 through dw_count-1.
-    @param dw_name
-    On success it returns a pointer to a directory name.
-    Do not free/deallocate the string.
-    @param dw_error
-    The usual error pointer.
-    @return
-    DW_DLV_OK if it succeeds.
-
-    @see dwarf_srclines_include_dir_count
-*/
-
 /*! @brief Read Line endsequence register flag
 
     @link dwsec_linetabreg Line Table Registers @endlink
@@ -2684,8 +2220,6 @@ DW_API int dwarf_lineaddr(Dwarf_Line dw_line,
     Dwarf_Addr *     dw_returned_addr,
     Dwarf_Error*     dw_error);
 
-/*  We gather these into one call as it's likely one
-    will want all or none of them.  */
 /* End line table operations */
 
 /*! @} endgroup linetable */
@@ -2911,25 +2445,6 @@ DW_API int dwarf_load_rnglists(Dwarf_Debug dw_dbg,
 #define DW_LKIND_loclists     5 /* DWARF5 loclists */
 #define DW_LKIND_unknown     99
 
-/*! @brief Retrieve the details(_e) of a location expression
-
-    Cooked value means the addresses from the location
-    description after base values applied, so they
-    are actual addresses.
-    debug_addr_unavailable non-zero means the record from a
-    Split Dwarf skeleton unit could not be accessed from
-    the .dwo section or dwp object so the
-    cooked values could not be calculated.
-
-    This is identical to dwarf_get_locdesc_entry_d except
-    that it adds a pointer argument so the caller can know
-    the size, in bytes, of the loclist DW_LLE operation
-    itself.
-
-    It's used by dwarfdump but it is unlikely to be of interest
-    to most callers..
-*/
-
 /*  These interfaces allow reading the .debug_loclists
     section. Independently of DIEs.
     Normal use of .debug_loclists uses
@@ -2989,224 +2504,6 @@ DW_API int dwarf_load_loclists(Dwarf_Debug dw_dbg,
 
 /*! @} endgroup locations */
 
-/*! @defgroup debugaddr .debug_addr access:  DWARF5
-    @{
-    Reading just the .debug_addr section.
-
-    These functions solely useful for reading
-    that section.  It seems unlikely you would
-    have a reason to call these. The functions
-    getting attribute values use the section
-    when appropriate without using these
-    functions.
-*/
-
-/*! @brief Return a .debug_addr table
-
-    Allocates and returns a pointer to a
-    Dwarf_Debug_Addr_Table as well as the contents
-    of the record.
-
-    Other than dw_debug and dw_error and dw_table_header
-    a NULL passed in as a pointer
-    argument means the return value
-    will not be set through the pointer, so a caller
-    can  pass NULL for return values of no
-    immediate interest.
-
-    It is only intended to enable printing of the
-    simple DWARF5 .debug_addr section (by dwarfdump).
-
-    When emitting DWARF4, gcc may emit a GNU-specified
-    .debug_addr format. If some CU has been opened then
-    this call will work, but the single table
-    will have all the entries for all CUs.
-
-    @param dw_dbg
-    The Dwarf_Debug of interest.
-    @param dw_section_offset
-    Pass in the section offset of a table header.
-    Start with zero.
-    If the passed-in offset is past the last byte
-    of the table the function returns DW_DLV_NO_ENTRY.
-    @param dw_table_header
-    On success
-    Returns a pointer to a Dwarf_Debug_Addr_Table
-    for use with dwarf_get_attr_by_index().
-    @param dw_length
-    On success
-    Returns the length in bytes of this
-    contribution to .debug_addr from the table header,
-    including the table length field and the array
-    of addresses.
-    @param dw_version
-    On success returns the version number, which
-    should be 5.
-    @param dw_address_size
-    On success returns the address size of the address
-    entries in this table.
-    @param dw_at_addr_base
-    On success returns the value that will appear
-    in some DW_AT_addr_base attribute.
-    @param dw_entry_count
-    On success returns the number of table entries
-    in this table instance.
-    @param dw_next_table_offset
-    On success returns the offset of the next table
-    in the section. Use the offset returned in the
-    next call to this function.
-    @param dw_error
-    The usual error detail return pointer.
-    @return
-    Returns DW_DLV_OK etc.
-    If the dw_section_offset passed in is out of range
-    it returns DW_DLV_NO_ENTRY.
-    If it returns DW_DLV_ERROR only dw_error is
-    set, none of the other
-    return values are set through the pointers.
-*/
-
-/*! @brief Return .debug_addr address given table index
-
-    @param dw_dat
-    Pass in a Dwarf_Debug_Addr_Table pointer.
-    @param dw_entry_index
-    Pass in a Dwarf_Debug_Addr_Table index to an address.
-    If out of the valid range 0 through
-    dw_entry_count-1  the function returns
-    DW_DLV_NO_ENTRY.
-    @param dw_address
-    Returns an address in the program through
-    the pointer.
-    @param dw_error
-    The usual error detail return pointer.
-    @return
-    Returns DW_DLV_OK etc.
-    If the dw_section_offset passed in is out of range
-    it returns DW_DLV_NO_ENTRY.
-    If it returns DW_DLV_ERROR  only dw_error is
-    set, dw_address is not set.
-*/
-
-/*! @} endgroup debugaddr */
-
-/*! @defgroup macro Macro Access: DWARF5
-
-    @{
-    Reading the .debug_macro section.
-
-    @see examplep5 An example reading .debug_macro
-*/
-
-/*  New December 2020. libdwarf 0.1.0
-    Sometimes its necessary to know
-    a context total length including macro 5 header */
-
-/*! @} endgroup macro */
-
-/*! @defgroup macinfo Macro Access: DWARF2-4
-
-    @{
-    Reading the .debug_macinfo section.
-
-    The section is rarely used since it takes a lot
-    of disk space. DWARF5 has much more compact
-    macro data (in  section .debug_macro).
-
-    For an example see
-    @see examplep2 An example reading .debug_macinfo
-
-*/
-
-/*! @} endgroup macinfo */
-
-/*! @defgroup frame Stack Frame Access
-
-    @{
-    Use to access DWARF2-5 .debug_frame and GNU .eh_frame
-    sections. Does not evaluate frame instructions, but
-    provides detailed data so it is possible do that
-    yourself.
-
-*/
-
-/*! @typedef dwarf_iterate_fde_callback_function_type
-
-    Used as a function pointer to a user-written
-    callback function. This provides the register
-    table for a row address.
-    See dwarf_iterate_fde_all_regs3().
-    @param dw_reg_table
-    The register table for address data.
-    @param dw_row_pc
-    The address for the row the callback is reportinf.
-    @param dw_has_more_rows
-    If non-zero means there are more rows in the current FDE.
-    @param dw_subsequent_pc
-    The pc address of the next row in the current FDE.
-    @param dw_user_data
-    Passes your callback a pointer to space you allocated
-    @return
-    Return DW_DLV_OK if the data is valid.
-    If a serious error of some kind return DW_DLV_ERROR.
-*/
-typedef int (*dwarf_iterate_fde_callback_function_type) (
-    Dwarf_Regtable3* dw_reg_table,
-    Dwarf_Addr dw_row_pc,
-    Dwarf_Bool dw_has_more_rows,
-    Dwarf_Addr dw_subsequent_pc,
-    void * dw_user_data);
-
-/*  See discussion of dw_value_type, libdwarf.h. */
-
-/*! @} endgroup frame */
-
-/*! @defgroup abbrev Abbreviations Section Details
-
-    @{
-    Allows reading section .debug_abbrev independently of
-    CUs or DIEs. Normally not done (libdwarf uses it
-    as necessary to access DWARF DIEs and DWARF attributes)
-    unless one is interested in
-    the content of the section.
-
-    @link  dwsec_independentsec About Reading Independently. @endlink
-*/
-
-/*! @} endgroup abbrev */
-/*! @defgroup string String Section .debug_str Details
-
-    @{
-    Shows just the section content in detail
-*/
-
-/*! @} endgroup string */
-/*! @defgroup str_offsets Str_Offsets section details
-
-    @{
-    Shows just the section content in detail.
-    Most library users will never call these,
-    as references to this is handled by the code
-    accessing some Dwarf_Attribute.
-    @link dwsec_independentsec Reading The Str_Offsets @endlink
-*/
-/*  Allows applications to print the .debug_str_offsets
-    section.
-    Beginning at starting_offset zero,
-    returns data about the first table found.
-    The value *next_table_offset is the value
-    of the next table (if any), one byte past
-    the end of the table whose data is returned..
-    Returns DW_DLV_NO_ENTRY if the starting offset
-    is past the end of valid data.
-
-    There is no guarantee that there are no non-0 nonsense
-    bytes in the section outside of useful tables,
-    so this can fail and return nonsense or
-    DW_DLV_ERROR  if such garbage exists.
-*/
-
-/*! @} endgroup str_offsets */
 /*! @defgroup dwarferror Dwarf_Error Functions
     @{
     These functions aid in understanding handling.
@@ -3236,90 +2533,6 @@ DW_API char* dwarf_errmsg_by_number(Dwarf_Unsigned dw_errornum);
 
 /*! @} endgroup dwarferror */
 
-/*! @defgroup dwarfdealloc Generic dwarf_dealloc Function
-    @{
-
-    Works for most dealloc needed.
-
-    For easier to use versions see the following
-    @see dwarf_dealloc_attribute @see dwarf_dealloc_die
-    @see dwarf_dealloc_dnames @see dwarf_dealloc_error
-    @see dwarf_dealloc_fde_cie_list
-    @see dwarf_dealloc_frame_instr_head
-    @see dwarf_dealloc_macro_context @see dwarf_dealloc_ranges
-    @see dwarf_dealloc_rnglists_head
-    @see dwarf_dealloc_uncompressed_block
-    @see dwarf_globals_dealloc
-    @see dwarf_gnu_index_dealloc @see dwarf_loc_head_c_dealloc
-    @see dwarf_srclines_dealloc_b
-
-*/
-/*! @} endgroup dwarfdealloc */
-/*! @defgroup debugsup Access to Section .debug_sup
-    @{
-*/
-/*! @} endgroup debugsup */
-
-/*! @defgroup debugnames Fast Access to .debug_names DWARF5
-    @{
-
-    The section is new in DWARF5 and supersedes .debug_pubnames
-    and .debug_pubtypes in DWARF2, DWARF3, and DWARF4.
-
-    The functions provide a detailed reporting
-    of the content and structure of the table (so one
-    can build one's own search table) but they
-    are not particularly helpful for searching.
-
-    A new function (more than one?) would be needed for convenient
-    searching.
-*/
-
-/*! @} endgroup debugnames */
-
-/*! @defgroup aranges Fast Access to a CU given a code address
-    @{
-*/
-
-/*! @} endgroup aranges */
-
-/*! @defgroup pubnames Fast Access to .debug_pubnames and more.
-    @{
-    @link dwsec_pubnames Pubnames and Pubtypes overview @endlink
-
-    These functions each read one of a set of sections designed
-    for fast access by name, but they are not always emitted as
-    they each have somewhat limited and inflexible
-    capabilities. So you may not see many of these.
-
-    All have the same set of functions with a name
-    reflecting the specific object section involved.
-    Only the first, of type Dwarf_Global, is documented
-    here in full detail as the others do the same jobs
-    just each for their applicable object section..
-
-*/
-
-#define DW_GL_GLOBALS  0 /* .debug_pubnames  and .debug_names */
-#define DW_GL_PUBTYPES 1 /* .debug_pubtypes */
-/* the following are IRIX ONLY */
-#define DW_GL_FUNCS    2 /* .debug_funcnames */
-#define DW_GL_TYPES    3 /* .debug_typenames */
-#define DW_GL_VARS     4 /* .debug_varnames */
-#define DW_GL_WEAKS    5 /* .debug_weaknames */
-
-/*! @brief Dealloc the Dwarf_Global  data
-
-    @param dw_dbg
-    The Dwarf_Debug of interest.
-    @param dw_global_like
-    The array of globals/types/etc data to dealloc (free).
-    @param dw_count
-    The number of entries in the array.
-*/
-
-/*! @} endgroup pubnames */
-
 /*! @defgroup gnupubnames Fast Access to GNU .debug_gnu_pubnames
     @{
     Section .debug_gnu_pubnames or .debug_gnu_pubtypes.
@@ -3330,73 +2543,7 @@ DW_API char* dwarf_errmsg_by_number(Dwarf_Unsigned dw_errornum);
     Not part of standard DWARF.
 
 */
-/*! @brief Access a particular block.
-    @param dw_head
-    Pass in the Dwarf_Gnu_Index_head interest.
-    @param dw_number
-    Pass in the block number of the block of interest.
-    0 through dw_index_block_count_out-1.
-    @param dw_block_length
-    On success set to the length of the data in this block,
-    in bytes.
-    @param dw_version
-    On success set to the version number of the block.
-    @param dw_offset_into_debug_info
-    On success set to the offset, in .debug_info, of
-    the data for this block.
-    The returned offset may be outside the bounds
-    of the actual .debug_info section, such a possibility
-    does not cause the function to return DW_DLV_ERROR.
-    @param dw_size_of_debug_info_area
-    On success set to the size in bytes, in .debug_info, of
-    the area this block refers to.
-    The returned dw_ dw_size_of_debug_info_are
-    plus dw_offset_into_debug_info may be outside the bounds
-    of the actual .debug_info section, such a possibility
-    does not cause the function to return DW_DLV_ERROR.
-    Use  dwarf_get_section_max_offsets_d()
-    to learn the size of .debug_info and optionally other
-    sections as well.
-    @param dw_count_of_index_entries
-    On success set to the count of index entries in
-    this particular block number.
-    @param dw_error
-    On error dw_error is set to point to the error details.
-    @return
-    Returns DW_DLV_OK, DW_DLV_NO_ENTRY (if the section does
-    not exist or is empty), or, in case of
-    an error reading the section, DW_DLV_ERROR.
-*/
-
 /*! @} endgroup gpubnames */
-
-/*! @defgroup gdbindex Fast Access to Gdb Index
-
-    @{
-    Section .gdb_index
-
-    This is a section created for and used by the GNU gdb
-    debugger to access DWARF information.
-
-    Not part of standard DWARF.
-
-    @see https://sourceware.org/gdb/onlinedocs/gdb/Index-Section-Format.html#Index-Section-Format
-
-    Version 8 built by gdb, so type entries are ok as is.
-    Version 7 built by the 'gold' linker and type index
-    entries for a CU must be derived otherwise, the
-    type index is not correct...  Earlier versions
-    cannot be read correctly by the functions here.
-
-    The functions here make it possible to
-    print the section content in detail, there
-    is no search function here.
-
-*/
-
-/*  entryindex: 0 to types_list_length -1 */
-
-/*! @} endgroup gdbindex */
 
 /*! @defgroup splitdwarf Fast Access to Split Dwarf (Debug Fission)
     @{
@@ -3577,22 +2724,6 @@ DW_API int dwarf_get_debugfission_for_key(Dwarf_Debug dw_dbg,
 
 /*! @} endgroup splitdwarf */
 
-/*! @defgroup gnudebuglink Access GNU .gnu_debuglink, build-id.
-
-    @{
-    When DWARF sections are in a different object
-    than the executable or a normal shared object.
-    The special GNU section provides a way to name
-    the object file with DWARF.
-
-    libdwarf will attempt to use this data to find
-    the object file with DWARF.
-
-    Has nothing to do with split-dwarf/debug-fission.
-*/
-
-/*! @} endgroup gnudebuglink */
-
 /*! @defgroup Naming Names DW_TAG_member etc as strings
 
     @{
@@ -3640,82 +2771,6 @@ DW_API int dwarf_get_LNCT_name(unsigned int dw_val_in,
 
 /*! @} endgroup Naming */
 
-/*! @defgroup objectsections Object Sections Data
-    @{
-
-    These functions are not often used. They
-    give access to section- and objectfile-related
-    information, and that sort of information
-    is not generally needed to understand DWARF content..
-
-    Section name access.  Because names sections
-    such as .debug_info might
-    end with .dwo or be .zdebug  or might not.
-
-    String pointers returned via these functions
-    must not be freed, the strings are statically
-    declared.
-
-    For non-Elf the name reported will be as if
-    it were Elf sections. For example, not the names
-    Macos puts in its object sections (which
-    the Macos reader translates).
-
-    These calls returning selected object header
-    {machine architecture,flags)
-    and section (offset, flags) data
-    are not of interest to most library callers:
-    dwarf_machine_architecture(),
-    dwarf_get_section_info_by_index_a(), and
-    dwarf_get_section_info_by_name_a().
-
-    The simple calls will not be documented in full detail here.
-
-*/
-
-/*  These two get the offset or address size as defined
-    by the object format (not by DWARF). */
-
-/*! @brief Given a section name, get its size and address
-
-    See dwarf_get_section_info_by_name_a() for the
-    newest version which returns additional values.
-
-    Fields and meanings in dwarf_get_section_info_by_name()
-    are the same as in
-    dwarf_get_section_info_by_name_a()
-    except that the arguments dw_section_flags
-    and dw_section_offset are missing here.
-*/
-
-/*! @brief Given a section index, get its size and address
-
-    See dwarf_get_section_info_by_index_a() for the
-    newest version which returns additional values.
-
-    Fields and meanings in dwarf_get_section_info_by_index()
-    are the same as in
-    dwarf_get_section_info_by_index_a()
-    except that the arguments dw_section_flags
-    and dw_section_offset are missing here.
-*/
-
-/*! @} endgroup objectsections */
-
-/*! @defgroup secgroups Section Groups Objectfile Data
-
-    @{
-
-    Section Groups are defined in the extended
-    Elf ABI and are seen in relocatable
-    Elf object files, not executables or shared objects.
-
-    @link dwsec_sectiongroup Section Groups Overview @endlink
-
-*/
-
-/*! @} endgroup secgroups */
-
 /*! @defgroup leb LEB Encode and Decode
     @{
 
@@ -3741,34 +2796,6 @@ DW_API int dwarf_decode_signed_leb128(char *dw_leb,
     Dwarf_Signed   *dw_outval,
     char           *dw_endptr);
 /*! @} endgroup leb */
-
-/*! @defgroup miscellaneous Miscellaneous Functions
-    @{
-*/
-
-/*! @} endgroup miscellaneous */
-
-/*! @defgroup objectdetector Determine Object Type of a File
-    @{
-
-    This group of functions are unlikely to be called
-    by your code unless your code needs to know
-    the basic data about an object file without
-    actually opening a Dwarf_Debug.
-
-    These are crucial for libdwarf itself.
-    The dw_ftype returned is one of
-    DW_FTYPE_ELF,
-    DW_FTYPE_PE,
-    DW_FTYPE_MACH_O, or
-    DW_FTYPE_APPLEUNIVERSAL.
-
-    These are not meant to deal with a specific binary
-    inside a Macos Universal Binary (DW_FTYPE_APPLEUNIVERSAL).
-
-*/
-
-/*! @} endgroup objectdetector */
 
 /*! @defgroup sectionallocpref Section allocation: malloc or mmap
     @{
