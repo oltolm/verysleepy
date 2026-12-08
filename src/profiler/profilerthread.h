@@ -27,7 +27,7 @@ http://www.gnu.org/copyleft/gpl.html
 
 #include "../utils/mythread.h"
 #include "profiler.h"
-#include "symbolinfo.h"
+#include "../core/symbols.h"
 #include <atomic>
 #include <mutex>
 
@@ -59,7 +59,7 @@ public:
 	// DE: 20090325 Profiler thread now has a vector of threads to profile
 	// RM: 20130614 Profiler time can now be limited (-1 = until cancelled)
 	ProfilerThread(DWORD target_process_id, const std::vector<DWORD>& target_threads,
-				   SymbolInfo *sym_info, Debugger *debugger);
+				   Symbols *sym_info, Debugger *debugger);
 
 	virtual ~ProfilerThread();
 
@@ -114,5 +114,5 @@ private:
 	std::wstring filename;
 	std::wstring target_filename; // captured up front: the target may outlive us, or not
 	std::wstring minidump;
-	SymbolInfo *sym_info;
+	Symbols *sym_info;
 };

@@ -51,8 +51,9 @@ strings, no CRT string functions, `-fsanitize=bounds`.
    reload (a failed or cancelled reload keeps the old one); each kind of query result has its own
    arena; the scratch arena holds what a load or query needs on the way. `bridge.h` is what the
    C++ still calls (the session hands its file over; errors). Golden output unchanged.
-3. **Symbols.** dbginterface, symbolinfo: dbghelp through the function table, module caches
-   as tables in the SymbolInfo's arena.
+3. **Symbols** (done). `symbols.c`: the dbghelp builds as function tables, the settings it
+   needs, and a `Symbols` per process in its own arena (sorted modules, name and line tables);
+   `symbols.h` is plain, for the sampling C++. Golden output unchanged.
 4. **Sampling.** profiler, profilerthread, debugger, processinfo, threadinfo; call stacks in a
    hash table keyed by (thread, depth, addresses).
 5. **API layer.** The rest of sleepyapi (picker, session) in C; `guard()` and the last

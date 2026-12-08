@@ -51,7 +51,7 @@ http://www.gnu.org/copyleft/gpl.html
 // DE: 20090325: Profiler has a list of threads to profile
 // RM: 20130614: Profiler time can now be limited (-1 = until cancelled)
 ProfilerThread::ProfilerThread(DWORD target_process_id_, const std::vector<DWORD>& target_threads,
-							   SymbolInfo *sym_info_, Debugger *debugger_)
+							   Symbols *sym_info_, Debugger *debugger_)
 	: profilers(),
 	  debugger(debugger_),
 	  target_process_id(target_process_id_),
@@ -209,13 +209,13 @@ void ProfilerThread::sampleLoop()
 		{
 			minidump_saved = true;
 			setStatus(L"Saving minidump");
-			try
+			SleepyStr path;
+			if (symbols_save_minidump(sym_info, &path) == SLEEPY_OK)
+				minidump.assign(path.chars, path.len);
+			else
 			{
-				minidump = sym_info->saveMinidump();
-			}
-			catch (const SleepyException& e)
-			{
-				core_log(CORE_LOG_WARNING, L"Could not save minidump: %ls", e.wwhat().c_str());
+				SleepyStr e = sleepy_last_error();
+				core_log(CORE_LOG_WARNING, L"Could not save minidump: %.*ls", e.len, e.chars);
 			}
 			setStatus(L"");
 			QueryPerformanceCounter(&prev);
@@ -303,14 +303,15 @@ void ProfilerThread::saveData()
 
 	for (auto addr : used_addresses)
 	{
+		SleepyStr file;
 		int proclinenum;
-		std::wstring procfile;
-
-		const std::wstring proc_name = sym_info->getProcForAddr(addr, procfile, proclinenum);
+		SleepyStr name = symbols_function(sym_info, addr, &file, &proclinenum);
+		const std::wstring proc_name(name.chars, name.len), procfile(file.chars, file.len);
+		SleepyStr module = symbols_module(sym_info, addr);
 		swprintf(num, _countof(num), L"%#llx", addr);
 		txt << num;
 		txt << " ";
-		writeQuote(txt, sym_info->getModuleNameForAddr(addr));
+		writeQuote(txt, std::wstring(module.chars, module.len));
 		txt << " ";
 		writeQuote(txt, proc_name);
 		txt << " ";

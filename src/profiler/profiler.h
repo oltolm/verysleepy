@@ -36,7 +36,7 @@ http://www.gnu.org/copyleft/gpl.html
 typedef unsigned long long PROFILER_ADDR;
 
 typedef double SAMPLE_TYPE;
-class SymbolInfo;
+typedef struct Symbols Symbols;
 
 #define MAX_CALLSTACK_LEVELS 256
 
@@ -106,7 +106,7 @@ public:
 	bool is64BitProcess;
 
 	// With cpu_only, a sample counts only the share of the interval the thread ran.
-	bool sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo, bool cpu_only);//throws ProfilerExcep
+	bool sampleTarget(SAMPLE_TYPE timeSpent, Symbols *symbols, bool cpu_only);//throws ProfilerExcep
 	bool targetExited() const;
 	bool isAttached() const { return target_thread != nullptr && bitness_known; }
 

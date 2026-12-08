@@ -31,6 +31,10 @@ static inline bool progress_report(Progress p, Str message, int done, int total)
     return !p.fn || p.fn(p.ctx, message, done, total);
 }
 
+// Appends the symbol search path from the settings, and the symbol server's cache (download:
+// and the server); symbols.c.
+void symbols_path(Buf *b, bool download);
+
 // A string argument from the API: SLEEPY_ERR_INVALID when it is malformed.
 static inline SleepyErr check_str(SleepyStr s)
 {

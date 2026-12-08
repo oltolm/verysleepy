@@ -1,13 +1,12 @@
 // The extern "C" API over the core, see sleepyapi.h.
-#include "../profiler/symbolinfo.h"
 #include "sleepyapi.h"
 #include "bridge.h"
+#include "symbols.h"
 #include "../profiler/debugger.h"
 #include "../profiler/prefs.h"
 #include "../profiler/processinfo.h"
 #include "../profiler/profiler.h"
 #include "../profiler/profilerthread.h"
-#include "../utils/dbginterface.h"
 #include "../utils/except.h"
 #include "../utils/log.h"
 #include "../utils/osutils.h"
@@ -81,20 +80,7 @@ struct ProgressAdapter
 {
 	SleepyProgressFn fn;
 	void *ctx;
-	bool cancelled = false;
 };
-
-bool progressThunk(void *context, const wchar_t *message, int done, int total)
-{
-	auto *a = static_cast<ProgressAdapter *>(context);
-	SleepyStr m = message ? SleepyStr{(int)wcslen(message), message} : SleepyStr{0, L""};
-	if (!a->fn(a->ctx, m, done, total))
-	{
-		a->cancelled = true;
-		return false;
-	}
-	return true;
-}
 
 // ---- Log -----------------------------------------------------------------------------------
 
@@ -114,12 +100,12 @@ void coreSink(int level, const wchar_t *msg)
 
 std::atomic<ProgressAdapter *> downloadProgress(nullptr);
 
-void symLogForward(const wchar_t *text)
+void symLogForward(SleepyStr text)
 {
 	if (logTarget)
-		core_log(CORE_LOG_INFO, L"%ls", text);
+		core_log(CORE_LOG_INFO, L"%.*ls", text.len, text.chars);
 	if (ProgressAdapter *a = downloadProgress)
-		progressThunk(a, text, 0, 0);
+		a->fn(a->ctx, text, 0, 0);
 }
 
 }
@@ -141,15 +127,13 @@ SleepyErr applySettings(const SleepySettings *s)
 		prefs.symCacheDir.SetConfigValue(wstr(s->symbol_cache_dir));
 		prefs.useSymServer.SetConfigValue(s->use_symbol_server);
 		prefs.useWinePref = s->use_wine;
-		prefs.useWineSwitch = prefs.useMingwSwitch = false;
 		prefs.cpuOnly = s->cpu_only;
 		prefs.saveMinidump.SetConfigValue(s->save_minidump_s);
 		prefs.throttle.SetConfigValue(Prefs::ValidateThrottle(s->throttle));
 		prefs.attachMode = s->attach_mode == SLEEPY_ATTACH_MAIN_THREAD ? ATTACH_MAIN_THREAD
 						   : s->attach_mode == SLEEPY_ATTACH_BUSIEST_THREAD ? ATTACH_MOST_BUSY_THREAD
 																			: ATTACH_ALL_THREAD;
-		dbgHelpInit(prefs.UseWine());
-		return SLEEPY_OK;
+		return symbols_configure(s);
 	});
 }
 
@@ -175,7 +159,7 @@ SleepyErr sleepy_init(const SleepySettings *settings)
 		initialized = true;
 		InitSysInfo();
 		EnableDebugPrivilege();
-		g_symLog = symLogForward;
+		symbols_set_log(symLogForward);
 	}
 	return SLEEPY_OK;
 }
@@ -218,7 +202,7 @@ struct SleepyPicker
 	ULONGLONG lastProcessTick = 0, lastThreadTick = 0;
 	std::vector<SleepyProcess> processRows;
 	std::vector<SleepyProcThread> threadRows;
-	std::shared_ptr<SymbolInfo> symbols;            // the selected process's; a locate holds its own reference
+	std::shared_ptr<Symbols> symbols;               // the selected process's; a locate holds its own reference
 	std::map<DWORD, std::wstring> located;          // locate's answer
 	std::map<DWORD, std::wstring> shownLocations;   // what threadRows point into
 	bool warnedSuspended = false;
@@ -411,8 +395,10 @@ SleepyErr sleepy_picker_load_symbols(SleepyPicker *picker)
 		}
 		if (!pid)
 			throw ApiError(SLEEPY_ERR_NOT_FOUND, L"No process selected");
-		auto symbols = std::make_shared<SymbolInfo>();
-		symbols->loadSymbols(pid, false);
+		Symbols *loaded;
+		if (SleepyErr e = symbols_load(pid, false, &loaded))
+			return e;
+		std::shared_ptr<Symbols> symbols(loaded, symbols_free);
 		std::lock_guard<std::mutex> lock(picker->mutex);
 		if (picker->selected == pid)   // else another process was selected meanwhile
 			picker->symbols = std::move(symbols);
@@ -424,7 +410,7 @@ SleepyErr sleepy_picker_locate(SleepyPicker *picker, const unsigned *tids, int c
 {
 	return guard([&] {
 		DWORD pid;
-		std::shared_ptr<SymbolInfo> symbols;
+		std::shared_ptr<Symbols> symbols;
 		{
 			std::lock_guard<std::mutex> lock(picker->mutex);
 			pid = picker->selected;
@@ -446,15 +432,15 @@ SleepyErr sleepy_picker_locate(SleepyPicker *picker, const unsigned *tids, int c
 				// Out of the OS modules to their caller, then to the outermost OS function.
 				for (size_t n = 0; n < stack.depth; n++)
 				{
-					if (!sleepy_is_os_module(str(symbols->getModuleNameForAddr(stack.addr[n]))))
+					if (!sleepy_is_os_module(symbols_module(symbols.get(), stack.addr[n])))
 						break;
 					at = stack.addr[n];
 				}
 				for (int n = (int)stack.depth - 1; n >= 0; n--)
 				{
-					std::wstring file;
+					SleepyStr file;
 					int line;
-					if (sleepy_is_os_function(str(symbols->getProcForAddr(stack.addr[n], file, line))))
+					if (sleepy_is_os_function(symbols_function(symbols.get(), stack.addr[n], &file, &line)))
 					{
 						at = stack.addr[n];
 						break;
@@ -468,10 +454,13 @@ SleepyErr sleepy_picker_locate(SleepyPicker *picker, const unsigned *tids, int c
 					suspended = L"Thread " + std::to_wstring(tids[i]) + L" is left suspended: " + e.what();
 				continue;
 			}
-			std::wstring file;
+			SleepyStr file;
 			int line;
 			if (at)
-				located[tids[i]] = symbols->getProcForAddr(at, file, line);
+			{
+				SleepyStr name = symbols_function(symbols.get(), at, &file, &line);
+				located[tids[i]] = std::wstring(name.chars, name.len);
+			}
 		}
 		std::lock_guard<std::mutex> lock(picker->mutex);
 		if (!suspended.empty() && !picker->warnedSuspended)
@@ -489,19 +478,14 @@ SleepyErr sleepy_download_symbols(unsigned pid, SleepyProgressFn progress, void 
 {
 	return guard([&] {
 		ProgressAdapter pa{progress, ctx};
-		SymbolInfo info;
 		if (progress)
 			downloadProgress = &pa;
-		try
-		{
-			info.loadSymbols(pid, true);
-		}
-		catch (...)
-		{
-			downloadProgress = nullptr;
-			throw;
-		}
+		Symbols *loaded;
+		SleepyErr e = symbols_load(pid, true, &loaded);
 		downloadProgress = nullptr;
+		if (e != SLEEPY_OK)
+			return e;
+		symbols_free(loaded);
 		if (progress)
 			progress(ctx, SleepyStr{0, L""}, -1, 0);
 		return SLEEPY_OK;
@@ -626,7 +610,7 @@ struct SleepySession
 	bool opened = false;
 
 	handle_ptr process; // the launched target
-	std::unique_ptr<SymbolInfo> sym;
+	std::unique_ptr<Symbols, void (*)(Symbols *)> sym{nullptr, symbols_free};
 	std::unique_ptr<ProfilerThread> pt;
 
 	ULONGLONG lastNotify = 0;
@@ -653,21 +637,19 @@ struct SleepySession
 	// Loading fails at first for a fresh process: it has not registered with CSRSS yet.
 	void loadSymbols()
 	{
-		int retry = 100;
-		while (retry--)
+		for (int retry = 100;; retry--)
 		{
 			Sleep(10);
-			try
+			Symbols *loaded;
+			if (SleepyErr e = symbols_load(pid, false, &loaded); e == SLEEPY_OK)
 			{
-				// loadSymbols is single use, so start from a fresh object every time.
-				sym = std::make_unique<SymbolInfo>();
-				sym->loadSymbols(pid, false);
-				break;
+				sym.reset(loaded);
+				return;
 			}
-			catch (...)
+			else if (retry == 1)
 			{
-				if (retry == 0)
-					throw;
+				SleepyStr m = sleepy_last_error();
+				throw ApiError(e, std::wstring(m.chars, m.len));
 			}
 		}
 	}

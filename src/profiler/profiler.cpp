@@ -26,13 +26,12 @@ http://www.gnu.org/copyleft/gpl.html
 #include "profiler.h"
 
 #include "../utils/osutils.h"
-#include "symbolinfo.h"
+#include "../core/symbols.h"
 #include <process.h>
 #include <cassert>
 #include <intrin.h>
 #include <optional>
 #include <winnt.h>
-#include "../utils/dbginterface.h"
 #include "../utils/WoW64.h"
 
 #define CONTEXT64_FLAGS		(CONTEXT_AMD64 | CONTEXT_FULL)
@@ -76,7 +75,7 @@ private:
 // Below this share of the interval, cycles are wakeup noise, not work.
 static const double MIN_CPU_ONLY_SHARE = 0.01;
 
-bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo, bool cpu_only)
+bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, Symbols *symbols, bool cpu_only)
 {
 	// DE: 20090325: Moved declaration of stack variables to reduce size of code inside Suspend/Resume thread
 
@@ -182,15 +181,7 @@ bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo, bool cpu
 		}
 	}
 
-	DbgHelp *dbgHelp = syminfo->getDbgHelp();
 	bool first = true;
-
-	// dbghelp keys its per-process symbol context off the raw HANDLE value that was
-	// passed to SymInitialize. SymFunctionTableAccess64/SymGetModuleBase64 fail for any
-	// other handle, even one that refers to the same process, and StackWalk64 then has no
-	// unwind data to work with. On x64 that leaves it guessing return addresses off the
-	// stack, which produces callstacks full of junk addresses. So reuse SymbolInfo's handle.
-	HANDLE target_process = syminfo->process_handle.get();
 
 	memset(&frame, 0, sizeof(frame));
 	frame.AddrStack.Offset = sp;
@@ -199,7 +190,7 @@ bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo, bool cpu
 	frame.AddrStack.Mode = frame.AddrPC.Mode = frame.AddrFrame.Mode = AddrModeFlat;
 	frame.AddrReturn.Offset = ip;
 
-	while (dbgHelp->Loaded)
+	for (;;)
 	{
 		// Add this IP to the stack trace.
 		// We skip the first one, as the first call to StackWalk64
@@ -213,11 +204,7 @@ bool Profiler::sampleTarget(SAMPLE_TYPE timeSpent, SymbolInfo *syminfo, bool cpu
 		}
 		first = false;
 
-		BOOL result = dbgHelp->StackWalk64(machine, target_process, target_thread.get(),
-										   &frame, context, NULL, dbgHelp->SymFunctionTableAccess64,
-										   dbgHelp->SymGetModuleBase64, NULL);
-
-		if (!result || stack.depth >= MAX_CALLSTACK_LEVELS)
+		if (!symbols_walk(symbols, machine, target_thread.get(), &frame, context) || stack.depth >= MAX_CALLSTACK_LEVELS)
 			break;
 
 		ip = (PROFILER_ADDR)frame.AddrPC.Offset;

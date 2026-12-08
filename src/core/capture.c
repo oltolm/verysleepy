@@ -187,15 +187,8 @@ static void dump_open(Minidump *d, Str file)
 {
     *d = (Minidump){ 0 };
     (void)path_set(&d->file, file);   // it came from GetTempFileName
-    SleepySettings s;
-    sleepy_get_settings(&s);
     BUF(sympath, 4096);
-    buf_put(&sympath, s.symbol_search_path);
-    if (s.use_symbol_server) {
-        if (sympath.len)
-            buf_putc(&sympath, L';');
-        buf_printf(&sympath, "SRV*%.*ls*%.*ls", STR_ARG(s.symbol_cache_dir), STR_ARG(s.symbol_server));
-    }
+    symbols_path(&sympath, true);
 
     IDebugClient *client = NULL;
     const char *step = "DebugCreate";

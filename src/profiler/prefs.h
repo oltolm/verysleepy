@@ -80,7 +80,7 @@ public:
 		  saveMinidump(-1),
 		  throttle(100)
 	{
-		useWinePref = useWineSwitch = useMingwSwitch = false;
+		useWinePref = false;
 		cpuOnly = false;
 		attachMode = ATTACH_ALL_THREAD;
 	}
@@ -92,32 +92,9 @@ public:
 	OverridableOption<int> saveMinidump; // Save minidump after X seconds. -1 = disabled
 	OverridableOption<int> throttle;
 
-	bool useWinePref, useWineSwitch, useMingwSwitch;
+	bool useWinePref;
 	bool cpuOnly; // Weight samples by the CPU time the thread used, leaving out waits.
 	AttachMode attachMode;
-
-	bool UseWine() { return useMingwSwitch ? false : useWineSwitch ? true : useWinePref; }
-
-	// Add any configured search paths, and the symbol server if enabled.
-	void AdjustSymbolPath(std::wstring& sympath, bool download)
-	{
-		if (!symSearchPath.GetValue().empty())
-		{
-			if (!sympath.empty())
-				sympath += L";";
-			sympath += symSearchPath.GetValue();
-		}
-
-		if (useSymServer.GetValue())
-		{
-			if (!sympath.empty())
-				sympath += L";";
-			sympath += L"SRV*";
-			sympath += symCacheDir.GetValue();
-			if (download)
-				sympath += L"*" + symServer.GetValue();
-		}
-	}
 
 	static int ValidateThrottle(int value) { return std::clamp(value, 1, 100); }
 };
