@@ -78,7 +78,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [~] 1 s timer updates CPU figures and the thread list; no re-sort; skipped while a menu is open (processlist.cpp:166-186) — skipped while a worker runs
 - [~] Refresh selects the process named in `PrevProcess` (never written) (processlist.cpp:274-327) — on the first refresh; written when profiling starts
 - [~] Selecting a process loads its symbols (busy cursor) and lists its threads (processlist.cpp:125-138) — lists the threads, loads no symbols
-- [ ] Column widths and order saved as "ProcessPickerList"
+- [x] Column widths and order saved as "ProcessPickerList"
 
 ### Thread list
 
@@ -89,7 +89,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [ ] At most 1000 threads, Location for the first 100 (threadlist.cpp:34-35)
 - [ ] Location: the function at the thread's IP, collapsed through OS modules (threadlist.cpp:258-322)
 - [ ] "Thread %lu is left suspended" logged once (threadlist.cpp:300-311)
-- [ ] Column widths and order saved as "ThreadPickerList"
+- [x] Column widths and order saved as "ThreadPickerList"
 
 ## 2. Launch dialog (launchdlg.cpp)
 
@@ -200,7 +200,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [x] Callers/Callees empty until a symbol is inspected
 - [x] Select in Functions: inspect; in Callers/Callees: focus; double-click/Enter there: inspect
 - [x] Right-click or the Menu key: the context menu, with a focused row
-- [ ] Column widths and order saved: FunctionsList, CallersList, CalleesList
+- [x] Column widths and order saved: FunctionsList, CallersList, CalleesList
 
 ## 7. Function context menu (contextmenu.cpp)
 
@@ -216,7 +216,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 
 - [~] Toolbar: Previous, Next, CSV (tooltips), label "Call stack %d of %d | Accounted for %0.2fs (%0.2f%%)" — text buttons, no tooltips
 - [x] Enabled per position; CSV with any stacks
-- [~] Columns Name, Module, Source File, Source Line, Address; no sorting; saved as CallStackList — not saved
+- [x] Columns Name, Module, Source File, Source Line, Address; no sorting; saved as CallStackList
 - [x] Rows: collapsed colour, highlight background, the inspected function bold
 - [x] Refresh keeps the same stack if it is still there
 - [x] Select a frame: focusSymbol
@@ -250,7 +250,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [x] Rebuilt on open/reload, keeping the selection by TID
 - [x] Reset Filters clears it
 - [x] From Per Thread Samples: focus the thread's row in collapsed colour
-- [ ] Column widths and order saved as FilterThreadsList
+- [x] Column widths and order saved as FilterThreadsList
 
 ## 12. Per Thread Samples (threadsview.cpp)
 
@@ -259,11 +259,11 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [x] Exclusive descending at first; ties on the other figure; name case-insensitive
 - [x] The inspected function's per-thread samples
 - [x] Double-click/Enter: the thread in Filters > Threads
-- [ ] Column widths and order saved as ThreadSamplesList
+- [x] Column widths and order saved as ThreadSamplesList
 
 ## 13. Column persistence (persistentlistctrl.cpp)
 
-- [ ] Width and order per column, restored at creation, saved at destruction — no header drag either
+- [~] Width and order per column, restored at creation, saved at destruction — kept as the user changes them, in DIPs, in our own NgColumns<list> values
 
 ## 14. Colours (palette.h), light / dark
 

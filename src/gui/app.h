@@ -30,6 +30,7 @@ enum {
     WM_APP_SESSION = WM_APP + 16,        // to the capture window: the session's state changed (profile.c)
     WM_APP_WORK_PROGRESS = WM_APP + 17,  // to the picker: its worker's progress (profile.c)
     WM_APP_WORK_DONE = WM_APP + 18,      // to the picker: its worker finished
+    WM_APP_COLUMNS = WM_APP + 19,        // to a pane: wp: a list's control id; the user changed its columns (ui.c)
     WM_APP_JOB_REQ = WM_APP + 20,       // wp: a JobKind; the path is in g_job_path
     WM_APP_JOB_PROGRESS = WM_APP + 21,   // from the worker; the text and counts are in the job
     WM_APP_JOB_DONE = WM_APP + 22,       // from the worker; lp: the job

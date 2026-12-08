@@ -33,6 +33,13 @@ static const struct { const wchar_t *name; size_t offset; int kind; } fields[] =
     { L"PrevLaunchCwd", offsetof(Settings, prev_launch_cwd), F_TEXT },
 };
 
+// Named after wx's lists (its widths were pixels at some DPI, kept per column title; ours are DIPs).
+static const wchar_t *const column_names[NCOLS] = {
+    L"NgColumnsFunctionsList", L"NgColumnsCallersList", L"NgColumnsCalleesList", L"NgColumnsCallStackList",
+    L"NgColumnsFilterThreadsList", L"NgColumnsThreadSamplesList", L"NgColumnsProcessPickerList",
+    L"NgColumnsThreadPickerList",
+};
+
 static const wchar_t *const recent_names[MAX_RECENT] = {
     L"file1", L"file2", L"file3", L"file4", L"file5", L"file6", L"file7", L"file8", L"file9",
 };
@@ -57,6 +64,10 @@ void settings_defaults(Settings *s)
         if (!cache.over)
             s->cache = buf_str(&cache);
     }
+    s->columns = ARENA_NEW(&g_settings_arena, Buf, NCOLS);
+    for (int i = 0; s->columns && i < NCOLS; i++)
+        if (buf_in_arena(&g_settings_arena, COLS_CAP, &s->columns[i]) != OK)
+            s->columns = NULL;
 }
 
 // A REG_SZ value into the arena; false when it is missing or does not fit.
@@ -93,6 +104,16 @@ Err settings_load(Settings *s, bool test)
     }
     if (s->appearance < APPEAR_LIGHT || s->appearance > APPEAR_SYSTEM)
         s->appearance = APPEAR_SYSTEM;
+    for (int i = 0; s->columns && i < NCOLS; i++) {
+        ARENA_SCOPE(scope, &g_settings_arena);
+        Str text;
+        if (read_text(key, column_names[i], &text)) {
+            buf_clear(&s->columns[i]);
+            buf_put(&s->columns[i], text);
+            if (s->columns[i].over)
+                buf_clear(&s->columns[i]);   // not ours
+        }
+    }
     s->nrecent = 0;
     for (int i = 0; i < MAX_RECENT; i++) {
         ARENA_SCOPE(scope, &g_settings_arena);
@@ -135,6 +156,9 @@ Err settings_save(const Settings *s, bool test)
         if (r != ERROR_SUCCESS)
             e = ERR_WIN32;
     }
+    for (int i = 0; s->columns && i < NCOLS; i++)
+        if (s->columns[i].len && write_text(key, column_names[i], buf_str(&s->columns[i])) != ERROR_SUCCESS)
+            e = ERR_WIN32;
     for (int i = 0; i < MAX_RECENT; i++)   // wx writes the unused slots as empty strings
         if (write_text(key, recent_names[i], i < s->nrecent ? path_str(&s->recent[i]) : STR(L"")) != ERROR_SUCCESS)
             e = ERR_WIN32;

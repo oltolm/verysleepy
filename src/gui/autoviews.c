@@ -12,6 +12,7 @@
 #include "source.h"
 #include "statusbar.h"
 #include "logview.h"
+#include "settings.h"
 #include "Scintilla.h"
 #include "SciLexer.h"
 
@@ -1262,6 +1263,28 @@ void views_autotest(void)
     GUITHREADINFO gi = { .cbSize = sizeof gi };
     GetGUIThreadInfo(ui_thread, &gi);
     check(gi.hwndFocus == fedit, "Tab in the function list moves to the filter box");
+
+    // Column widths and order are kept, as wx's lists keep them: a resize (the header's notification)
+    // and a move (its end of drag) rewrite the list's saved text.
+    HWND fl = list_of(0), fh = ListView_GetHeader(fl);
+    int w0 = ListView_GetColumnWidth(fl, 0);
+    ListView_SetColumnWidth(fl, 0, S(200));
+    sync_ui();
+    Str kept = buf_str(&g_settings.columns[COLS_FUNCTIONS]);
+    check(str_starts(kept, STR(L"200,")), "a column's new width is kept (%.*ls)", STR_ARG(kept));
+    int order[9] = { 1, 0, 2, 3, 4, 5, 6, 7, 8 };
+    ListView_SetColumnOrderArray(fl, 9, order);
+    NMHEADERW nh = { .hdr = { fh, (UINT_PTR)GetDlgCtrlID(fh), HDN_ENDDRAG }, .iItem = 1 };
+    SendMessageW(GetParent(fl), WM_NOTIFY, nh.hdr.idFrom, (LPARAM)&nh);
+    sync_ui();
+    kept = buf_str(&g_settings.columns[COLS_FUNCTIONS]);
+    check(str_find(kept, STR(L";1,0,2,3,4,5,6,7,8")) >= 0, "a column's new place is kept (%.*ls)", STR_ARG(kept));
+    order[0] = 0;
+    order[1] = 1;
+    ListView_SetColumnOrderArray(fl, 9, order);
+    ListView_SetColumnWidth(fl, 0, w0);
+    SendMessageW(GetParent(fl), WM_NOTIFY, nh.hdr.idFrom, (LPARAM)&nh);
+    sync_ui();
 
     // The Log page, as wx's: Clear Log in its context menu; dbghelp's backspaces become a new line, then dots.
     HWND logw = pages[PAGE_LOG].hwnd;

@@ -5,7 +5,7 @@
 #include "ui.h"
 #include "theme.h"
 
-enum { CTL0 = 1000, MAX_EXTRA = 16, MAX_EVENTS = 64, SETTLE_MS = 100,
+enum { CTL0 = 1000, MAX_EXTRA = 16, MAX_EVENTS = 64, SETTLE_MS = 100, UI_MAX_COLUMNS = 16,
        PANE_ARENA = 1 << 20, FRAME_ARENA = 4 << 20, UI_ARENA = 1 << 20 };
 enum { W_TIMER, W_LABEL, W_BUTTON, W_CHECK, W_EDIT, W_LIST, W_PROGRESS, W_RADIO, W_SLIDER };
 enum { EV_NONE, EV_CLICK, EV_CHANGE, EV_SELECT, EV_SELECTION, EV_ACTIVATE, EV_SORT, EV_CONTEXT, EV_TIMER };
@@ -34,6 +34,7 @@ typedef struct {
     void (*cell)(void *ctx, int row, int col, Buf *out);
     void (*style)(void *ctx, int row, UiRowStyle *out);
     void *ctx;
+    Buf *column_state;
 } Widget;
 
 // index: the row (selection, activation, context) or the column (sort). version: the list's when
@@ -297,7 +298,7 @@ static Err create(UiPane *p, Widget *w, DWORD style)
     if (ui.font)
         SendMessageW(h, WM_SETFONT, (WPARAM)ui.font, FALSE);
     if (w->kind == W_LIST)
-        ListView_SetExtendedListViewStyle(h, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
+        ListView_SetExtendedListViewStyle(h, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP | LVS_EX_HEADERDRAGDROP);
     return theme_widget(w, g_dark);
 }
 
@@ -731,6 +732,7 @@ UiListEvent ui_list(UiPane *p, UiId id, const UiList *s)
     w->cell = s->cell;
     w->style = s->style;
     w->ctx = s->ctx;
+    w->column_state = s->column_state;
     if (fresh) {
         p->applying++;
         SetWindowTextW(h, frame_cstr(p, s->name));
@@ -752,6 +754,31 @@ UiListEvent ui_list(UiPane *p, UiId id, const UiList *s)
                 note_err(p, ERR_WIN32);
                 break;
             }
+        }
+        // The kept widths and order; anything that does not fit these columns is ignored.
+        Str kept = s->column_state ? buf_str(s->column_state) : STR(L"");
+        int at = str_find_char(kept, L';'), n = s->ncolumns, widths[UI_MAX_COLUMNS], order[UI_MAX_COLUMNS], nw = 0, no = 0;
+        bool used[UI_MAX_COLUMNS] = { 0 }, good = at >= 0 && n <= UI_MAX_COLUMNS;
+        for (Str rest = str_sub(kept, 0, at); good && rest.len;) {
+            int comma = str_find_char(rest, L',');
+            good = nw < n && str_to_int(str_sub(rest, 0, comma < 0 ? rest.len : comma), &widths[nw]) == OK &&
+                   widths[nw] >= 0 && widths[nw] <= 4000;
+            nw++;
+            rest = comma < 0 ? STR(L"") : str_sub(rest, comma + 1, -1);
+        }
+        for (Str rest = good ? str_sub(kept, at + 1, -1) : STR(L""); good && rest.len;) {
+            int comma = str_find_char(rest, L',');
+            good = no < n && str_to_int(str_sub(rest, 0, comma < 0 ? rest.len : comma), &order[no]) == OK &&
+                   order[no] >= 0 && order[no] < n && !used[order[no]];
+            if (good)
+                used[order[no]] = true;
+            no++;
+            rest = comma < 0 ? STR(L"") : str_sub(rest, comma + 1, -1);
+        }
+        if (good && nw == n && no == n) {
+            for (int i = 0; i < n; i++)
+                ListView_SetColumnWidth(h, i, S(widths[i]));
+            ListView_SetColumnOrderArray(h, n, order);
         }
         w->sort_col = -2;   // the arrows again
     }
@@ -866,6 +893,14 @@ bool ui_timer(UiPane *p, UiId id)
 static int list_notify(UiPane *p, Msg *m)
 {
     NMHDR *nh = (NMHDR *)m->lp;
+    // A list passes its header's notifications on. The state is read once the header has settled.
+    if (nh->code == HDN_ITEMCHANGEDW || nh->code == HDN_ENDDRAG || nh->code == HDN_ENDTRACKW) {
+        HWND list = GetParent(nh->hwndFrom);
+        Widget *lw = list ? widget_of(p, GetDlgCtrlID(list)) : NULL;
+        if (!p->applying && lw && lw->kind == W_LIST && lw->hwnd == list && lw->column_state)
+            PostMessageW(p->hwnd, WM_APP_COLUMNS, (WPARAM)lw->ctl, 0);
+        return 0;
+    }
     Widget *w = widget_of(p, (int)nh->idFrom);
     if (!w || w->kind != W_LIST || w->hwnd != nh->hwndFrom)
         return 0;
@@ -978,6 +1013,26 @@ int ui_common(Msg *m)
         p->posted = false;
         ui_reply(m, 0);
         return 1;
+    case WM_APP_COLUMNS: {
+        Widget *w = widget_of(p, (int)m->wp);
+        if (w && w->kind == W_LIST && w->hwnd && w->column_state && w->ncolumns <= UI_MAX_COLUMNS) {
+            int order[UI_MAX_COLUMNS];
+            Buf *out = w->column_state;
+            buf_clear(out);
+            for (int i = 0; i < w->ncolumns; i++)
+                buf_printf(out, "%ls%d", i ? L"," : L"", MulDiv(ListView_GetColumnWidth(w->hwnd, i), 96, dpi));
+            buf_putc(out, L';');
+            if (!ListView_GetColumnOrderArray(w->hwnd, w->ncolumns, order))
+                for (int i = 0; i < w->ncolumns; i++)
+                    order[i] = i;
+            for (int i = 0; i < w->ncolumns; i++)
+                buf_printf(out, "%ls%d", i ? L"," : L"", order[i]);
+            if (out->over)
+                buf_clear(out);   // a cut one would not be read back
+        }
+        ui_reply(m, 0);
+        return 1;
+    }
     case WM_TIMER: {
         KillTimer(p->hwnd, m->wp);
         Widget *w = widget_of(p, (int)m->wp);

@@ -439,12 +439,14 @@ static Err picker(Arena *arena, Request *rq)
         UiListEvent pe = ui_list(p, id_procs, &(UiList){
             .name = STR(L"Processes"), .ncolumns = COUNTOF(proc_columns), .columns = proc_columns,
             .rows = pk.porder.count, .version = pk.pversion, .paint = pk.paint, .select = row_of(&pk, pk.pid),
-            .reveal = row_of(&pk, pk.pid), .sort_col = pk.psort, .sort_asc = pk.pasc, .cell = proc_cell, .ctx = &pk });
+            .reveal = row_of(&pk, pk.pid), .sort_col = pk.psort, .sort_asc = pk.pasc, .cell = proc_cell, .ctx = &pk,
+            .column_state = g_settings.columns ? &g_settings.columns[COLS_PROCESSES] : NULL });
         ui_width(p, UI_GROW(2));
         UiListEvent te = ui_list(p, id_threads, &(UiList){
             .name = STR(L"Threads"), .ncolumns = COUNTOF(thread_columns), .columns = thread_columns, .multi = true,
             .rows = pk.torder.count, .version = pk.tversion, .paint = pk.paint, .selected = thread_selected, .reveal = -1,
-            .sort_col = pk.tsort, .sort_asc = pk.tasc, .cell = thread_cell, .ctx = &pk });
+            .sort_col = pk.tsort, .sort_asc = pk.tasc, .cell = thread_cell, .ctx = &pk,
+            .column_state = g_settings.columns ? &g_settings.columns[COLS_THREADS] : NULL });
         ui_row(p, UI_FIT, UI_PAD);
         ui_enabled(p, !busy);
         refresh = ui_button(p, id_refresh, STR(L"Refresh"));

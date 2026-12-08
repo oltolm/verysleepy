@@ -110,6 +110,8 @@ void profile_autotest(void)
     Sleep(300);   // the selection settles
     sync_ui();
     check(sel && IsWindowEnabled(sel), "a selected thread enables Profile Selected");
+    if (threads)
+        ListView_SetColumnWidth(threads, 3, S(123));   // the next picker has it again
     Sleep(1200);   // an update of the CPU figures, which sorts the threads again
     sync_ui();
     int still = threads ? ListView_GetNextItem(threads, -1, LVNI_SELECTED) : -1;
@@ -144,6 +146,8 @@ void profile_autotest(void)
     PostMessageW(g_main, WM_APP_PICKER, 0, 0);
     dlg = wait_pane_dialog(L"" APPNAME L" - Profile", 5000);
     check(dlg && wait_for(&g_picker_refreshes, refreshes + 1, 10000), "the picker opens again");
+    threads = FindWindowExW(pane_of_dialog(dlg), NULL, WC_LISTVIEWW, L"Threads");
+    check(threads && ListView_GetColumnWidth(threads, 3) == S(123), "the picker's thread list has the width set last time");
     check(click(pane_of_dialog(dlg), L"&Launch..."), "Launch is there");
     HWND launch = wait_pane_dialog(L"Launch an EXE", 5000);
     check(launch != NULL, "the launch dialog opens");

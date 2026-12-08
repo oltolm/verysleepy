@@ -371,6 +371,11 @@ static void settings_test(void)
     g_settings.search_path = STR(L"X");
     recent_add(&g_settings, STR(L"C:\\auto\\one.sleepy"));
     recent_add(&g_settings, STR(L"C:\\auto\\two & three.sleepy"));
+    Str cols = STR(L"170,70,270,40,100;4,0,1,2,3");
+    if (g_settings.columns) {
+        buf_clear(&g_settings.columns[COLS_STACK]);
+        buf_put(&g_settings.columns[COLS_STACK], cols);
+    }
     SendMessageW(g_main, WM_APP_SAVE_SETTINGS, 0, 0);
 
     Settings back;
@@ -387,8 +392,9 @@ static void settings_test(void)
           back.nrecent == g_settings.nrecent &&
           str_eq(path_str(&back.recent[0]), path_str(&g_settings.recent[0])) &&
           back.w == wr.right - wr.left && back.h == wr.bottom - wr.top && back.x == wr.left && back.y == wr.top &&
-          back.collapse_os == g_settings.collapse_os && str_eq(back.layout, buf_str(&before)),
-          "settings round trip on the test key (values, recent files, placement, layout)");
+          back.collapse_os == g_settings.collapse_os && str_eq(back.layout, buf_str(&before)) &&
+          back.columns && str_eq(buf_str(&back.columns[COLS_STACK]), cols),
+          "settings round trip on the test key (values, recent files, placement, layout, columns)");
     menu_recent_rebuild();
     menu_update();
     check(GetMenuItemCount(GetSubMenu(GetSubMenu(g_menu, 0), 9)) == g_settings.nrecent,

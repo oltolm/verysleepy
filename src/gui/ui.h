@@ -124,6 +124,9 @@ typedef struct {
     void (*cell)(void *ctx, int row, int col, Buf *out);
     void (*style)(void *ctx, int row, UiRowStyle *out);   // NULL: plain rows
     void *ctx;
+    // The column widths (DIPs) and order as text, "w,w,...;c,c,..." (c: the column shown at each place):
+    // applied when the columns are made, rewritten whenever the user resizes or moves one. NULL: not kept.
+    Buf *column_state;
 } UiList;
 
 typedef struct {

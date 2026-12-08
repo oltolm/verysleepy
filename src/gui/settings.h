@@ -5,6 +5,9 @@
 #include "layout.h"
 
 enum { MAX_RECENT = 9, APPEAR_LIGHT = 0, APPEAR_DARK = 1, APPEAR_SYSTEM = 2 };
+// The lists whose column widths and order are kept.
+enum { COLS_FUNCTIONS, COLS_CALLERS, COLS_CALLEES, COLS_STACK, COLS_TFILTER, COLS_SAMPLES, COLS_PROCESSES, COLS_THREADS,
+       NCOLS, COLS_CAP = 256 };
 
 typedef struct {
     // Symbols and capture (same names and types as wx writes).
@@ -14,6 +17,9 @@ typedef struct {
     int collapse_os;
     int maximized, x, y, w, h;        // w == 0: no placement saved
     Str layout;                       // len 0: none saved (our own value, not wx's MainWinLayout)
+    // NCOLS lists' column widths and order (ui.h's UiList.column_state), our own values; from
+    // settings_defaults, NULL if that ran out of memory. A copy of the Settings shares them.
+    Buf *columns;
     // The picker and the launch dialog: the last process profiled, command and directory launched.
     Str prev_process, prev_launch_path, prev_launch_cwd;
     int nrecent;
