@@ -94,6 +94,10 @@ decorated `dbghelp.def`) was unused.
    debug switches), with the printf callback and verbose mode nothing can turn on. The tied-file
    (split DWARF secondary) code and the section-group map are gone: nothing set a tied file, and
    without ELF COMDAT groups a section's group follows from its name; tsearch went with them.
+   `libdwarf.h` keeps only what something uses: the defines, typedefs and structs of cut code,
+   the docs of gone functions and the groups left empty went, by deletions alone: what stays is
+   untouched, blank lines included, so upstream changes to it still port by hand cleanly. Groups
+   still partly used (`DW_FTYPE_*`, `DW_LKIND_*`, the `DW_DLE_*` numbers) stay whole.
    Errors are never freed: a `Dwarf_Debug` interns its first 64 distinct ones, and past those, or
    without one, an error is a static one per number, without its message. A `dwarfstring`
    constructed with no `Dwarf_Debug` is cut at its static space. libdwarf makes no CRT allocation
