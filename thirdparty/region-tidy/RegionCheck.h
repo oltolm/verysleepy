@@ -47,6 +47,8 @@ class RegionCheck : public clang::tidy::ClangTidyCheck {
         // GivenDirectory: what each file's calls give the project's exported
         // functions, written there and read back by the next run
         std::string givenDirectory;
+        // LearnedDirectory: where this run writes it, if not GivenDirectory
+        std::string learnedDirectory;
         bool learnOnly; // LearnOnly: write what calls give, report nothing
         Suggestions suggestions;
         std::vector<const clang::FunctionDecl *> functions; // to walk

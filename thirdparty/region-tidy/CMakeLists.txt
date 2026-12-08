@@ -212,6 +212,27 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "cross/a.c:14:[0-9]+: warning: 'items' is in the region 'g.arena' names, but is given memory in the param:a's region"
         FAIL_REGULAR_EXPRESSION "cross/a.c:7:")
 
+    # Written elsewhere: a run does not read back what it learns, even from
+    # a file it ran earlier; the next run does.
+    set(REGION_TIDY_LEARNED_DIR "${CMAKE_CURRENT_BINARY_DIR}/learned")
+
+    add_test(NAME learned_not_read_back
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}, {key: regions.GivenDirectory, value: '${REGION_TIDY_LEARNED_DIR}/read'}, {key: regions.LearnedDirectory, value: '${REGION_TIDY_LEARNED_DIR}/written'}]}"
+                "${REGION_TIDY_TEST_ROOT}/cross/b.c" "${REGION_TIDY_TEST_ROOT}/cross/a.c" -- -std=c11)
+    set_tests_properties(learned_not_read_back PROPERTIES
+        FIXTURES_SETUP learned
+        PASS_REGULAR_EXPRESSION "cross/a.c:7:")
+
+    add_test(NAME learned_read_next
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}, {key: regions.GivenDirectory, value: '${REGION_TIDY_LEARNED_DIR}/written'}]}"
+                "${REGION_TIDY_TEST_ROOT}/cross/a.c" -- -std=c11)
+    set_tests_properties(learned_read_next PROPERTIES
+        FIXTURES_REQUIRED learned
+        PASS_REGULAR_EXPRESSION "cross/a.c:14:"
+        FAIL_REGULAR_EXPRESSION "cross/a.c:7:")
+
     add_test(NAME root_ignores_outside
         COMMAND region-tidy "--checks=-*,regions-unmarked"
                 "--warnings-as-errors=regions*"

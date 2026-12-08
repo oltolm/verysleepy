@@ -2620,6 +2620,7 @@ RegionCheck::RegionCheck(StringRef name, clang::tidy::ClangTidyContext *context)
           hostMark(Options.get("HostMark", "NG_HOST").str()),
           suggestionsDirectory(Options.get("SuggestionsDirectory", "").str()),
           givenDirectory(Options.get("GivenDirectory", "").str()),
+          learnedDirectory(Options.get("LearnedDirectory", givenDirectory).str()),
           learnOnly(Options.get("LearnOnly", false))
 {
         readVocabulary(Options);
@@ -2638,6 +2639,7 @@ RegionCheck::storeOptions(clang::tidy::ClangTidyOptions::OptionMap &options)
         Options.store(options, "HostMark", hostMark);
         Options.store(options, "SuggestionsDirectory", suggestionsDirectory);
         Options.store(options, "GivenDirectory", givenDirectory);
+        Options.store(options, "LearnedDirectory", learnedDirectory);
         Options.store(options, "LearnOnly", learnOnly);
         storeVocabulary(Options, options);
 }
@@ -2904,7 +2906,7 @@ void RegionCheck::onEndOfTranslationUnit()
         Given outgoing;
 
         for (int round = 0;
-             round < 4 && (!callable.empty() || !givenDirectory.empty());
+             round < 4 && (!callable.empty() || !learnedDirectory.empty());
              round++) {
                 Given learned;
 
@@ -2934,33 +2936,42 @@ void RegionCheck::onEndOfTranslationUnit()
                 given = std::move(next);
         }
 
-        if (!givenDirectory.empty() && sm && astContext) {
-                std::string out;
+        // Sorted: the maps are keyed by address, and a run that learns
+        // nothing new must write what it read.
+        if (!learnedDirectory.empty() && sm && astContext) {
+                std::vector<std::string> lines;
 
                 for (const auto &[key, r] : outgoing) {
                         const FunctionDecl *c = key.first;
 
                         if (c->isExternallyVisible() &&
                             inProject(*sm, c->getLocation(), projectRoot)) {
-                                out += "G\t" + c->getNameAsString() + "\t" +
-                                       std::to_string(key.second) + "\t" + r +
-                                       "\n";
+                                lines.push_back("G\t" + c->getNameAsString() + "\t" +
+                                                std::to_string(key.second) + "\t" +
+                                                r + "\n");
                         }
                 }
 
                 for (const FunctionDecl *c : escaped) {
                         if (c->isExternallyVisible() &&
                             inProject(*sm, c->getLocation(), projectRoot)) {
-                                out += "E\t" + c->getNameAsString() + "\n";
+                                lines.push_back("E\t" + c->getNameAsString() + "\n");
                         }
+                }
+
+                std::sort(lines.begin(), lines.end());
+                std::string out;
+
+                for (const std::string &line : lines) {
+                        out += line;
                 }
 
                 std::string unit =
                         pathOf(*sm, sm->getLocForStartOfFile(sm->getMainFileID()));
                 std::string path =
-                        givenDirectory + "/" +
+                        learnedDirectory + "/" +
                         std::to_string(std::hash<std::string>{}(unit)) + ".given";
-                std::error_code ec = llvm::sys::fs::create_directories(givenDirectory);
+                std::error_code ec = llvm::sys::fs::create_directories(learnedDirectory);
                 llvm::raw_fd_ostream file(path, ec);
 
                 if (ec) {
