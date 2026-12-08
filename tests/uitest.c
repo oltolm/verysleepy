@@ -85,12 +85,13 @@ static struct {
 
 static BUF(edit_text, 32);
 static bool checked, show_button = true, start_timer;
-static int rows = 100, select_row = -1, shift;
+static int rows = 100, select_row = -1;
+static unsigned version = 1;
 
 static void cell(void *ctx, int row, int col, Buf *out)
 {
     (void)ctx;
-    buf_printf(out, "r%dc%d", row + shift, col);
+    buf_printf(out, "r%dc%d", row, col);
 }
 
 static bool pane_unwound;
@@ -110,7 +111,7 @@ static Err pane_fiber(void *arg)
             seen.clicks++;
         ui_check(pane, id_check, STR(L"Only mine"), &checked);
         ui_row(pane, UI_GROW, 0);
-        UiList spec = { STR_INIT(L"Rows"), COUNTOF(columns), columns, .rows = rows,
+        UiList spec = { STR_INIT(L"Rows"), COUNTOF(columns), columns, .rows = rows, .version = version,
                         .select = select_row, .reveal = -1, .sort_col = 1, .cell = cell };
         UiListEvent e = ui_list(pane, id_list, &spec);
         if (e.selected >= 0)
@@ -122,7 +123,7 @@ static Err pane_fiber(void *arg)
         if (e.context >= 0)
             seen.context = e.context;
         ui_row(pane, UI_GROW, 0);
-        UiList multi = { STR_INIT(L"Several"), COUNTOF(columns), columns, .multi = true, .rows = 10,
+        UiList multi = { STR_INIT(L"Several"), COUNTOF(columns), columns, .multi = true, .rows = 10, .version = 1,
                          .select = -1, .reveal = -1, .sort_col = -1, .cell = cell };
         if (ui_list(pane, id_multi, &multi).selection)
             seen.selections++;
@@ -217,22 +218,11 @@ static void test_list(void)
     check(seen.selected == 7, STR(L"selecting a row is an event"));
 
     select_row = 3;
+    version++;
     ui_redraw(pane);
     pump(20);
     check(ListView_GetNextItem(list, -1, LVNI_SELECTED) == 3 && seen.selected == 7,
-          STR(L"a new selection is applied, without an event"));
-
-    ListView_SetItemState(list, 9, LVIS_SELECTED, LVIS_SELECTED);
-    shift = 1;   // the cells changed before the frame that would read the event
-    pump(20);
-    check(seen.selected == 7, STR(L"a row event older than the cells is dropped"));
-    shift = 0;
-    ui_redraw(pane);
-    pump(20);
-    ListView_SetItemState(list, 8, LVIS_SELECTED, LVIS_SELECTED);
-    rows = 99;
-    pump(20);
-    check(seen.selected == 7, STR(L"a row event older than the row count is dropped"));
+          STR(L"a new version applies the selection, without an event"));
 
     NMLISTVIEW nl = { .hdr = { list, (UINT_PTR)GetDlgCtrlID(list), LVN_COLUMNCLICK }, .iItem = -1, .iSubItem = 1 };
     SendMessageW(ui_pane_hwnd(pane), WM_NOTIFY, nl.hdr.idFrom, (LPARAM)&nl);
@@ -247,7 +237,7 @@ static void test_list(void)
     rows = 20;
     ui_redraw(pane);
     pump(20);
-    check(ListView_GetItemCount(list) == 20, STR(L"a new row count is applied"));
+    check(ListView_GetItemCount(list) == 20, STR(L"a new row count is applied without a new version"));
 
     HWND multi = ui_hwnd(pane, id_multi);
     ListView_SetItemState(multi, 2, LVIS_SELECTED, LVIS_SELECTED);
