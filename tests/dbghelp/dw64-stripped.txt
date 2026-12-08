@@ -1,0 +1,17 @@
+module dw64-stripped.dll, image size 8000
+load at 30000000: ok (0)
+section .text 1000-13b0
+1000: sym-(487) line-(487)
+10c0: dw_entry@10c0 tag10 modbase:0 line-(487)
+1200: dw_util@1200 tag10 modbase:0 line-(487)
+12e0: dw_c_sum@12e0 tag10 modbase:0 line-(487)
+.data 2000: dw_c_sum@12e0 tag10 modbase:0 line-(487)
+.rdata 3000: dw_c_sum@12e0 tag10 modbase:0 line-(487)
+.bss 4000: dw_c_sum@12e0 tag10 modbase:0 line-(487)
+.edata 5000: dw_c_sum@12e0 tag10 modbase:0 line-(487)
+.idata 6000: dw_c_sum@12e0 tag10 modbase:0 line-(487)
+header 0: sym-(487) line-(487)
+past the image 8100: sym-(126) line-(126)
+unloaded 1 1, 1010: sym-(126) line-(126)
+load at 7ff612340000: ok (0)
+moved 1010: sym-(487) line-(487)

@@ -12,3 +12,5 @@ symsrv.yes                          -diff
 /thirdparty/ms/dbghelp.h            whitespace=-blank-at-eol
 /tests/golden/**                    -text diff whitespace=-blank-at-eol,-blank-at-eof,-indent-with-non-tab,cr-at-eol
 /tests/golden/*.sleepy              binary
+/tests/dbghelp/*.txt                -text diff whitespace=-blank-at-eol,-blank-at-eof,-indent-with-non-tab,cr-at-eol
+/tests/dbghelp/*.dll                binary

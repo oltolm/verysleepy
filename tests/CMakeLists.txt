@@ -138,3 +138,11 @@ target_link_libraries(goldentest PRIVATE sleepycore)
 add_dependencies(goldentest stage_mgwhelp)
 add_test(NAME golden COMMAND goldentest ${CMAKE_CURRENT_SOURCE_DIR}/golden/capture.sleepy
   ${CMAKE_CURRENT_SOURCE_DIR}/golden)
+
+# dbghelpdr.dll's answers for the committed modules in dbghelp/ (rebuilt by dbghelp/build.ps1),
+# compared with dbghelp/*.txt. After a deliberate change, run it with --update and review the diff.
+add_executable(dbghelptest dbghelptest.c)
+set_target_properties(dbghelptest PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_compile_options(dbghelptest PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
+add_dependencies(dbghelptest sleepy stage_mgwhelp)
+add_test(NAME dbghelp COMMAND dbghelptest ${PROJECT_BINARY_DIR}/dbghelpdr.dll ${CMAKE_CURRENT_SOURCE_DIR}/dbghelp)

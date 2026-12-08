@@ -15,7 +15,7 @@ comes from and what it is written in change.
 | libdwarf | 2.3.1 (C) | 61k built + 26k headers | object init on PE sections, DIEs, lines, aranges, inlines |
 | libiberty | `cp-demangle.c` (C) | 6.4k | `cplus_demangle_v3` |
 | zlib | submodule | 15 files | libdwarf: compressed debug sections |
-| zstd | 1.5.7, FetchContent at configure time | | libdwarf: zstd-compressed sections |
+| zstd | 1.5.7, FetchContent at configure time | | libdwarf: zstd-compressed ELF sections, unreachable from PE |
 
 The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is unused: sleepy is
 64-bit only; 32-bit targets go through the same 64-bit DLL.
@@ -31,7 +31,8 @@ The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is un
    counted strings). A module's DWARF lives in its own arena; libdwarf's central allocator
    (`dwarf_alloc.c`) is where pools come in.
 4. **No downloads at configure time.** zlib goes for miniz (already vendored; it has zlib's
-   `uncompress`). zstd stays, vendored as its decompressor only.
+   `uncompress`), for `.zdebug_*` sections. zstd goes: on PE only `.zdebug_*` (zlib) reaches
+   libdwarf, as zstd comes with ELF's `SHF_COMPRESSED` flag, which mgwhelp never sets.
 6. **Golden test modules are committed binaries**, so the expected text doesn't change with the
    compiler.
 5. **Licenses stay with the code:** mgwhelp, dwarfstack and libdwarf are LGPL 2.1 (a few
@@ -39,17 +40,19 @@ The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is un
 
 ## Stages
 
-0. **Golden test first.** `dbghelptest` loads a dbghelp DLL by path, loads committed test
-   modules (prebuilt with DWARF: inlined calls, C++ names, several CUs; plus compressed-section
-   variants), and prints for every address in their code: `SymFromAddrW` (name, displacement),
-   `SymGetLineFromAddrW64` (file, line), the inline trace (`SymAddrIncludeInlineTrace`,
-   `SymQueryInlineTrace`, `SymFromInlineContextW`, `SymGetLineFromInlineContextW`), and
-   `UnDecorateSymbolNameW` for a list of mangled names. The submodule's DLL writes the expected
-   text; every later stage keeps it identical.
+0. **Golden test first** (done). `dbghelptest` loads a dbghelp DLL by path and the committed
+   modules in `tests/dbghelp` (`build.ps1` rebuilds them: DWARF 5 and 4 with inlines three deep,
+   C++ names and three units; no DWARF but COFF symbols; stripped; 32-bit with and without
+   DWARF). For every address of their code it prints, a line per run of equal answers, the
+   symbol, the line and every inline frame, wide on one handle and narrow on another; then
+   unload and reload elsewhere; then `UnDecorateSymbolName[W]` over names, flags and buffer
+   sizes. All 20 functions mgwhelp implements are called. The submodule's DLL wrote the
+   expected text; every later stage keeps it identical. No compressed-section module: the PE
+   toolchain cannot write one (`-gz`, `objcopy` and `ld` refuse).
 1. **Vendor as is.** `thirdparty/mgwhelp` (with the two common headers), `thirdparty/dwarfstack`,
    `thirdparty/libdwarf` (the library sources and headers only), `thirdparty/libiberty`
    (`cp-demangle.c`); our own CMake for them, 64-bit only, still forwarding to `dbghelpms.dll`.
-   zlib becomes miniz, zstd its vendored decompressor. The drmingw submodule goes.
+   zlib becomes miniz, zstd goes. The drmingw submodule goes.
 2. **Cut** dwarfstack and libdwarf (decision 2), file by file, with `--gc-sections` and the
    linker's map showing what is unreached.
 3. **mgwhelp in C**: the process and module lists and the lookup cache in arenas; the 111
