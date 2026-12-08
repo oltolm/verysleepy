@@ -44,6 +44,14 @@ cmake --build --preset gcc64 --config Release --target package
 
 The NSIS installer is written to `build-gcc64/packages/`.
 
+## Thanks
+
+The MinGW symbol support stands on the work of these projects and their authors:
+
+* [Dr. MinGW](https://github.com/jrfonseca/drmingw) by [José Fonseca](https://github.com/jrfonseca): MgwHelp, the DbgHelp replacement that resolves MinGW symbols
+* [dwarfstack](https://github.com/ssbssa/dwarfstack) by [Hannes Domani](https://github.com/ssbssa): the DWARF lookup of functions and source lines
+* [libdwarf](https://github.com/davea42/libdwarf-code) by [David Anderson](https://github.com/davea42): the DWARF reader
+
 ## Contributing
 
 Bug reports and feature requests are welcome in this fork's [issue tracker](https://github.com/oltolm/verysleepy/issues). Please submit code changes as [pull requests](https://github.com/oltolm/verysleepy/pulls).
