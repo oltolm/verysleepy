@@ -90,6 +90,10 @@ void ui_focus(UiPane *p, UiId id);
 void ui_label(UiPane *p, UiId id, Str text);
 bool ui_button(UiPane *p, UiId id, Str text);               // true: clicked
 bool ui_check(UiPane *p, UiId id, Str text, bool *on);      // true: the user toggled it; *on is the new state
+// A radio button; the caller keeps the group's choice. true: the user chose this one (it was not on).
+bool ui_radio(UiPane *p, UiId id, Str text, bool on);
+// A horizontal slider over lo..hi (fixed at creation). true: the user moved it; *value is the new position.
+bool ui_slider(UiPane *p, UiId id, int *value, int lo, int hi, Str name);
 // One line of text. The control shows *text and holds at most text->cap - 1 characters. true:
 // the user changed it, and *text is what it holds now. name: for screen readers; cue: shown while empty.
 bool ui_edit(UiPane *p, UiId id, Buf *text, Str name, Str cue);

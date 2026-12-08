@@ -7,7 +7,7 @@
 
 enum { CTL0 = 1000, MAX_EXTRA = 16, MAX_EVENTS = 64, SETTLE_MS = 100,
        PANE_ARENA = 1 << 20, FRAME_ARENA = 4 << 20, UI_ARENA = 1 << 20 };
-enum { W_TIMER, W_LABEL, W_BUTTON, W_CHECK, W_EDIT, W_LIST, W_PROGRESS };
+enum { W_TIMER, W_LABEL, W_BUTTON, W_CHECK, W_EDIT, W_LIST, W_PROGRESS, W_RADIO, W_SLIDER };
 enum { EV_NONE, EV_CLICK, EV_CHANGE, EV_SELECT, EV_SELECTION, EV_ACTIVATE, EV_SORT, EV_CONTEXT, EV_TIMER };
 
 typedef struct {
@@ -259,7 +259,11 @@ static Err theme_widget(Widget *w, int dark)
         return OK;
     case W_BUTTON:
     case W_CHECK:
+    case W_SLIDER:
         SetWindowTheme(h, dark ? L"DarkMode_Explorer" : NULL, NULL);
+        return OK;
+    case W_RADIO:
+        SetWindowTheme(h, dark ? L"DarkMode_DarkTheme" : NULL, NULL);
         return OK;
     case W_PROGRESS:
         // The themed bar ignores colours, so dark mode uses the classic one (as the status bar's).
@@ -281,6 +285,8 @@ static Err create(UiPane *p, Widget *w, DWORD style)
         [W_EDIT] = { WC_EDITW, WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE },
         [W_LIST] = { WC_LISTVIEWW, WS_TABSTOP | LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0 },
         [W_PROGRESS] = { PROGRESS_CLASSW, PBS_SMOOTH, 0 },
+        [W_RADIO] = { L"BUTTON", WS_TABSTOP | BS_RADIOBUTTON, 0 },
+        [W_SLIDER] = { TRACKBAR_CLASSW, WS_TABSTOP | TBS_HORZ | TBS_AUTOTICKS, 0 },
     };
     HWND h = CreateWindowExW(kinds[w->kind].ex, kinds[w->kind].cls, L"", WS_CHILD | kinds[w->kind].style | style,
                              0, 0, 0, 0, p->hwnd, (HMENU)(INT_PTR)w->ctl, ui.inst, NULL);
@@ -337,7 +343,7 @@ static Widget *declare(UiPane *p, UiId id, int kind, DWORD style, bool *fresh)
     }
     array_top(&p->rows).count++;
     w->frame = p->frame_no;
-    w->width = p->has_next_width ? p->next_width : kind == W_EDIT || kind == W_LIST || kind == W_PROGRESS ? UI_GROW(1) : UI_FIT;
+    w->width = p->has_next_width ? p->next_width : kind == W_EDIT || kind == W_LIST || kind == W_PROGRESS || kind == W_SLIDER ? UI_GROW(1) : UI_FIT;
     p->has_next_width = false;
     if (w->enabled != p->enabled) {
         EnableWindow(w->hwnd, p->enabled);
@@ -385,7 +391,9 @@ static int natural_height(const Widget *w)
 {
     switch (w->kind) {
     case W_LABEL: return S(18);
-    case W_CHECK: return S(20);
+    case W_CHECK:
+    case W_RADIO: return S(20);
+    case W_SLIDER: return S(30);
     case W_EDIT: return S(22);
     case W_BUTTON: return S(24);
     case W_PROGRESS: return S(16);
@@ -397,7 +405,8 @@ static int natural_width(UiPane *p, Widget *w)
 {
     switch (w->kind) {
     case W_LABEL: return text_width(p, w) + S(2);
-    case W_CHECK: return text_width(p, w) + S(24);
+    case W_CHECK:
+    case W_RADIO: return text_width(p, w) + S(24);
     case W_BUTTON: {
         int width = text_width(p, w) + S(24);
         return width > S(75) ? width : S(75);
@@ -631,6 +640,51 @@ bool ui_check(UiPane *p, UiId id, Str text, bool *on)
         p->applying--;
     }
     return clicked;
+}
+
+bool ui_radio(UiPane *p, UiId id, Str text, bool on)
+{
+    bool fresh;
+    Widget *w = declare(p, id, W_RADIO, 0, &fresh);
+    if (!w)
+        return false;
+    apply_text(p, w, text);
+    bool clicked = p->event.kind == EV_CLICK && p->event.id == id;
+    if (clicked && !on)
+        ui_redraw(p);   // the group's others were declared with the old choice
+    if ((Button_GetCheck(w->hwnd) == BST_CHECKED) != (on || clicked)) {
+        p->applying++;
+        Button_SetCheck(w->hwnd, on || clicked ? BST_CHECKED : BST_UNCHECKED);
+        p->applying--;
+    }
+    return clicked && !on;
+}
+
+bool ui_slider(UiPane *p, UiId id, int *value, int lo, int hi, Str name)
+{
+    bool fresh;
+    Widget *w = declare(p, id, W_SLIDER, 0, &fresh);
+    if (!w)
+        return false;
+    if (fresh) {
+        p->applying++;
+        SendMessageW(w->hwnd, TBM_SETRANGEMIN, FALSE, lo);
+        SendMessageW(w->hwnd, TBM_SETRANGEMAX, FALSE, hi);
+        SendMessageW(w->hwnd, TBM_SETTICFREQ, (hi - lo) / 10 > 0 ? (hi - lo) / 10 : 1, 0);
+        p->applying--;
+        ui_acc_name(w->hwnd, name);
+    }
+    int pos = (int)SendMessageW(w->hwnd, TBM_GETPOS, 0, 0);
+    if (p->event.kind == EV_CHANGE && p->event.id == id && pos != *value) {
+        *value = pos;
+        return true;
+    }
+    if (pos != *value) {
+        p->applying++;
+        SendMessageW(w->hwnd, TBM_SETPOS, TRUE, *value);
+        p->applying--;
+    }
+    return false;
 }
 
 bool ui_edit(UiPane *p, UiId id, Buf *text, Str name, Str cue)
@@ -948,9 +1002,19 @@ int ui_common(Msg *m)
         int code = HIWORD(m->wp);
         if (!w)
             return 0;
-        if (!p->applying && (w->kind == W_BUTTON || w->kind == W_CHECK) && code == BN_CLICKED)
+        if (!p->applying && (w->kind == W_BUTTON || w->kind == W_CHECK || w->kind == W_RADIO) && code == BN_CLICKED)
             push_event(p, (Event){ w->id, EV_CLICK, -1, 0, { 0, 0 } });
         else if (!p->applying && w->kind == W_EDIT && code == EN_CHANGE)
+            push_event(p, (Event){ w->id, EV_CHANGE, -1, 0, { 0, 0 } });
+        ui_reply(m, 0);
+        return 1;
+    }
+    case WM_HSCROLL: {
+        // From a slider: lp is its window.
+        Widget *w = m->lp ? widget_of(p, GetDlgCtrlID((HWND)m->lp)) : NULL;
+        if (!w || w->kind != W_SLIDER || w->hwnd != (HWND)m->lp)
+            return 0;
+        if (!p->applying)
             push_event(p, (Event){ w->id, EV_CHANGE, -1, 0, { 0, 0 } });
         ui_reply(m, 0);
         return 1;
