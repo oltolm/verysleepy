@@ -1,13 +1,8 @@
-// Sampling a process's threads and writing the capture (src/core/sampler.c). Plain types: the
-// C++ session calls it.
+// Sampling a process's threads and writing the capture (src/core/sampler.c).
 #pragma once
 
 #include "sleepyapi.h"
 #include "symbols.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct SamplerOptions {
     unsigned pid;
@@ -48,7 +43,3 @@ void sampler_free(Sampler *s);
 // The thread's call stack now, innermost first; *depth 0 when it could not be sampled. Fails
 // when the thread could not be resumed: it is left suspended.
 SleepyErr sampler_stack(Symbols *symbols, unsigned tid, unsigned long long *addrs, int cap, int *depth);
-
-#ifdef __cplusplus
-}
-#endif

@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <dbghelp.h>
 #include <psapi.h>
+#include <stdatomic.h>
 #include "core.h"
 #include "symbols.h"
 #include "appinfo.h"
@@ -52,7 +53,7 @@ static void dbghelp_load(DbgHelp *d)
         Str text = str_trim(buf_str(&sys));
         if (text.len)
             CharLowerBuffW((wchar_t *)text.chars, 1);
-        core_logf(CORE_LOG_WARNING, "Could not load %ls: %.*ls\n%ls will be unavailable.", d->file, STR_ARG(text), d->what);
+        core_logf(SLEEPY_LOG_WARNING, "Could not load %ls: %.*ls\n%ls will be unavailable.", d->file, STR_ARG(text), d->what);
         return;
     }
     IMPORT(d, m, StackWalk64);
@@ -133,11 +134,18 @@ void symbols_path(Buf *b, bool download)
     }
 }
 
-static SymbolsLogFn log_fn;
+// sleepy_download_symbols's progress, while it runs.
+static _Atomic(Progress *) download;
 
-void symbols_set_log(SymbolsLogFn fn)
+// The symbol engine's diagnostics: to the log as INFO when something reads it (they would
+// flood stderr), and to the download's progress.
+static void symbols_log(Str text)
 {
-    log_fn = fn;
+    if (core_log_has_sink())
+        core_logf(SLEEPY_LOG_INFO, "%.*ls", STR_ARG(text));
+    Progress *p = atomic_load(&download);
+    if (p)
+        progress_report(*p, text, 0, 0);
 }
 
 static BOOL CALLBACK on_dbghelp_event(HANDLE process, ULONG action, ULONG64 data, ULONG64 ctx)
@@ -145,25 +153,24 @@ static BOOL CALLBACK on_dbghelp_event(HANDLE process, ULONG action, ULONG64 data
     (void)process, (void)ctx;
     if (action != CBA_DEBUG_INFO)
         return FALSE;
-    if (log_fn)
-        log_fn(str_from_win32((const wchar_t *)(UINT_PTR)data, 1 << 20));
+    symbols_log(str_from_win32((const wchar_t *)(UINT_PTR)data, 1 << 20));
     return TRUE;
 }
 
 static void on_wine_print(const char *msg)
 {
     static bool line_start = true;
-    if (!msg || !*msg || !log_fn)
+    if (!msg || !*msg)
         return;
     if (line_start)
-        log_fn(STR(L"WINE: "));
+        symbols_log(STR(L"WINE: "));
     int n = 0;
     while (msg[n])
         n++;
     line_start = msg[n - 1] == '\n';
     BUF(text, 2048);
     buf_wrote(&text, MultiByteToWideChar(CP_ACP, 0, msg, n, buf_room(&text), buf_room_len(&text) - 1));
-    log_fn(buf_str(&text));
+    symbols_log(buf_str(&text));
 }
 
 // ---- A process's symbols ---------------------------------------------------------------------
@@ -182,6 +189,7 @@ enum { NAME_ROOM = 1024 };   // SYMBOL_INFOW with its name, as dbghelp fills it
 
 struct Symbols {
     Arena arena;                     // holds this struct
+    atomic_int refs;
     HANDLE process;                  // the handle dbghelp keys its state on
     bool is64;
     bool initialized;
@@ -217,9 +225,15 @@ static unsigned long long module_size(Symbols *s, unsigned long long base)
     return GetModuleInformation(s->process, (HMODULE)(UINT_PTR)base, &info, sizeof info) ? info.SizeOfImage : 0;
 }
 
+Symbols *symbols_share(Symbols *s)
+{
+    atomic_fetch_add(&s->refs, 1);
+    return s;
+}
+
 void symbols_free(Symbols *s)
 {
-    if (!s)
+    if (!s || atomic_fetch_sub(&s->refs, 1) != 1)
         return;
     if (s->initialized)
         s->dbghelp->SymCleanup(s->process);
@@ -235,7 +249,12 @@ SleepyErr symbols_load(unsigned pid, bool download, Symbols **out)
     if (arena_init(&a, (size_t)1 << 30) != OK)
         return core_fail_memory();
     Symbols *s = ARENA_NEW(&a, Symbols, 1);
+    if (!s) {
+        arena_release(&a);
+        return core_fail_memory();
+    }
     s->arena = a;
+    atomic_store(&s->refs, 1);
     array_init(&s->modules, &s->arena);
     table_init(&s->names, &s->arena, KEY_U64, sizeof(Str));
     table_init(&s->lines, &s->arena, KEY_U64, sizeof(Line));
@@ -311,8 +330,7 @@ SleepyErr symbols_load(unsigned pid, bool download, Symbols **out)
         d->SymCleanup(s->process);
         s->initialized = false;
     }
-    if (log_fn)
-        log_fn(STR(L"\nFinished.\n"));
+    symbols_log(STR(L"\nFinished.\n"));
 
     // The Dr. MinGW build reads DWARF and PE symbols on the first query in a module. The
     // capture is written after the target may have exited, so ask once per module now. And
@@ -427,7 +445,7 @@ SleepyStr symbols_function(Symbols *s, unsigned long long address, SleepyStr *fi
 SleepyErr symbols_save_minidump(Symbols *s, SleepyStr *path)
 {
     if (!s->is64)
-        core_logf(CORE_LOG_WARNING, "Warning: minidumps of 32-bit processes saved by 64-bit processes will most likely not "
+        core_logf(SLEEPY_LOG_WARNING, "Warning: minidumps of 32-bit processes saved by 64-bit processes will most likely not "
                                     "be saved correctly.\nUse the 32-bit version of " APPNAME
                                     " to profile 32-bit processes if a minidump needs to be included.");
     Path dir;
@@ -448,5 +466,21 @@ SleepyErr symbols_save_minidump(Symbols *s, SleepyStr *path)
         return e;
     }
     *path = path_str(&s->minidump);
+    return SLEEPY_OK;
+}
+
+SleepyErr sleepy_download_symbols(unsigned pid, SleepyProgressFn progress, void *ctx)
+{
+    Progress p = { progress, ctx };
+    if (progress)
+        atomic_store(&download, &p);
+    Symbols *s;
+    SleepyErr e = symbols_load(pid, true, &s);
+    atomic_store(&download, NULL);
+    if (e != SLEEPY_OK)
+        return e;
+    symbols_free(s);
+    if (progress)
+        progress(ctx, STR(L""), -1, 0);
     return SLEEPY_OK;
 }

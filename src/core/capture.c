@@ -160,7 +160,7 @@ static ULONG STDMETHODCALLTYPE dump_out_ref(IDebugOutputCallbacksWide *self)
 static HRESULT STDMETHODCALLTYPE dump_out_text(IDebugOutputCallbacksWide *self, ULONG mask, PCWSTR text)
 {
     (void)self, (void)mask;
-    core_log(CORE_LOG_INFO, L"%ls", text);
+    core_logf(SLEEPY_LOG_INFO, "%ls", text);
     return S_OK;
 }
 
@@ -235,7 +235,7 @@ static void dump_open(Minidump *d, Str file)
                                         MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), buf_room(&sys),
                                         (DWORD)buf_room_len(&sys), NULL));
     Str text = str_trim(buf_str(&sys));
-    core_logf(CORE_LOG_ERROR, "%s: %.*ls (error 0x%08lx)\n", step, STR_ARG(text), (unsigned long)hr);
+    core_logf(SLEEPY_LOG_ERROR, "%s: %.*ls (error 0x%08lx)\n", step, STR_ARG(text), (unsigned long)hr);
     dump_close(d);
 }
 
@@ -477,7 +477,7 @@ static SleepyErr load_symbols(SleepyCapture *c, Model *m, Str text, Progress p)
             return core_fail_memory();
         if (m->addrs.count == before) {
             if (!warned)
-                core_logf(CORE_LOG_WARNING, "Duplicate address in symbol list:\nAddress: %#llx\nSymbol: %.*ls", address,
+                core_logf(SLEEPY_LOG_WARNING, "Duplicate address in symbol list:\nAddress: %#llx\nSymbol: %.*ls", address,
                           STR_ARG(name));
             warned = true;
             continue;
@@ -831,7 +831,7 @@ static SleepyErr read_model(SleepyCapture *c, Model *m, bool collapse, bool extr
         Str n = names[i];
         if (!str_eq(n, STR(L"Symbols.txt")) && !str_eq(n, STR(L"Callstacks.txt")) && !str_eq(n, STR(L"Threads.txt")) &&
             !str_eq(n, STR(L"Stats.txt")) && !str_eq(n, STR(L"minidump.dmp")) && !str_starts(n, STR(L"Version ")))
-            core_logf(CORE_LOG_WARNING, "Other fluff found in capture file (%.*ls)\n", STR_ARG(n));
+            core_logf(SLEEPY_LOG_WARNING, "Other fluff found in capture file (%.*ls)\n", STR_ARG(n));
     }
     return SLEEPY_OK;
 }

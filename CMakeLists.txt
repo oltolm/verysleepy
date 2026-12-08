@@ -43,8 +43,6 @@ add_library(miniz STATIC thirdparty/miniz/miniz.c)
 target_include_directories(miniz PUBLIC thirdparty/miniz)
 target_compile_options(miniz PRIVATE -w)
 
-file(GLOB VERYSLEEPY_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/core/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/profiler/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/utils/*.cpp")
-
 # What the GUI and the core build on (src/base, C23).
 add_library(sleepybase STATIC src/base/base.c)
 set_target_properties(sleepybase PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -53,11 +51,13 @@ target_include_directories(sleepybase PUBLIC src/base src/core)
 
 # The core, with the C API (src/core/sleepyapi.h) that the GUI and tests use. Its C parts
 # (proto/CORE.md) and the C++ still to go.
-add_library(sleepycore STATIC ${VERYSLEEPY_CORE_SOURCES}
+add_library(sleepycore STATIC
   src/core/capture.c
   src/core/core.c
   src/core/export.c
+  src/core/picker.c
   src/core/sampler.c
+  src/core/session.c
   src/core/symbols.c
 )
 target_compile_features(sleepycore PUBLIC cxx_std_17)

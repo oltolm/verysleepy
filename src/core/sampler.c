@@ -78,7 +78,7 @@ static void defer_unlock_shared(SRWLOCK **l) { if (*l) ReleaseSRWLockShared(*l);
 static void fail(Sampler *s, Str why)
 {
     if (why.len)
-        core_logf(CORE_LOG_ERROR, "%.*ls", STR_ARG(why));
+        core_logf(SLEEPY_LOG_ERROR, "%.*ls", STR_ARG(why));
     SRWLOCK *held DEFER(defer_unlock) = &s->lock;
     AcquireSRWLockExclusive(held);
     s->failed = true;
@@ -228,7 +228,7 @@ static void add_target(Sampler *s, unsigned tid, bool complain)
     Target t = { tid, OpenThread(THREAD_SAMPLE_ACCESS, FALSE, tid), 0 };
     if (!t.thread) {
         if (complain)
-            core_logf(CORE_LOG_ERROR, "Cannot profile thread %u", tid);
+            core_logf(SLEEPY_LOG_ERROR, "Cannot profile thread %u", tid);
         return;
     }
     if (array_push(&s->targets, t) != OK) {
@@ -440,7 +440,7 @@ static void sample_loop(Sampler *s)
                 (void)path_set(&s->minidump, path);   // from GetTempFileName
             } else {
                 Str why = sleepy_last_error();
-                core_logf(CORE_LOG_WARNING, "Could not save minidump: %.*ls", STR_ARG(why));
+                core_logf(SLEEPY_LOG_WARNING, "Could not save minidump: %.*ls", STR_ARG(why));
             }
             QueryPerformanceCounter(&prev);
             continue;

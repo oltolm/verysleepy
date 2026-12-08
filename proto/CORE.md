@@ -58,8 +58,10 @@ strings, no CRT string functions, `-fsanitize=bounds`.
    zipwriter and WoW64. Call stacks sum in a table keyed by the stack's bytes (thread, depth,
    addresses) and are written in the old order; the capture goes out through miniz on a file
    handle. `sampler.h` is plain, for the C++ session; `sampler_stack` serves the picker.
-5. **API layer.** The rest of sleepyapi (picker, session) in C, with processinfo and threadinfo,
-   the picker's model; `guard()` and the last exceptions go.
+5. **API layer** (done). `picker.c` (with processinfo and threadinfo), `session.c`, and in `core.c`
+   the settings and the log. `sleepy_download_symbols` and the symbol engine's log are in
+   `symbols.c`; a `Symbols` is reference counted for the picker's locate. `src/profiler` and
+   `src/utils` are gone, and with them `guard()`, the exceptions and `bridge.h`.
 6. **CMake.** The core builds as C23 with the GUI's warnings; C++ is left only in Scintilla
    and Lexilla (and drmingw until phase 8).
 
