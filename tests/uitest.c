@@ -15,6 +15,13 @@ LRESULT CALLBACK list_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWOR
     return DefSubclassProc(h, m, w, l);
 }
 
+LRESULT CALLBACK progress_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR ref)
+{
+    (void)id;
+    (void)ref;
+    return DefSubclassProc(h, m, w, l);
+}
+
 static HWND box;          // a window on the dispatcher, for its tests
 static int box_common;   // WM_USER + 1 to box that went to common()
 
