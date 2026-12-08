@@ -65,6 +65,37 @@ set(parse
   -p "${BUILD_DIR}"
 )
 
+# What each file's calls give the functions other files define, learned in runs that report
+# nothing until it holds still, and read back by the run that reports.
+set(given "${BUILD_DIR}/region-tidy-given")
+file(REMOVE_RECURSE "${given}")
+list(APPEND options "{key: regions.GivenDirectory, value: '${given}'}")
+list(JOIN options ", " joined)
+set(before "")
+
+foreach(pass RANGE 1 3)
+  execute_process(
+    COMMAND "${REGION_TIDY}" --quiet "--checks=-*,regions"
+            "--config={CheckOptions: [${joined}, {key: regions.LearnOnly, value: true}]}"
+            ${parse} ${files}
+    OUTPUT_QUIET
+    ERROR_QUIET
+  )
+  file(GLOB learned "${given}/*.given")
+  set(now "")
+
+  foreach(one IN LISTS learned)
+    file(READ "${one}" text)
+    string(APPEND now "${text}")
+  endforeach()
+
+  if(now STREQUAL before)
+    break()
+  endif()
+
+  set(before "${now}")
+endforeach()
+
 if(MODE STREQUAL "check")
   list(JOIN options ", " joined)
   execute_process(

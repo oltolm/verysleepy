@@ -44,6 +44,10 @@ class RegionCheck : public clang::tidy::ClangTidyCheck {
         // SuggestionsDirectory: where each file's suggestions are written for
         // mergeSuggestions, not reported
         std::string suggestionsDirectory;
+        // GivenDirectory: what each file's calls give the project's exported
+        // functions, written there and read back by the next run
+        std::string givenDirectory;
+        bool learnOnly; // LearnOnly: write what calls give, report nothing
         Suggestions suggestions;
         std::vector<const clang::FunctionDecl *> functions; // to walk
         clang::ASTContext *astContext = nullptr;

@@ -190,6 +190,28 @@ if(BUILD_TESTING)
     set_tests_properties(local_returned PROPERTIES
         PASS_REGULAR_EXPRESSION "local_wrong.c:57:[0-9]+: warning: 'value' is in the context's region, but is given memory in the param:tick's region")
 
+    # What other files' calls give a function: learned in one run, used in
+    # the next.
+    set(REGION_TIDY_GIVEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/given")
+    set(REGION_TIDY_CROSS "{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}, {key: regions.GivenDirectory, value: '${REGION_TIDY_GIVEN_DIR}'}")
+
+    add_test(NAME cross_learn
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [${REGION_TIDY_CROSS}, {key: regions.LearnOnly, value: true}]}"
+                "${REGION_TIDY_TEST_ROOT}/cross/a.c" "${REGION_TIDY_TEST_ROOT}/cross/b.c" -- -std=c11)
+    set_tests_properties(cross_learn PROPERTIES
+        FIXTURES_SETUP given
+        FAIL_REGULAR_EXPRESSION "warning:")
+
+    add_test(NAME cross_given
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [${REGION_TIDY_CROSS}]}"
+                "${REGION_TIDY_TEST_ROOT}/cross/a.c" -- -std=c11)
+    set_tests_properties(cross_given PROPERTIES
+        FIXTURES_REQUIRED given
+        PASS_REGULAR_EXPRESSION "cross/a.c:14:[0-9]+: warning: 'items' is in the region 'g.arena' names, but is given memory in the param:a's region"
+        FAIL_REGULAR_EXPRESSION "cross/a.c:7:")
+
     add_test(NAME root_ignores_outside
         COMMAND region-tidy "--checks=-*,regions-unmarked"
                 "--warnings-as-errors=regions*"

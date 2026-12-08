@@ -1191,18 +1191,21 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         return true;
                 }
 
-                // What this call gives a function only this file calls, in
-                // its terms; "?" where it cannot tell.
-                const FunctionDecl *def = fd->getDefinition();
+                // What this call gives a function only this file calls, or
+                // one other files may call too, in its terms; "?" where it
+                // cannot tell.
+                const FunctionDecl *callee =
+                        fd->getDefinition() ? fd->getDefinition() : fd;
 
-                if (learn && def && callable.count(fd->getCanonicalDecl())) {
+                if (learn && (callable.count(fd->getCanonicalDecl()) ||
+                              fd->isExternallyVisible())) {
                         for (unsigned i = 0; i < call->getNumArgs() &&
-                                             i < def->getNumParams();
+                                             i < callee->getNumParams();
                              i++) {
                                 const Expr *a = call->getArg(i);
 
                                 if (!isPointerish(
-                                            def->getParamDecl(i)->getType())) {
+                                            callee->getParamDecl(i)->getType())) {
                                         continue;
                                 }
 
@@ -1210,7 +1213,8 @@ class Walk : public RecursiveASTVisitor<Walk> {
                                                         ? arenaRegion(a)
                                                         : valueRegion(a);
 
-                                r = r.empty() ? "?" : calleeTerms(r, def, call);
+                                r = r.empty() ? "?"
+                                              : calleeTerms(r, callee, call);
 
                                 auto key = std::make_pair(fd->getCanonicalDecl(),
                                                           i);
@@ -1920,8 +1924,9 @@ class Walk : public RecursiveASTVisitor<Walk> {
         }
 
         /// A region as a caller says it, `owned:pk.arena`, as callee `def`
-        /// does: `owned:p.arena` for `&pk` given as `p`. One it cannot say
-        /// is the caller's own.
+        /// does: `owned:@0.arena` for `&pk` given as its first parameter,
+        /// whatever a declaration names it. One it cannot say is the
+        /// caller's own.
         std::string calleeTerms(const std::string &r, const FunctionDecl *def,
                                 const CallExpr *call)
         {
@@ -1970,8 +1975,7 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         }
 
                         if (!best.empty()) {
-                                return prefix +
-                                       def->getParamDecl(at)->getName().str() +
+                                return std::string(prefix) + "@" + std::to_string(at) +
                                        path.substr(best.size());
                         }
                 }
@@ -1979,13 +1983,38 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 return "from:" + fn->getNameAsString() + ":" + r;
         }
 
-        /// What the callers of the function walked give parameter `p`.
+        /// What the callers of the function walked give parameter `p`,
+        /// `@n` its parameter n by name.
         std::string givenTo(const ParmVarDecl *p)
         {
                 auto it = given.find(std::make_pair(fn->getCanonicalDecl(),
                                                     p->getFunctionScopeIndex()));
 
-                return it != given.end() ? it->second : "";
+                if (it == given.end()) {
+                        return "";
+                }
+
+                const std::string &r = it->second;
+                std::string out;
+
+                for (size_t i = 0; i < r.size(); i++) {
+                        if (r[i] != '@') {
+                                out += r[i];
+                                continue;
+                        }
+
+                        unsigned n = 0;
+
+                        while (i + 1 < r.size() && std::isdigit((unsigned char)r[i + 1])) {
+                                n = n * 10 + (r[++i] - '0');
+                        }
+
+                        out += n < fn->getNumParams()
+                                       ? fn->getParamDecl(n)->getName().str()
+                                       : "?";
+                }
+
+                return out;
         }
 
         std::string instantiatedReturnRegion(const FunctionDecl *fd,
@@ -2589,7 +2618,9 @@ RegionCheck::RegionCheck(StringRef name, clang::tidy::ClangTidyContext *context)
           suggest(Options.get("Suggest", false)),
           inMark(Options.get("InMark", "NG_IN({})").str()),
           hostMark(Options.get("HostMark", "NG_HOST").str()),
-          suggestionsDirectory(Options.get("SuggestionsDirectory", "").str())
+          suggestionsDirectory(Options.get("SuggestionsDirectory", "").str()),
+          givenDirectory(Options.get("GivenDirectory", "").str()),
+          learnOnly(Options.get("LearnOnly", false))
 {
         readVocabulary(Options);
 
@@ -2606,6 +2637,8 @@ RegionCheck::storeOptions(clang::tidy::ClangTidyOptions::OptionMap &options)
         Options.store(options, "InMark", inMark);
         Options.store(options, "HostMark", hostMark);
         Options.store(options, "SuggestionsDirectory", suggestionsDirectory);
+        Options.store(options, "GivenDirectory", givenDirectory);
+        Options.store(options, "LearnOnly", learnOnly);
         storeVocabulary(Options, options);
 }
 
@@ -2775,25 +2808,104 @@ void RegionCheck::onEndOfTranslationUnit()
         };
 
         std::set<const FunctionDecl *> callable;
-        Given given;
+        std::set<const FunctionDecl *> escaped;
 
         if (astContext) {
                 Uses uses;
 
                 uses.TraverseDecl(astContext->getTranslationUnitDecl());
+                escaped = uses.escaped;
 
                 for (const FunctionDecl *fn : functions) {
                         const FunctionDecl *c = fn->getCanonicalDecl();
 
                         if (c->getStorageClass() == SC_Static &&
-                            !uses.escaped.count(c)) {
+                            !escaped.count(c)) {
                                 callable.insert(c);
                         }
                 }
         }
 
-        // What their callers give them, through calls of calls too.
-        for (int round = 0; round < 4 && !callable.empty(); round++) {
+        // What other files' calls give this one's functions, as the files
+        // of the last run wrote it: `G name index region`, "?" where a call
+        // could not tell, and `E name` where its address is taken.
+        Given seeds;
+
+        if (!givenDirectory.empty() && astContext) {
+                std::map<std::pair<std::string, unsigned>, std::string> merged;
+                std::set<std::string> taken;
+                std::error_code ec;
+
+                for (llvm::sys::fs::directory_iterator it(givenDirectory, ec), end;
+                     it != end && !ec; it.increment(ec)) {
+                        if (!StringRef(it->path()).ends_with(".given")) {
+                                continue;
+                        }
+
+                        auto buffer = llvm::MemoryBuffer::getFile(it->path());
+
+                        if (!buffer) {
+                                continue;
+                        }
+
+                        SmallVector<StringRef, 64> lines;
+
+                        (*buffer)->getBuffer().split(lines, '\n', -1, false);
+
+                        for (StringRef line : lines) {
+                                SmallVector<StringRef, 4> c;
+                                unsigned index = 0;
+
+                                line.split(c, '\t');
+
+                                if (c[0] == "E" && c.size() == 2) {
+                                        taken.insert(c[1].str());
+                                } else if (c[0] == "G" && c.size() == 4 &&
+                                           !c[2].getAsInteger(10, index)) {
+                                        auto key = std::make_pair(c[1].str(), index);
+                                        auto at = merged.find(key);
+                                        std::string r = c[3].str();
+
+                                        if (at == merged.end()) {
+                                                merged[key] = r;
+                                        } else if (at->second != "?") {
+                                                at->second = r == "?"
+                                                                     ? r
+                                                                     : joined(at->second,
+                                                                              r);
+                                        }
+                                }
+                        }
+                }
+
+                for (const FunctionDecl *fn : functions) {
+                        const FunctionDecl *c = fn->getCanonicalDecl();
+                        std::string name = fn->getNameAsString();
+
+                        if (!c->isExternallyVisible() || escaped.count(c) ||
+                            taken.count(name)) {
+                                continue;
+                        }
+
+                        for (unsigned i = 0; i < fn->getNumParams(); i++) {
+                                auto at = merged.find(std::make_pair(name, i));
+
+                                if (at != merged.end() && at->second != "?") {
+                                        seeds[std::make_pair(c, i)] = at->second;
+                                }
+                        }
+                }
+        }
+
+        // What their callers give them, through calls of calls too: a static
+        // function's callers are all here, an exported one's in the seeds.
+        // What calls here give exported functions goes out for the others.
+        Given given = seeds;
+        Given outgoing;
+
+        for (int round = 0;
+             round < 4 && (!callable.empty() || !givenDirectory.empty());
+             round++) {
                 Given learned;
 
                 for (const FunctionDecl *fn : functions) {
@@ -2803,15 +2915,68 @@ void RegionCheck::onEndOfTranslationUnit()
                         walk.TraverseStmt(fn->getBody());
                 }
 
-                for (auto it = learned.begin(); it != learned.end();) {
-                        it = it->second == "?" ? learned.erase(it) : std::next(it);
+                Given next = seeds;
+
+                outgoing.clear();
+
+                for (const auto &[key, r] : learned) {
+                        if (!callable.count(key.first)) {
+                                outgoing[key] = r;
+                        } else if (r != "?") {
+                                next[key] = r;
+                        }
                 }
 
-                if (learned == given) {
+                if (next == given) {
                         break;
                 }
 
-                given = std::move(learned);
+                given = std::move(next);
+        }
+
+        if (!givenDirectory.empty() && sm && astContext) {
+                std::string out;
+
+                for (const auto &[key, r] : outgoing) {
+                        const FunctionDecl *c = key.first;
+
+                        if (c->isExternallyVisible() &&
+                            inProject(*sm, c->getLocation(), projectRoot)) {
+                                out += "G\t" + c->getNameAsString() + "\t" +
+                                       std::to_string(key.second) + "\t" + r +
+                                       "\n";
+                        }
+                }
+
+                for (const FunctionDecl *c : escaped) {
+                        if (c->isExternallyVisible() &&
+                            inProject(*sm, c->getLocation(), projectRoot)) {
+                                out += "E\t" + c->getNameAsString() + "\n";
+                        }
+                }
+
+                std::string unit =
+                        pathOf(*sm, sm->getLocForStartOfFile(sm->getMainFileID()));
+                std::string path =
+                        givenDirectory + "/" +
+                        std::to_string(std::hash<std::string>{}(unit)) + ".given";
+                std::error_code ec = llvm::sys::fs::create_directories(givenDirectory);
+                llvm::raw_fd_ostream file(path, ec);
+
+                if (ec) {
+                        llvm::errs() << "region-tidy: cannot write " << path << ": "
+                                     << ec.message() << "\n";
+                } else {
+                        file << out;
+                }
+        }
+
+        // Learning only: what this file gives is written, nothing reported.
+        if (learnOnly) {
+                functions.clear();
+                astContext = nullptr;
+                suggestions.clear();
+                return;
         }
 
         for (const FunctionDecl *fn : functions) {
