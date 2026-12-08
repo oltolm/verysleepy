@@ -734,7 +734,6 @@ dwarf_object_init_b(Dwarf_Obj_Access_Interface_a* obj,
                 */
             _dwarf_error_string(dbg,error,myerr,
                 dwarfstring_string(&msg));
-            dwarfstring_destructor(&msg);
         } /* else return quietly, a serious error
             was already reported. */
     }
@@ -853,7 +852,6 @@ do_decompress(Dwarf_Debug dbg,
             _dwarf_error_string(dbg, error,
                 DW_DLE_ZDEBUG_INPUT_FORMAT_ODD,
                 dwarfstring_string(&m));
-            dwarfstring_destructor(&m);
             return DW_DLV_ERROR;
         }
         }

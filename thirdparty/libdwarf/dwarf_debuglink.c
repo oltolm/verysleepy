@@ -168,7 +168,6 @@ _dwarf_pathjoinl(dwarfstring *target,dwarfstring * input)
         }
     }
 #if defined (_WIN32)
-    dwarfstring_destructor(&winput);
 #endif /* _WIN32 */
     return DW_DLV_OK;
 }

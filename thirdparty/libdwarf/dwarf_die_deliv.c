@@ -2462,7 +2462,6 @@ _dwarf_siblingof_internal(Dwarf_Debug dbg,
             highest_code);
         _dwarf_error_string(dbg, error,
             DW_DLE_DIE_ABBREV_LIST_NULL,dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     if (!ret_die->di_abbrev_list->abl_attr) {

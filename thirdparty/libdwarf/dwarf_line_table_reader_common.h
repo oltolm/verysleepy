@@ -142,7 +142,6 @@ IssueExpError(Dwarf_Debug dbg,
     dwarfstring_append_printf_u(&m , " Bad value: 0x%x", val);
     _dwarf_error_string(dbg, err, DW_DLE_LINE_TABLE_BAD,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
 }
 
 static int

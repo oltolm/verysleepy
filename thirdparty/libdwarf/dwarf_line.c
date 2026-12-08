@@ -182,12 +182,8 @@ ret_simple_full_path(Dwarf_Debug dbg,
     if (tmp) {
         _dwarf_safe_strcpy(tmp,mlen, mstr,mlen-1);
         *name_ptr_out = tmp;
-        dwarfstring_destructor(&targ);
-        dwarfstring_destructor(&nxt);
         return DW_DLV_OK;
     }
-    dwarfstring_destructor(&targ);
-    dwarfstring_destructor(&nxt);
     _dwarf_error_string(dbg,error,DW_DLE_ALLOC_FAIL,
         "DW_DLE_ALLOC_FAIL: "
         "Allocation of space for a simple full path "
@@ -311,9 +307,6 @@ create_fullest_file_path(Dwarf_Debug dbg,
 
         if (dirno > line_context->lc_include_directories_count) {
             /*  This is quite corrupted. */
-            dwarfstring_destructor(&targ);
-            dwarfstring_destructor(&compdir);
-            dwarfstring_destructor(&filename);
             dwarfstring_reset(&incdir);
             dwarfstring_append_printf_u(&incdir,
                 "DW_DLE_INCL_DIR_NUM_BAD: "
@@ -324,7 +317,6 @@ create_fullest_file_path(Dwarf_Debug dbg,
                 line_context->lc_include_directories_count);
             _dwarf_error_string(dbg, error, DW_DLE_INCL_DIR_NUM_BAD,
                 dwarfstring_string(&incdir));
-            dwarfstring_destructor(&incdir);
             return DW_DLV_ERROR;
         }
         if (need_dir ) {
@@ -370,20 +362,12 @@ create_fullest_file_path(Dwarf_Debug dbg,
             size_t mlen = dwarfstring_strlen(&targ)+1;
             full_name = _dwarf_arena_calloc(arena, 1, mlen);
             if (!full_name) {
-                dwarfstring_destructor(&targ);
-                dwarfstring_destructor(&incdir);
-                dwarfstring_destructor(&compdir);
-                dwarfstring_destructor(&filename);
                 _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                 return DW_DLV_ERROR;
             }
             _dwarf_safe_strcpy(full_name,mlen,mname,mlen-1);
         }
         *name_ptr_out = full_name;
-        dwarfstring_destructor(&targ);
-        dwarfstring_destructor(&incdir);
-        dwarfstring_destructor(&compdir);
-        dwarfstring_destructor(&filename);
     }
     return DW_DLV_OK;
 }
@@ -413,8 +397,6 @@ report_bogus_stmt_list_form(Dwarf_Debug dbg,
         dwarfstring_string(&f));
     _dwarf_error_string(dbg, error, DW_DLE_LINE_OFFSET_WRONG_FORM,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
-    dwarfstring_destructor(&f);
 }
 
 /*  Although source files is supposed to return the
@@ -1277,8 +1259,6 @@ _dwarf_report_bad_lnct( Dwarf_Debug dbg,
         dwarfstring_string(&f2));
     _dwarf_error_string(dbg, error, dlecode,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
-    dwarfstring_destructor(&f2);
 }
 
 static void
@@ -1331,9 +1311,6 @@ report_ltype_form_issue(Dwarf_Debug dbg,
     _dwarf_error_string(dbg, error,
         DW_DLE_LNCT_FORM_CODE_NOT_HANDLED,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
-    dwarfstring_destructor(&f);
-    dwarfstring_destructor(&f2);
 }
 
 int

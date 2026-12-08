@@ -78,7 +78,6 @@ generate_form_error(Dwarf_Debug dbg,
         " (%s)",(char *)defaultname);
     _dwarf_error_string(dbg,error,err_code,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
 }
 
 /*  This code was repeated many times, now it

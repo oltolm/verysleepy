@@ -47,7 +47,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 extern "C" {
 #endif /* __cplusplus */
 
-/*  A string grows in the pools of its Dwarf_Debug; with none it
+/*  A string grows in the arena of its Dwarf_Debug; with none it
     is cut at its static space, and append returns FALSE. */
 struct dwarfstring_s {
     struct Dwarf_Debug_s * s_dbg;
@@ -55,7 +55,6 @@ struct dwarfstring_s {
     char *        s_data;
     size_t        s_size;
     size_t        s_avail;
-    unsigned char s_malloc;
 };
 
 typedef unsigned long long   dwarfstring_u;
@@ -74,8 +73,8 @@ int dwarfstring_constructor_fixed(struct dwarfstring_s *g,
     length.  */
 int dwarfstring_constructor_static(struct dwarfstring_s *g,
     struct Dwarf_Debug_s *dbg, char * space, size_t len);
-/*  A string that grows in a scratch it begins, and needs no
-    destructor; cut at nothing when the scratch cannot begin. */
+/*  A string that grows in a scratch it begins; cut at nothing
+    when the scratch cannot begin. */
 int dwarfstring_constructor_scratch(struct dwarfstring_s *g,
     struct Dwarf_Debug_s *dbg, Scratch *scratch);
 /*  Declares name, a string in a scratch scope of its own, given back
@@ -84,7 +83,6 @@ int dwarfstring_constructor_scratch(struct dwarfstring_s *g,
     SCRATCH(name##_scratch); \
     dwarfstring name; \
     dwarfstring_constructor_scratch(&name, (dbg), &name##_scratch)
-void dwarfstring_destructor(struct dwarfstring_s *g);
 int dwarfstring_reset(struct dwarfstring_s *g);
 
 int dwarfstring_append(struct dwarfstring_s *g,char *str);
