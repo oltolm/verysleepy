@@ -931,20 +931,23 @@ static Err stack_fiber(void *arg)
         ui_begin(p);
         ui_row(p, UI_PX(30), UI_PAD);
         ui_enabled(p, !busy() && res.stack > 0);
-        ui_width(p, UI_PX(84));
+        ui_tip(p, STR(L"Previous"));
+        ui_icon(p, PNG_PREVIOUS, true);
         if (ui_button(p, ids[VC_STACK_PREV], STR(L"Previous")) && !busy() && res.stack > 0) {
             res.stack--;
             refresh(R(VC_STACK));
         }
         ui_enabled(p, !busy() && res.stack + 1 < res.stacks.count);
-        ui_width(p, UI_PX(84));
+        ui_tip(p, STR(L"Next"));
+        ui_icon(p, PNG_NEXT, true);
         if (ui_button(p, ids[VC_STACK_NEXT], STR(L"Next")) && !busy() && res.stack + 1 < res.stacks.count) {
             res.stack++;
             refresh(R(VC_STACK));
         }
         const SleepyCallstack *s = !busy() && res.stack < res.stacks.count ? &res.stacks.items[res.stack] : NULL;
         ui_enabled(p, s != NULL);
-        ui_width(p, UI_PX(110));
+        ui_tip(p, STR(L"Export as CSV"));
+        ui_icon(p, PNG_EXPORTCSV, true);
         export = ui_button(p, ids[VC_STACK_CSV], STR(L"Export CSV...")) && s;
         ui_enabled(p, true);
         BUF(label, 200);

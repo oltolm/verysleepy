@@ -1,10 +1,25 @@
 #include <winresrc.h>
 #include "appinfo.h"
 #include "version.h"
+#include "resource.h"
 
 // The icon with the lowest id is the application's.
 1 ICON "../res/sleepy.ico"
 1 24 "sleepy.manifest"
+
+PNG_ADD RCDATA "../res/Button-Add.png"
+PNG_DOWN RCDATA "../res/Button-Down.png"
+PNG_DOWNLOAD RCDATA "../res/Button-Download.png"
+PNG_EXPORTCSV RCDATA "../res/Button-ExportCSV.png"
+PNG_GO RCDATA "../res/Button-Go.png"
+PNG_NEXT RCDATA "../res/Button-Next.png"
+PNG_PAUSE RCDATA "../res/Button-Pause.png"
+PNG_PREVIOUS RCDATA "../res/Button-Previous.png"
+PNG_PROFILEALL RCDATA "../res/Button-ProfileAll.png"
+PNG_PROFILESEL RCDATA "../res/Button-ProfileSel.png"
+PNG_REFRESH RCDATA "../res/Button-Refresh.png"
+PNG_REMOVE RCDATA "../res/Button-Remove.png"
+PNG_UP RCDATA "../res/Button-Up.png"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION    VERSION_MAJOR,VERSION_MINOR,VERSION_PATCH,VERSION_DIRTY

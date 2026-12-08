@@ -473,9 +473,11 @@ static Err picker(Arena *arena, Request *rq)
         ui_row(p, UI_FIT, UI_PAD);
         ui_enabled(p, !busy);
         ui_tip(p, STR(L"Refreshes the list of processes and threads."));
+        ui_icon(p, PNG_REFRESH, false);
         refresh = ui_button(p, id_refresh, STR(L"Refresh"));
         ui_enabled(p, !busy && pk.pid);
         ui_tip(p, STR(L"Downloads symbols from a remote symbol server."));
+        ui_icon(p, PNG_DOWNLOAD, false);
         bool download = ui_button(p, id_download, STR(L"Download"));
         ui_enabled(p, !busy);
         bool options = ui_button(p, id_options, STR(L"&Options..."));
@@ -495,12 +497,14 @@ static Err picker(Arena *arena, Request *rq)
         ui_enabled(p, can_profile);
         ui_tip(p, STR(L"Begins profiling all threads in the selected process."));
         ui_default(p);
+        ui_icon(p, PNG_PROFILEALL, false);
         bool all = ui_button(p, id_all, STR(L"Profile &All"));
         bool any_thread = false;   // as wx: Profile Selected waits for a selected thread
         for (int r = 0; !any_thread && r < pk.torder.count; r++)
             any_thread = ui_list_selected(p, id_threads, r);
         ui_enabled(p, can_profile && any_thread);
         ui_tip(p, STR(L"Begins profiling selected threads."));
+        ui_icon(p, PNG_PROFILESEL, false);
         bool selected = ui_button(p, id_selected, STR(L"Profile &Selected"));
         ui_enabled(p, true);
         ui_row(p, UI_FIT, UI_PAD);
@@ -758,6 +762,8 @@ static Err capture(const Request *rq, SleepySession **done, bool *failed)
         ui_progress(p, id_bar, permille);
         ui_row(p, UI_FIT, UI_PAD);
         ui_enabled(p, st.state == SLEEPY_SAMPLING);
+        ui_tip(p, st.paused ? STR(L"Resume") : STR(L"Pause"));
+        ui_icon(p, st.paused ? PNG_GO : PNG_PAUSE, true);
         bool pause = ui_button(p, id_pause, st.paused ? STR(L"&Resume") : STR(L"&Pause"));
         ui_enabled(p, true);
         ui_width(p, UI_GROW(1));

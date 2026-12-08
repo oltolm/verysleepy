@@ -86,6 +86,9 @@ void ui_width(UiPane *p, UiSize width);
 void ui_enabled(UiPane *p, bool on);
 // The tooltip of the control declared next ('\n' breaks a line); a control declared without one has none.
 void ui_tip(UiPane *p, Str text);
+// The icon of the button declared next: a PNG in the resources (RCDATA), scaled for the DPI. only:
+// the icon alone, the text staying the button's name for screen readers; give it a tooltip.
+void ui_icon(UiPane *p, int icon, bool only);
 // The button declared next is the pane's default, drawn so while no other button has the focus.
 void ui_default(UiPane *p);
 // Gives the control the keyboard focus (now, if it exists).

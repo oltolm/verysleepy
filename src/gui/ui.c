@@ -21,6 +21,9 @@ typedef struct {
     unsigned long long text_hash;   // of the text last applied
     unsigned long long tip_hash;    // of its tooltip's text
     int text_w;                     // its width in pixels; -1: measure again
+    int icon, icon_dpi, icon_w;     // a button's: the resource applied, at which DPI, its width in pixels
+    bool icon_only;
+    HICON hicon;
     UiSize width;                   // as the last frame declared it
     int px;                         // its laid-out width
     RECT at;                        // where it was put last, in the pane
@@ -68,6 +71,8 @@ struct UiPane {
     bool enabled;
     Str next_tip;               // ui_tip's, for the next control
     bool next_default;          // ui_default's, for the next button
+    int next_icon;              // ui_icon's, for the next button
+    bool next_icon_only;
     UiId default_id;            // the pane's default button; 0: none
     HWND tip;                   // the tooltip control, made for the first tip
 };
@@ -225,6 +230,9 @@ Err ui_pane_create(HWND parent, int ctl, Str name, UiPane **out)
 
 void ui_pane_destroy(UiPane *p)
 {
+    for (int i = 0; i < p->widgets.count; i++)
+        if (p->widgets.items[i]->hicon)
+            DestroyIcon(p->widgets.items[i]->hicon);
     if (p->tip)
         DestroyWindow(p->tip);
     if (p->hwnd) {
@@ -434,7 +442,9 @@ static int natural_width(UiPane *p, Widget *w)
     case W_CHECK:
     case W_RADIO: return text_width(p, w) + S(24);
     case W_BUTTON: {
-        int width = text_width(p, w) + S(24);
+        if (w->hicon && w->icon_only)
+            return w->icon_w + S(12);
+        int width = text_width(p, w) + S(24) + (w->hicon ? w->icon_w + S(4) : 0);
         return width > S(75) ? width : S(75);
     }
     default: return S(100);
@@ -560,6 +570,8 @@ void ui_begin(UiPane *p)
     p->enabled = true;
     p->next_tip = STR(L"");
     p->next_default = false;
+    p->next_icon = 0;
+    p->next_icon_only = false;
     p->default_id = 0;
     p->created = false;
     p->in_frame = true;
@@ -646,6 +658,12 @@ void ui_tip(UiPane *p, Str text)
     p->next_tip = text;
 }
 
+void ui_icon(UiPane *p, int icon, bool only)
+{
+    p->next_icon = icon;
+    p->next_icon_only = only;
+}
+
 void ui_default(UiPane *p)
 {
     p->next_default = true;
@@ -683,9 +701,41 @@ bool ui_button(UiPane *p, UiId id, Str text)
     if (p->next_default)
         p->default_id = id;
     p->next_default = false;
+    int icon = p->next_icon;
+    bool only = p->next_icon_only;
+    p->next_icon = 0;
+    p->next_icon_only = false;
     if (!w)
         return false;
     apply_text(p, w, text);
+    if (icon != w->icon || only != w->icon_only || (icon && w->icon_dpi != dpi)) {
+        // The PNG at its size in DIPs; CreateIconFromResourceEx reads PNG data.
+        HRSRC res = icon ? FindResourceW(NULL, MAKEINTRESOURCEW(icon), RT_RCDATA) : NULL;
+        HGLOBAL loaded = res ? LoadResource(NULL, res) : NULL;
+        const unsigned char *png = loaded ? LockResource(loaded) : NULL;
+        DWORD size = res ? SizeofResource(NULL, res) : 0;
+        HICON h = NULL;
+        if (png && size > 24) {
+            int pw = png[16] << 24 | png[17] << 16 | png[18] << 8 | png[19];
+            int ph = png[20] << 24 | png[21] << 16 | png[22] << 8 | png[23];
+            h = CreateIconFromResourceEx((PBYTE)png, size, TRUE, 0x00030000, S(pw), S(ph), LR_DEFAULTCOLOR);
+            w->icon_w = h ? S(pw) : 0;
+        }
+        if (icon && !h)
+            note_err(p, ERR_WIN32);
+        LONG_PTR style = GetWindowLongPtrW(w->hwnd, GWL_STYLE);
+        SetWindowLongPtrW(w->hwnd, GWL_STYLE, h && only ? style | BS_ICON : style & ~BS_ICON);
+        p->applying++;
+        SendMessageW(w->hwnd, BM_SETIMAGE, IMAGE_ICON, (LPARAM)h);
+        p->applying--;
+        if (w->hicon)
+            DestroyIcon(w->hicon);
+        w->hicon = h;
+        w->icon = icon;
+        w->icon_only = only;
+        w->icon_dpi = dpi;
+        InvalidateRect(w->hwnd, NULL, TRUE);
+    }
     return p->event.kind == EV_CLICK && p->event.id == id;
 }
 

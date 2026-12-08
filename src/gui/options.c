@@ -90,15 +90,19 @@ Err options_dialog(HWND owner)
             sel = le.selected;
         ui_row(p, UI_FIT, UI_PAD);
         ui_tip(p, STR(L"Browse for a directory to add"));
+        ui_icon(p, PNG_ADD, true);
         bool add = ui_button(p, ui_id(STR(L"add")), STR(L"Add..."));
         ui_enabled(p, !(given & OV_SEARCH_PATH) && sel >= 0);
         ui_tip(p, STR(L"Remove selected directory"));
+        ui_icon(p, PNG_REMOVE, true);
         bool remove = ui_button(p, ui_id(STR(L"remove")), STR(L"Remove"));
         ui_enabled(p, !(given & OV_SEARCH_PATH) && sel > 0);
         ui_tip(p, STR(L"Move selected directory up"));
+        ui_icon(p, PNG_UP, true);
         bool up = ui_button(p, ui_id(STR(L"up")), STR(L"Move Up"));
         ui_enabled(p, !(given & OV_SEARCH_PATH) && sel >= 0 && sel < paths.count - 1);
         ui_tip(p, STR(L"Move selected directory down"));
+        ui_icon(p, PNG_DOWN, true);
         bool down = ui_button(p, ui_id(STR(L"down")), STR(L"Move Down"));
         ui_enabled(p, true);
 

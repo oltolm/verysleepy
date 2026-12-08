@@ -119,7 +119,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 
 - [x] Title "Very Sleepy - profiling", "Very Sleepy - paused" while paused
 - [x] Status "Waiting..."; gauge
-- [~] Pause toggle (pause/go icons) — a Pause/Resume text button
+- [x] Pause toggle (pause/go icons)
 - [x] Skip, shown with a delay, disabled once clicked, hidden after the start; tooltip
 - [x] Stop (default), tooltip; Abort, tooltip; Esc and close abort
 - [x] Created before the target so focus is not stolen
@@ -214,7 +214,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 
 ## 8. Call Stacks (CallstackView.cpp)
 
-- [~] Toolbar: Previous, Next, CSV (tooltips), label "Call stack %d of %d | Accounted for %0.2fs (%0.2f%%)" — text buttons, whose labels say what the tooltips said
+- [x] Toolbar: Previous, Next, CSV (tooltips), label "Call stack %d of %d | Accounted for %0.2fs (%0.2f%%)"
 - [x] Enabled per position; CSV with any stacks
 - [x] Columns Name, Module, Source File, Source Line, Address; no sorting; saved as CallStackList
 - [x] Rows: collapsed colour, highlight background, the inspected function bold

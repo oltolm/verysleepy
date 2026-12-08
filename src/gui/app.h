@@ -1,6 +1,7 @@
 // Application state every module uses, and the ids and messages of the whole GUI.
 #pragma once
 #include "base.h"
+#include "resource.h"
 
 enum {
     IDC_PAGE = 100,             // page i has id IDC_PAGE + i
