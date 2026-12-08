@@ -567,6 +567,10 @@ struct Dwarf_Debug_s {
     struct Dwarf_Obj_Access_Interface_a_s *de_obj_file;
 
     Dwarf_Handler de_errhand;
+    /*  The distinct errors made on this dbg. */
+#define DE_ERRORS_MAX 64
+    Dwarf_Error de_errors[DE_ERRORS_MAX];
+    int         de_error_count;
     Dwarf_Ptr de_errarg;
 
     Dwarf_Small de_ftype; /* DW_FTYPE_PE, ... */

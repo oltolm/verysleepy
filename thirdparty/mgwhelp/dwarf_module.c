@@ -441,8 +441,6 @@ DwarfModule *dwarf_module_open(BYTE *base, SIZE_T size, const wchar_t *image, ui
     Dwarf_Error error = NULL;
     int res = pe_dwarf_open(&m->arena, base, size, image, &m->dbg, &error);
     if (res != DW_DLV_OK) {
-        if (res == DW_DLV_ERROR)
-            dwarf_dealloc_error(NULL, error);
         a = m->arena;   // m lives in it
         arena_release(&a);
         return NULL;

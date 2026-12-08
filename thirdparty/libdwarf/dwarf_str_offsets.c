@@ -288,7 +288,6 @@ _dwarf_read_str_offsets_header(Dwarf_Str_Offsets_Table sot,
         error);
     if (res != DW_DLV_OK) {
         if (res == DW_DLV_ERROR && error) {
-            dwarf_dealloc_error(dbg,*error);
             *error = 0;
         }
         /*  If it's really DWARF5 but with a serious

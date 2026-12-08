@@ -1582,10 +1582,6 @@ DW_API int dwarf_finish(Dwarf_Debug dw_dbg);
 /*! @brief Used to access DWARF information in memory
     or in an object format unknown to libdwarf.
 
-    In case DW_DLV_ERROR returned be sure to
-    call dwarf_dealloc_error even though
-    the returned Dwarf_Debug is NULL.
-
     Since libdwarf is not reading the object directly
     in this case it us up to the code actually reading
     the object to check the object file for format and
@@ -3307,16 +3303,6 @@ DW_API char* dwarf_errmsg(Dwarf_Error dw_error);
 */
 DW_API char* dwarf_errmsg_by_number(Dwarf_Unsigned dw_errornum);
 
-/*! @brief Free (dealloc) an Dwarf_Error something created.
-    @param dw_dbg
-    The relevant Dwarf_Debug pointer.
-    @param dw_error
-    A pointer to a Dwarf_Error.  The pointer is then stale
-    so you should immediately zero that pointer passed
-    in.
-*/
-DW_API void dwarf_dealloc_error(Dwarf_Debug dw_dbg,
-    Dwarf_Error dw_error);
 /*! @} endgroup dwarferror */
 
 /*! @defgroup dwarfdealloc Generic dwarf_dealloc Function

@@ -1057,7 +1057,6 @@ set_producer_type(Dwarf_Die die,
 
     res = dwarf_die_text(die,DW_AT_producer,&producer,&error);
     if (res == DW_DLV_ERROR) {
-        dwarf_dealloc_error(cu_context->cc_dbg,error);
         error = 0;
         return;
     }
@@ -1122,12 +1121,10 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
 
         ares = dwarf_whatattr(attr,&attrnum,error);
         if (ares == DW_DLV_ERROR && error) {
-            dwarf_dealloc_error(dbg,*error);
             *error = 0;
         }
         ares2 = dwarf_whatform(attr,&form,error);
         if (ares2 == DW_DLV_ERROR && error) {
-            dwarf_dealloc_error(dbg,*error);
             *error = 0;
         }
         /*  We are not returning on DW_DLV_NO_ENTRY
@@ -1697,7 +1694,6 @@ _dwarf_load_die_containing_section(Dwarf_Debug dbg,
             /*  Fall thru to use the newly loaded section.
                 even though it might not be adequately
                 relocated. */
-            dwarf_dealloc_error(dbg,err2);
             if (error) {
                 *error = 0;
             }
@@ -1705,8 +1701,6 @@ _dwarf_load_die_containing_section(Dwarf_Debug dbg,
         }
         if (error) {
             *error = err2;
-        } else {
-            dwarf_dealloc_error(dbg,err2);
         }
         return DW_DLV_ERROR;
     }

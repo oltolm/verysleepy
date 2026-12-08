@@ -579,7 +579,6 @@ _dwarf_internal_global_formref_b(Dwarf_Attribute attr,
                 dwarfstring_append(&m,
                 "DW_DLE_REF_SIG8_NOT_HANDLED: "
                 " problem finding target. ");
-                dwarf_dealloc_error(dbg,*error);/* *error nonnull*/
                 *error = 0; /*error nonnull*/
                 dwarfstring_append(&m,dwarfstring_string(&k));
                 _dwarf_error_string(dbg, error,
@@ -1195,7 +1194,6 @@ _dwarf_extract_string_offset_via_str_offsets(Dwarf_Debug dbg,
                     headeroffset;
             } else {
                 if (res == DW_DLV_ERROR && error) {
-                    dwarf_dealloc_error(dbg,*error);
                     *error = 0;
                 } else {}
             }

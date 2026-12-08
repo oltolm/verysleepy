@@ -42,28 +42,11 @@ void _dwarf_error_string(Dwarf_Debug dbg, Dwarf_Error * error,
 #define DWARF_DBG_ERROR(dbg,errval,retval) \
     _dwarf_error((dbg), error, (errval)); return(retval);
 
-#define DE_STANDARD 0 /* Normal alloc attached to dbg. */
-#define DE_STATIC 1   /* Using global static var */
-#define DE_MALLOC 2   /* Using malloc space */
+/*  Errors are never freed: see make_error() in dwarf_error.c. */
 struct Dwarf_Error_s {
     Dwarf_Signed er_errval;
     char       * er_msg;   /* NULL, or follows the struct */
-
-    /*  If non-zero the Dwarf_Error_s struct is not malloc'd.
-        To aid when malloc returns NULL.
-        If zero a normal dwarf_dealloc will work.
-        er_static_alloc only accessed by dwarf_alloc.c.
-
-        If er_static_alloc is 1 in a Dwarf_Error_s
-        struct (set by libdwarf) and client code accidentally
-        turns that 0 to zero through a wild
-        pointer reference (the field is hidden
-        from clients...) then chaos will
-        eventually follow.
-    */
-    int er_static_alloc;
 };
-extern struct Dwarf_Error_s _dwarf_failsafe_error;
 
 #ifdef __cplusplus
 }

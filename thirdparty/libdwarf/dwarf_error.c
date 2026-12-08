@@ -31,6 +31,7 @@
 #include <config.h>
 
 #include <stdio.h>  /* stderr fflush() fprintf() */
+#include <string.h> /* memcpy() strcmp() strlen() */
 
 
 #include "dwarf.h"
@@ -58,17 +59,50 @@
     to the error descriptor that will be returned.  Errval is an
     error code listed in dwarf_error.h.
 
-    If the malloc arena is exhausted we return a pointer to
-    a special static error record.  This special singleton
-    is mostly ignored by dwarf_dealloc().
-    Users should not be storing Dwarf_Error pointers
-    for long so this singleton is only going to cause
-    confusion when callers try to save an out-of-memory
-    Dwarf_Error pointer.
     If the call provides no way to handle the error
     the function simply returns, whereas it used
     (before July 2021) to abort in that case.
 */
+
+/*  The error of each errval with no message, for when there is no
+    dbg or it holds all it may. */
+static struct Dwarf_Error_s errors_by_number[DW_DLE_LAST + 1];
+
+/*  An error with errval and msg (may be NULL), never freed, so a
+    dbg holds a bounded number: it interns the first DE_ERRORS_MAX
+    distinct ones, and one that recurs is the same error. Past
+    those, or with no dbg, it is the shared one for errval, without
+    its message. */
+static Dwarf_Error
+make_error(Dwarf_Debug dbg, Dwarf_Signed errval, const char *msg)
+{
+    if (!IS_INVALID_DBG(dbg)) {
+        int i = 0;
+        for (i = 0; i < dbg->de_error_count; ++i) {
+            Dwarf_Error e = dbg->de_errors[i];
+            if (e->er_errval == errval && (e->er_msg && msg ?
+                !strcmp(e->er_msg, msg) : e->er_msg == msg)) {
+                return e;
+            }
+        }
+        if (dbg->de_error_count < DE_ERRORS_MAX) {
+            size_t len = msg ? strlen(msg) + 1 : 0;
+            Dwarf_Error e = _dwarf_calloc(dbg, 1,
+                sizeof(struct Dwarf_Error_s) + len);
+            if (e) {
+                e->er_errval = errval;
+                if (msg) {
+                    e->er_msg = (char *)(e + 1);
+                    memcpy(e->er_msg, msg, len);
+                }
+                dbg->de_errors[dbg->de_error_count++] = e;
+                return e;
+            }
+        }
+    }
+    errors_by_number[errval].er_errval = errval;
+    return &errors_by_number[errval];
+}
 
 void
 _dwarf_error(Dwarf_Debug dbg, Dwarf_Error * error,
@@ -85,11 +119,11 @@ _dwarf_error_string(Dwarf_Debug dbg, Dwarf_Error * error,
         can happen and we want to report the upper-level
         error, not the null dbg error. */
     if (error) {
-        *error = _dwarf_make_error(dbg, errval, msg);
+        *error = make_error(dbg, errval, msg);
         return;
     }
     if (dbg  && dbg->de_errhand != NULL) {
-        dbg->de_errhand(_dwarf_make_error(dbg, errval, msg),
+        dbg->de_errhand(make_error(dbg, errval, msg),
             dbg->de_errarg);
         return;
     }

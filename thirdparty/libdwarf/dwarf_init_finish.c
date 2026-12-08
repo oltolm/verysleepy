@@ -801,8 +801,6 @@ dwarf_object_init_b(Dwarf_Obj_Access_Interface_a* obj,
             myerr = dwarf_errno(*error);
             /* *error safe */
             dwarfstring_append(&msg,dwarf_errmsg(*error));
-            /*  deallocate the soon-stale error pointer. */
-            dwarf_dealloc_error(dbg,*error);
             /* *error safe */
             *error = 0;
         }

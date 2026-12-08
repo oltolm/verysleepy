@@ -606,7 +606,6 @@ dwarf_die_text(Dwarf_Die die,
     res = dwarf_attr(die,attrnum,scratch.arena,&attr,&lerr);
     dbg = die->di_cu_context->cc_dbg;
     if (res == DW_DLV_ERROR) {
-        dwarf_dealloc_error(dbg,lerr);
         return DW_DLV_NO_ENTRY;
     }
     if (res == DW_DLV_NO_ENTRY) {
@@ -733,7 +732,6 @@ _dwarf_extract_address_from_debug_addr(Dwarf_Debug dbg,
     if (res != DW_DLV_OK) {
         /*  Ignore the inner error, report something meaningful */
         if (res == DW_DLV_ERROR && error) {
-            dwarf_dealloc_error(dbg,*error);
             *error = 0;
         }
         _dwarf_error(dbg,error,

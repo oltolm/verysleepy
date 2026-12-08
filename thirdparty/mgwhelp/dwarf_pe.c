@@ -212,10 +212,7 @@ static int open_debuglink(Arena *a, const char *data, Dwarf_Unsigned data_size, 
         }
         // The image's own DWARF is tried next, so this error goes.
         Dwarf_Error debug_error = NULL;
-        int res = open_object(a, debug_base, debug_size, true, debug_image, ret_dbg, &debug_error);
-        if (res == DW_DLV_ERROR)
-            dwarf_dealloc_error(NULL, debug_error);
-        return res;
+        return open_object(a, debug_base, debug_size, true, debug_image, ret_dbg, &debug_error);
     }
     return DW_DLV_NO_ENTRY;
 }

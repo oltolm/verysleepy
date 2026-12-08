@@ -88,20 +88,11 @@ struct ial_s {
     void (*specialdestructor) (void *);
 };
 
-/*  Used as a way to return meaningful errors when
-    the arena is exhausted. Not normally used. */
-struct Dwarf_Error_s _dwarf_failsafe_error = {
-    DW_DLE_FAILSAFE_ERRVAL,
-    0,
-    1
-};
-
 /*  The types made here; dwarf_dealloc() leaves the rest alone. */
 static const
 struct ial_s alloc_instance_basics[ALLOC_AREA_INDEX_TABLE_MAX] = {
     [DW_DLA_STRING] = {1, MULTIPLY_CT, 0, 0},
     [DW_DLA_LINE] = {sizeof(struct Dwarf_Line_s), MULTIPLY_NO, 0, 0},
-    [DW_DLA_ERROR] = {sizeof(struct Dwarf_Error_s), MULTIPLY_NO, 0, 0},
     [DW_DLA_LIST] = {sizeof(Dwarf_Ptr), MULTIPLY_CT, 0, 0},
     [DW_DLA_CHAIN] = {sizeof(struct Dwarf_Chain_s), MULTIPLY_NO, 0, 0},
     [DW_DLA_CU_CONTEXT] = {sizeof(struct Dwarf_CU_Context_s),
@@ -135,27 +126,6 @@ struct Dwarf_Alloc_s {
 /*  A Dwarf_Debug's arena reserves address space only, committing
     as it fills. */
 #define DEBUG_ARENA_RESERVE ((size_t)4 << 30)
-
-/*  Errors made with no Dwarf_Debug to hold them, as when an init
-    fails: a few slots, free again once dealloc'd. */
-enum { NO_DBG_ERRORS = 10, NO_DBG_MSG = 256 };
-static struct {
-    bool used;
-    struct Dwarf_Error_s error;
-    char msg[NO_DBG_MSG];
-} no_dbg_errors[NO_DBG_ERRORS];
-
-static void
-release_no_dbg_error(void *space)
-{
-    for (int i = 0; i < NO_DBG_ERRORS; ++i) {
-        if (no_dbg_errors[i].used &&
-            space == &no_dbg_errors[i].error) {
-            no_dbg_errors[i].used = false;
-            return;
-        }
-    }
-}
 
 /*  size bytes of zeroed space of type (0 for _dwarf_calloc), its
     constructor run, in the live list; NULL when the arena is full. */
@@ -270,53 +240,6 @@ _dwarf_free(Dwarf_Debug dbg, void *p)
     }
 }
 
-Dwarf_Error
-_dwarf_make_error(Dwarf_Debug dbg, Dwarf_Signed errval, const char *msg)
-{
-    size_t len = 0;
-    while (msg && msg[len]) {
-        ++len;
-    }
-    Dwarf_Error e = NULL;
-    char *text = NULL;
-    if (dbg) {
-        if (!IS_INVALID_DBG(dbg)) {
-            e = (Dwarf_Error)alloc_space(dbg, DW_DLA_ERROR,
-                sizeof(struct Dwarf_Error_s) + (msg ? len + 1 : 0));
-        }
-        if (e) {
-            e->er_static_alloc = DE_STANDARD;
-            text = (char *)(e + 1);
-        }
-    } else {
-        for (int i = 0; i < NO_DBG_ERRORS && !e; ++i) {
-            if (!no_dbg_errors[i].used) {
-                no_dbg_errors[i].used = true;
-                e = &no_dbg_errors[i].error;
-                mem_zero(e, sizeof *e);
-                e->er_static_alloc = DE_MALLOC;
-                text = no_dbg_errors[i].msg;
-                if (len >= NO_DBG_MSG) {
-                    len = NO_DBG_MSG - 1;
-                }
-            }
-        }
-    }
-    if (!e) {
-        e = &_dwarf_failsafe_error;
-        e->er_static_alloc = DE_STATIC;
-        e->er_errval = errval;
-        return e;
-    }
-    e->er_errval = errval;
-    if (msg) {
-        mem_copy(text, msg, len);
-        text[len] = 0;
-        e->er_msg = text;
-    }
-    return e;
-}
-
 void *
 _dwarf_arena_calloc(Arena *arena, Dwarf_Unsigned count, size_t size)
 {
@@ -346,46 +269,16 @@ _dwarf_determine_section_allocation_type(void)
     return _dwarf_global_load_preference;
 }
 
-/*  These wrappers for dwarf_dealloc enable type-checking
-    at call points. */
-void
-dwarf_dealloc_error(Dwarf_Debug dbg, Dwarf_Error err)
-{
-    dwarf_dealloc(dbg,err,DW_DLA_ERROR);
-}
-
 /*  Runs the destructor of space, which _dwarf_get_alloc() gave out,
     and makes it reusable. A pointer that is not a live allocation
     of dbg, as a DW_DLA_STRING into a section is, is left alone;
-    so is one whose alloc_type is not the one it was made with.
-    An error made without a dbg may be dealloc'd with or without
-    one. */
+    so is one whose alloc_type is not the one it was made with. */
 void
 dwarf_dealloc(Dwarf_Debug dbg,
     Dwarf_Ptr space, Dwarf_Unsigned alloc_type)
 {
-    if (!space) {
+    if (!space || IS_INVALID_DBG(dbg)) {
         return;
-    }
-    if (IS_INVALID_DBG(dbg)) {
-        release_no_dbg_error(space);
-        return;
-    }
-    if (alloc_type == DW_DLA_ERROR) {
-        Dwarf_Error ep = (Dwarf_Error)space;
-
-        if (ep->er_static_alloc == DE_STATIC) {
-            /*  The arena was full, or there was no dbg.
-                Nothing to delete; er_errval signals that
-                the space was dealloc'd. */
-            _dwarf_failsafe_error.er_errval =
-                DW_DLE_FAILSAFE_ERRVAL;
-            return;
-        }
-        if (ep->er_static_alloc == DE_MALLOC) {
-            release_no_dbg_error(space);
-            return;
-        }
     }
     AllocHeader *h = live_header(dbg->de_alloc, space);
     if (h && h->type == alloc_type) {

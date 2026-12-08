@@ -170,7 +170,6 @@ load_xu_str_offsets_into_cucontext(Dwarf_Debug dbg,
             error);
         if (res != DW_DLV_OK) {
             if (res == DW_DLV_ERROR && error) {
-                dwarf_dealloc_error(dbg,*error);
                 *error = 0;
             }
             return DW_DLV_NO_ENTRY;
@@ -339,7 +338,6 @@ _dwarf_find_all_offsets_via_fission(Dwarf_Debug dbg,
         }
         if (fdres == DW_DLV_ERROR) {
             if (error) {
-                dwarf_dealloc_error(dbg,*error);
                 *error = 0;
             }
             continue;

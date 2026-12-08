@@ -558,7 +558,6 @@ _dwarf_find_xu_target_sec_size(Dwarf_Debug dbg,
         /*  Perhaps the section not yet loaded. */
         res = _dwarf_load_section(dbg,secptr,error);
         if (res == DW_DLV_ERROR) {
-            dwarf_dealloc_error(dbg,*error);
             *error = 0;
             return DW_DLV_NO_ENTRY;
         } else {

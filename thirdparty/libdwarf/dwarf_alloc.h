@@ -50,11 +50,6 @@ void * _dwarf_arena_calloc(Arena *arena, Dwarf_Unsigned count,
 
 Dwarf_Debug _dwarf_get_debug(void);
 void _dwarf_free_debug(Dwarf_Debug);
-/*  An error with errval and a copy of msg (may be NULL): in dbg's
-    pools, in one of a few slots when dbg is NULL (the message cut
-    at 255 bytes), or the failsafe error when there is no room. */
-Dwarf_Error _dwarf_make_error(Dwarf_Debug dbg, Dwarf_Signed errval,
-    const char *msg);
 
 /*  ALLOC_AREA_INDEX_TABLE_MAX is the size of the
     struct ial_s index_into_allocated array in dwarf_alloc.c

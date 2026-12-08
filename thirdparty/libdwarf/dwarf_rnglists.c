@@ -811,7 +811,6 @@ build_array_of_rle(Dwarf_Debug dbg,
                 e->rle_cooked1 = 0;
                 foundbaseaddr = FALSE;
                 if (res == DW_DLV_ERROR) {
-                    dwarf_dealloc_error(dbg,*error);
                     *error = 0;
                 }
             } else {
@@ -833,7 +832,6 @@ build_array_of_rle(Dwarf_Debug dbg,
                 e->rle_index_failed = TRUE;
                 e->rle_cooked1 = 0;
                 if (res == DW_DLV_ERROR) {
-                    dwarf_dealloc_error(dbg,*error);
                     *error = 0;
                 }
             } else {
@@ -851,7 +849,6 @@ build_array_of_rle(Dwarf_Debug dbg,
                 e->rle_index_failed = TRUE;
                 e->rle_cooked2 = 0;
                 if (res == DW_DLV_ERROR) {
-                    dwarf_dealloc_error(dbg,*error);
                     *error = 0;
                 }
             } else {
@@ -872,7 +869,6 @@ build_array_of_rle(Dwarf_Debug dbg,
                 e->rle_cooked2 = 0;
                 e->rle_cooked1 = 0;
                 if (res == DW_DLV_ERROR) {
-                    dwarf_dealloc_error(dbg,*error);
                     *error = 0;
                 }
             } else {
