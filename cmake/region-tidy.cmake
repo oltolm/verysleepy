@@ -21,6 +21,7 @@ file(READ "${BUILD_DIR}/compile_commands.json" commands)
 string(JSON count LENGTH "${commands}")
 math(EXPR last "${count} - 1")
 set(files)
+set(entries "")
 
 foreach(i RANGE ${last})
   string(JSON file GET "${commands}" ${i} file)
@@ -28,12 +29,22 @@ foreach(i RANGE ${last})
   string(FIND "${file}" "${SOURCE_DIR}/" inside)
   string(FIND "${file}" "${SOURCE_DIR}/thirdparty/" vendored)
 
-  if(file MATCHES "\\.c$" AND inside EQUAL 0 AND NOT vendored EQUAL 0)
+  if(file MATCHES "\\.c$" AND inside EQUAL 0 AND NOT vendored EQUAL 0 AND NOT file IN_LIST files)
     list(APPEND files "${file}")
+    string(JSON entry GET "${commands}" ${i})
+
+    if(NOT entries STREQUAL "")
+      string(APPEND entries ",\n")
+    endif()
+
+    string(APPEND entries "${entry}")
   endif()
 endforeach()
 
-list(REMOVE_DUPLICATES files)
+# region-tidy runs every command a database has for a file; a file several targets build is
+# checked once, with its first.
+set(database "${BUILD_DIR}/region-tidy-database")
+file(WRITE "${database}/compile_commands.json" "[\n${entries}\n]\n")
 
 # region-tidy parses with the Clang it links, whose headers are where that clang has them; its
 # DLLs are beside it.
@@ -63,7 +74,7 @@ cmake_host_system_information(RESULT cores QUERY NUMBER_OF_LOGICAL_CORES)
 set(parse
   "--extra-arg=-resource-dir=${resource}"
   --extra-arg=-Wno-unknown-warning-option
-  -p "${BUILD_DIR}"
+  -p "${database}"
   -j "${cores}"
 )
 
