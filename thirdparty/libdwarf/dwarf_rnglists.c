@@ -709,31 +709,18 @@ _dwarf_which_rnglists_context(Dwarf_Debug dbg,
     return DW_DLV_ERROR;
 }
 
-void
-dwarf_dealloc_rnglists_head(Dwarf_Rnglists_Head h)
-{
-    Dwarf_Debug dbg = 0;
-
-    if (!h || !h->rh_dbg || h->rh_magic != RNGLISTS_MAGIC) {
-        return;
-    }
-    dbg = h->rh_dbg;
-    h->rh_magic = 0;
-    dwarf_dealloc(dbg,h,DW_DLA_RNGLISTS_HEAD);
-    return;
-}
-
-/*  Appends to singly-linked list.
-    Caller will eventually free as appropriate. */
+/*  Appends to singly-linked list. */
 static int
 alloc_rle_and_append_to_list(Dwarf_Debug dbg,
+    Arena *arena,
     Dwarf_Rnglists_Head rctx,
     Dwarf_Rnglists_Entry *e_out,
     Dwarf_Error *error)
 {
     Dwarf_Rnglists_Entry e = 0;
 
-    e = _dwarf_calloc(dbg, 1, sizeof(struct Dwarf_Rnglists_Entry_s));
+    e = _dwarf_arena_calloc(arena, 1,
+        sizeof(struct Dwarf_Rnglists_Entry_s));
     if (!e) {
         _dwarf_error_string(dbg, error, DW_DLE_ALLOC_FAIL,
             "DW_DLE_ALLOC_FAIL: Out of memory in "
@@ -755,13 +742,10 @@ alloc_rle_and_append_to_list(Dwarf_Debug dbg,
 
 /*  Read the group of rangelists entries, and
     finally build an array of Dwarf_Rnglists_Entry
-    records. Attach to rctx here.
-    Since on error the caller will destruct the rctx
-    and we ensure to attach allocations there
-    the caller will destruct the allocations here
-    in case we return DW_DLV_ERROR*/
+    records in arena. Attach to rctx here. */
 static int
 build_array_of_rle(Dwarf_Debug dbg,
+    Arena *arena,
     Dwarf_Rnglists_Head rhd,
     Dwarf_Error *error)
 {
@@ -798,7 +782,7 @@ build_array_of_rle(Dwarf_Debug dbg,
         if (res != DW_DLV_OK) {
             return res;
         }
-        res = alloc_rle_and_append_to_list(dbg,rhd,&e,error);
+        res = alloc_rle_and_append_to_list(dbg,arena,rhd,&e,error);
         if (res != DW_DLV_OK) {
             return res;
         }
@@ -941,7 +925,7 @@ build_array_of_rle(Dwarf_Debug dbg,
         Dwarf_Unsigned i = 0;
 
         /*  Creating an array of pointers. */
-        array = (Dwarf_Rnglists_Entry*)_dwarf_calloc(dbg,
+        array = _dwarf_arena_calloc(arena,
             rhd->rh_count, sizeof(Dwarf_Rnglists_Entry));
         if (!array) {
             _dwarf_error_string(dbg, error, DW_DLE_ALLOC_FAIL,
@@ -976,6 +960,7 @@ _dwarf_fill_in_rle_head(Dwarf_Debug dbg,
     /*  ctx is the context from the PRIMARY
         dbg, not necessarily for *this* dbg */
     Dwarf_CU_Context ctx,
+    Arena *arena,
     Dwarf_Rnglists_Head *head_out,
     Dwarf_Unsigned      *entries_count_out,
     Dwarf_Unsigned      *global_offset_of_rle_set,
@@ -1122,8 +1107,8 @@ _dwarf_fill_in_rle_head(Dwarf_Debug dbg,
     shead.rh_rlearea_offset = rle_global_offset;
     shead.rh_rlepointer = rle_global_offset +
         localdbg->de_debug_rnglists.dss_data;
-    lhead = (Dwarf_Rnglists_Head)
-        _dwarf_get_alloc(dbg,DW_DLA_RNGLISTS_HEAD,1);
+    lhead = _dwarf_arena_calloc(arena, 1,
+        sizeof(struct Dwarf_Rnglists_Head_s));
     if (!lhead) {
         _dwarf_error_string(dbg, error, DW_DLE_ALLOC_FAIL,
             "Allocating a Dwarf_Rnglists_Head struct fails"
@@ -1136,15 +1121,13 @@ _dwarf_fill_in_rle_head(Dwarf_Debug dbg,
         applicable. This is a bit delicate. */
     shead.rh_dbg = localdbg;
     *lhead = shead;
-    res = build_array_of_rle(localdbg,lhead,error);
+    res = build_array_of_rle(localdbg,arena,lhead,error);
     if (res != DW_DLV_OK) {
-        dwarf_dealloc(localdbg,lhead,DW_DLA_RNGLISTS_HEAD);
         return res;
     }
     if (global_offset_of_rle_set) {
         *global_offset_of_rle_set = rle_global_offset;
     }
-    /*  Caller needs the head pointer else there will be leaks. */
     *head_out = lhead;
     if (entries_count_out) {
         *entries_count_out = lhead->rh_count;
@@ -1171,6 +1154,7 @@ dwarf_rnglists_get_rle_head(
         at that index is the local offset of
         a specific rangelist entry set.  */
     Dwarf_Unsigned attr_val,
+    Arena *arena,
     Dwarf_Rnglists_Head *head_out,
     Dwarf_Unsigned      *entries_count_out,
     Dwarf_Unsigned      *global_offset_of_rle_set,
@@ -1211,6 +1195,7 @@ dwarf_rnglists_get_rle_head(
                 a specific rangelist entry set offset table.  */
             attr_val,
             ctx,
+            arena,
             head_out,
             entries_count_out,
             global_offset_of_rle_set,
@@ -1275,45 +1260,4 @@ dwarf_get_rnglists_entry_fields_a(
         *cooked2   = e->rle_cooked2;
     }
     return DW_DLV_OK;
-}
-
-/*  Deals with both fully and partially build head */
-static void
-_dwarf_free_rnglists_head(Dwarf_Rnglists_Head head)
-{
-    Dwarf_Debug dbg = head->rh_dbg;
-
-    if (head->rh_first) {
-        /* partially built head. */
-        /*  ASSERT: rh_rnglists is NULL */
-        Dwarf_Rnglists_Entry cur = head->rh_first;
-        Dwarf_Rnglists_Entry next = 0;
-
-        for ( ; cur ; cur = next) {
-            next = cur->rle_next;
-            _dwarf_free(dbg, cur);
-        }
-        head->rh_first = 0;
-        head->rh_last = 0;
-        head->rh_count = 0;
-    } else {
-        /*  ASSERT: rh_first and rh_last are NULL */
-        /* fully built head. */
-        Dwarf_Unsigned i = 0;
-
-        /* Deal with the array form. */
-        for ( ; i < head->rh_count; ++i) {
-            _dwarf_free(dbg, head->rh_rnglists[i]);
-        }
-        _dwarf_free(dbg, head->rh_rnglists);
-        head->rh_rnglists = 0;
-    }
-}
-
-void
-_dwarf_rnglists_head_destructor(void *head)
-{
-    Dwarf_Rnglists_Head h = head;
-
-    _dwarf_free_rnglists_head(h);
 }

@@ -158,6 +158,7 @@ static char nbuf[300];
 
 static int
 ret_simple_full_path(Dwarf_Debug dbg,
+    Arena *arena,
     char *file_name,
     char ** name_ptr_out,
     Dwarf_Error *error)
@@ -177,8 +178,7 @@ ret_simple_full_path(Dwarf_Debug dbg,
     _dwarf_pathjoinl(&targ,&nxt);
     mstr= dwarfstring_string(&targ);
     mlen = dwarfstring_strlen(&targ) +1;
-    tmp = (char *) _dwarf_get_alloc(dbg, DW_DLA_STRING,
-        (Dwarf_Unsigned)mlen);
+    tmp = _dwarf_arena_calloc(arena, 1, mlen);
     if (tmp) {
         _dwarf_safe_strcpy(tmp,mlen, mstr,mlen-1);
         *name_ptr_out = tmp;
@@ -231,18 +231,7 @@ _dwarf_dirno_string(Dwarf_Line_Context line_context,
     return;
 }
 
-/*  With this routine we ensure the file full path
-    is calculated identically for
-    dwarf_srcfiles() and _dwarf_filename()
-
-    As of March 14 2020 this *always*
-    does an allocation for the string. dwarf_dealloc
-    is crucial to do no matter what.
-    So we have consistency.
-
-    dwarf_finish() will do the dealloc if nothing else does.
-    Unless the calling application did the call
-    dwarf_set_de_alloc_flag(0).
+/*  The full path of a file, in arena, for dwarf_srcfiles().
 
     The treatment of DWARF5 differs from DWARF < 5
     as the line table header in DW5 lists the
@@ -252,6 +241,7 @@ _dwarf_dirno_string(Dwarf_Line_Context line_context,
 */
 static int
 create_fullest_file_path(Dwarf_Debug dbg,
+    Arena *arena,
     Dwarf_File_Entry fe,
     Dwarf_Line_Context line_context,
     char ** name_ptr_out,
@@ -274,6 +264,7 @@ create_fullest_file_path(Dwarf_Debug dbg,
         int res = 0;
 
         res = ret_simple_full_path(dbg,
+            arena,
             file_name,
             name_ptr_out,
             error);
@@ -377,8 +368,7 @@ create_fullest_file_path(Dwarf_Debug dbg,
         {
             char *mname = dwarfstring_string(&targ);
             size_t mlen = dwarfstring_strlen(&targ)+1;
-            full_name = (char *) _dwarf_get_alloc(dbg, DW_DLA_STRING,
-                (Dwarf_Unsigned)mlen);
+            full_name = _dwarf_arena_calloc(arena, 1, mlen);
             if (!full_name) {
                 dwarfstring_destructor(&targ);
                 dwarfstring_destructor(&incdir);
@@ -451,6 +441,7 @@ report_bogus_stmt_list_form(Dwarf_Debug dbg,
 */
 int
 dwarf_srcfiles(Dwarf_Die die,
+    Arena *arena,
     char ***srcfiles,
     Dwarf_Signed * srcfilecount,
     Dwarf_Error * error)
@@ -504,32 +495,31 @@ dwarf_srcfiles(Dwarf_Die die,
     context = die->di_cu_context;
     dbg = context->cc_dbg;
 
-    resattr = dwarf_attr(die, DW_AT_stmt_list,
+    SCRATCH(scratch);
+    /*  If it cannot begin, the allocations from it fail. */
+    (void)scratch_begin(&arena, 1, &scratch);
+    resattr = dwarf_attr(die, DW_AT_stmt_list, scratch.arena,
         &stmt_list_attr, error);
     if (resattr != DW_DLV_OK) {
         return resattr;
     }
 
     if (dbg->de_debug_line.dss_index == 0) {
-        dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
         _dwarf_error(dbg, error, DW_DLE_DEBUG_LINE_NULL);
         return DW_DLV_ERROR;
     }
 
     res = _dwarf_load_section(dbg, &dbg->de_debug_line,error);
     if (res != DW_DLV_OK) {
-        dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
         return res;
     }
     if (!dbg->de_debug_line.dss_size) {
-        dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
         return DW_DLV_NO_ENTRY;
     }
     section_start = dbg->de_debug_line.dss_data;
 
     lres = dwarf_whatform(stmt_list_attr,&attrform,error);
     if (lres != DW_DLV_OK) {
-        dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
         return lres;
     }
     if (attrform == DW_FORM_addr) {
@@ -542,7 +532,6 @@ dwarf_srcfiles(Dwarf_Die die,
             if (lres == DW_DLV_ERROR) {
                 report_bogus_stmt_list_form(dbg,
                     attrform,error);
-                dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
             }
             return lres;
         }
@@ -553,19 +542,16 @@ dwarf_srcfiles(Dwarf_Die die,
         attrform != DW_FORM_GNU_ref_alt) {
         report_bogus_stmt_list_form(dbg,
             attrform,error);
-        dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
         return DW_DLV_ERROR;
     } else {
         /* standard setup. */
         lres = dwarf_global_formref(stmt_list_attr,
             &line_offset, error);
         if (lres != DW_DLV_OK) {
-            dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
             return lres;
         }
     }
     if (line_offset >= dbg->de_debug_line.dss_size) {
-        dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
         _dwarf_error(dbg, error, DW_DLE_LINE_OFFSET_BAD);
         return DW_DLV_ERROR;
     }
@@ -576,19 +562,15 @@ dwarf_srcfiles(Dwarf_Die die,
         int resl = _dwarf_get_fission_addition_die(die, DW_SECT_LINE,
             &fission_offset,&fission_size,error);
         if (resl != DW_DLV_OK) {
-            dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
             return resl;
         }
         line_ptr += fission_offset;
         if (line_ptr > dbg->de_debug_line.dss_data +
             dbg->de_debug_line.dss_size) {
-            dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
             _dwarf_error(dbg, error, DW_DLE_FISSION_ADDITION_ERROR);
             return DW_DLV_ERROR;
         }
     }
-    dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
-    stmt_list_attr = 0;
 
     resattr = _dwarf_internal_get_die_comp_dir(die, &const_comp_dir,
         &const_comp_name,error);
@@ -654,17 +636,15 @@ dwarf_srcfiles(Dwarf_Die die,
             char *name_out = 0;
 
             fe = fe2;
-            sres = create_fullest_file_path(dbg,fe,line_context,
+            sres = create_fullest_file_path(dbg,arena,fe,line_context,
                 &name_out,error);
             if (sres != DW_DLV_OK) {
                 dwarf_dealloc(dbg, line_context, DW_DLA_LINE_CONTEXT);
-                /* This can leak some strings */
                 return sres;
             }
-            curr_chain =
-                (Dwarf_Chain) _dwarf_get_alloc(dbg, DW_DLA_CHAIN, 1);
+            curr_chain = _dwarf_arena_calloc(scratch.arena, 1,
+                sizeof(struct Dwarf_Chain_s));
             if (curr_chain == NULL) {
-                dwarf_dealloc(dbg,name_out,DW_DLA_STRING);
                 dwarf_dealloc(dbg, line_context, DW_DLA_LINE_CONTEXT);
                 _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                 return DW_DLV_ERROR;
@@ -689,9 +669,8 @@ dwarf_srcfiles(Dwarf_Die die,
         return DW_DLV_NO_ENTRY;
     }
 
-    ret_files = (char **)
-        _dwarf_get_alloc(dbg, DW_DLA_LIST,
-        line_context->lc_file_entry_count);
+    ret_files = _dwarf_arena_calloc(arena,
+        line_context->lc_file_entry_count, sizeof(char *));
     if (ret_files == NULL) {
         dwarf_dealloc(dbg, line_context, DW_DLA_LINE_CONTEXT);
         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
@@ -700,17 +679,9 @@ dwarf_srcfiles(Dwarf_Die die,
 
     curr_chain = head_chain;
     for (i = 0; i < line_context->lc_file_entry_count; i++) {
-        Dwarf_Chain prev = 0;
         *(ret_files + i) = curr_chain->ch_item;
-        curr_chain->ch_item = 0;
-        prev = curr_chain;
         curr_chain = curr_chain->ch_next;
-        dwarf_dealloc(dbg, prev, DW_DLA_CHAIN);
     }
-    /*  Our chain is not recorded in the line_context so
-        the line_context destructor will not destroy our
-        list of strings or our strings.
-        Our caller has to do the deallocations.  */
     {
         Dwarf_Signed srccount =
             (Dwarf_Signed)line_context->lc_file_entry_count;
@@ -822,19 +793,20 @@ _dwarf_internal_srclines(Dwarf_Die die,
     }
 
     address_size = (Dwarf_Half)_dwarf_get_address_size(dbg, die);
-    resattr = dwarf_attr(die, DW_AT_stmt_list, &stmt_list_attr,
-        error);
+    SCRATCH(scratch);
+    /*  If it cannot begin, the allocations from it fail. */
+    (void)scratch_begin(NULL, 0, &scratch);
+    resattr = dwarf_attr(die, DW_AT_stmt_list, scratch.arena,
+        &stmt_list_attr, error);
     if (resattr != DW_DLV_OK) {
         return resattr;
     }
     lres = dwarf_global_formref(stmt_list_attr, &line_offset, error);
     if (lres != DW_DLV_OK) {
-        dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
         return lres;
     }
 
     if (line_offset >= dbg->de_debug_line.dss_size) {
-        dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
         _dwarf_error(dbg, error, DW_DLE_LINE_OFFSET_BAD);
         return DW_DLV_ERROR;
     }
@@ -846,7 +818,6 @@ _dwarf_internal_srclines(Dwarf_Die die,
         int resf = _dwarf_get_fission_addition_die(die, DW_SECT_LINE,
             &fission_offset,&fission_size,error);
         if (resf != DW_DLV_OK) {
-            dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
             return resf;
         }
 
@@ -856,7 +827,6 @@ _dwarf_internal_srclines(Dwarf_Die die,
             line_ptr += fission_offset;
         }
         if (line_ptr > section_end) {
-            dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
             _dwarf_error_string(dbg, error,
                 DW_DLE_FISSION_ADDITION_ERROR,
                 "DW_DLE_FISSION_ADDITION_ERROR: "
@@ -871,7 +841,6 @@ _dwarf_internal_srclines(Dwarf_Die die,
     section_end = section_start  +dbg->de_debug_line.dss_size;
     orig_line_ptr = section_start + line_offset + fission_offset;
     line_ptr = orig_line_ptr;
-    dwarf_dealloc(dbg, stmt_list_attr, DW_DLA_ATTR);
     if ((line_offset + fission_offset) >
         dbg->de_debug_line.dss_size) {
         _dwarf_error(dbg, error, DW_DLE_LINE_OFFSET_BAD);

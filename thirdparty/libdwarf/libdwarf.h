@@ -544,6 +544,10 @@ typedef struct Dwarf_Section_s*    Dwarf_Section;
     Used to reference a DWARF Debugging Information Entry.
 */
 typedef struct Dwarf_Die_s*        Dwarf_Die;
+/*  The functions that hand out DIEs, attributes, range lists and
+    file lists put them in an arena the caller gives (base/arena.h),
+    and nothing frees them one by one. */
+struct Arena;
 
 /*! @typedef Dwarf_Debug_Addr_Table
     Used to reference a table in section .debug_addr
@@ -1729,6 +1733,7 @@ DW_API int dwarf_next_cu_header_d(Dwarf_Debug dw_dbg,
 DW_API int dwarf_siblingof_b(Dwarf_Debug dw_dbg,
     Dwarf_Die    dw_die,
     Dwarf_Bool   dw_is_info,
+    struct Arena *dw_arena,
     Dwarf_Die   *dw_return_siblingdie,
     Dwarf_Error *dw_error);
 
@@ -1792,17 +1797,9 @@ DW_API int dwarf_siblingof_b(Dwarf_Debug dw_dbg,
 */
 
 DW_API int dwarf_child(Dwarf_Die dw_die,
+    struct Arena *dw_arena,
     Dwarf_Die*    dw_return_childdie,
     Dwarf_Error*  dw_error);
-
-/*! @brief Deallocate (free) a DIE.
-    @param dw_die
-    Frees (deallocs) memory associated with this Dwarf_Die.
-
-    DIEs not freed explicitly will be freed by
-    dwarf_finish().
-*/
-DW_API void dwarf_dealloc_die( Dwarf_Die dw_die);
 
 /*! @brief Return DIE given global (not CU-relative) offset.
 
@@ -1837,6 +1834,7 @@ DW_API void dwarf_dealloc_die( Dwarf_Die dw_die);
 DW_API int dwarf_offdie_b(Dwarf_Debug dw_dbg,
     Dwarf_Off        dw_offset,
     Dwarf_Bool       dw_is_info,
+    struct Arena    *dw_arena,
     Dwarf_Die*       dw_return_die,
     Dwarf_Error*     dw_error);
 
@@ -1927,6 +1925,7 @@ DW_API int dwarf_die_CU_offset(Dwarf_Die dw_die,
 */
 DW_API int dwarf_attr(Dwarf_Die dw_die,
     Dwarf_Half        dw_attrnum,
+    struct Arena    * dw_arena,
     Dwarf_Attribute * dw_returned_attr,
     Dwarf_Error*      dw_error);
 
@@ -2257,6 +2256,7 @@ DW_API int dwarf_lvn_name_direct(Dwarf_Unsigned dw_lv_lang,
     @see example8
 */
 DW_API int dwarf_attrlist(Dwarf_Die dw_die,
+    struct Arena *    dw_arena,
     Dwarf_Attribute** dw_attrbuf,
     Dwarf_Signed * dw_attrcount,
     Dwarf_Error*   dw_error);
@@ -2478,12 +2478,6 @@ DW_API enum Dwarf_Form_Class dwarf_get_form_class(
     Dwarf_Half dw_offset_size,
     Dwarf_Half dw_form);
 
-/*! @brief Dealloc a Dwarf_Attribute
-    When this call returns the dw_attr is a stale pointer.
-    @param dw_attr
-    The attribute to dealloc.
-*/
-DW_API void dwarf_dealloc_attribute(Dwarf_Attribute dw_attr);
 
 /*! @} endgroup attrform */
 
@@ -2563,6 +2557,7 @@ DW_API void dwarf_dealloc_attribute(Dwarf_Attribute dw_attr);
 
 */
 DW_API int dwarf_srcfiles(Dwarf_Die dw_cu_die,
+    struct Arena * dw_arena,
     char       *** dw_srcfiles,
     Dwarf_Signed * dw_filecount,
     Dwarf_Error  * dw_error);
@@ -2829,23 +2824,11 @@ DW_API int dwarf_get_ranges_b(Dwarf_Debug dw_dbg,
     Dwarf_Off        dw_rangesoffset,
     Dwarf_Die        dw_die,
     Dwarf_Off *      dw_return_realoffset,
+    struct Arena *   dw_arena,
     Dwarf_Ranges **  dw_rangesbuf,
     Dwarf_Signed *   dw_rangecount,
     Dwarf_Unsigned * dw_bytecount,
     Dwarf_Error *    dw_error);
-
-/*! @brief Dealloc the array dw_rangesbuf
-
-    @param dw_dbg
-    The Dwarf_Debug of interest.
-    @param dw_rangesbuf
-    The dw_rangesbuf pointer returned by dwarf_get_ranges_b
-    @param dw_rangecount
-    The dw_rangecount returned by dwarf_get_ranges_b
-*/
-DW_API void dwarf_dealloc_ranges(Dwarf_Debug dw_dbg,
-    Dwarf_Ranges * dw_rangesbuf,
-    Dwarf_Signed   dw_rangecount);
 
 /*! @} endgroup ranges */
 
@@ -2895,6 +2878,7 @@ DW_API void dwarf_dealloc_ranges(Dwarf_Debug dw_dbg,
 DW_API int dwarf_rnglists_get_rle_head(Dwarf_Attribute dw_attr,
     Dwarf_Half            dw_theform,
     Dwarf_Unsigned        dw_index_or_offset_value,
+    struct Arena *        dw_arena,
     Dwarf_Rnglists_Head * dw_head_out,
     Dwarf_Unsigned *      dw_count_of_entries_in_head,
     Dwarf_Unsigned *      dw_global_offset_of_rle_set,
@@ -2953,15 +2937,6 @@ DW_API int dwarf_get_rnglists_entry_fields_a(
     Dwarf_Unsigned * dw_cooked1,
     Dwarf_Unsigned * dw_cooked2,
     Dwarf_Error *    dw_error);
-
-/*! @brief Dealloc a Dwarf_Rnglists_Head
-
-    @param dw_head
-    dealloc all the memory associated with dw_head.
-    The caller should then immediately set
-    the pointer to zero/NULL as it is stale.
-*/
-DW_API void dwarf_dealloc_rnglists_head(Dwarf_Rnglists_Head dw_head);
 
 /*! @brief Loads all .debug_rnglists headers.
 

@@ -132,21 +132,9 @@ dwarf_tag(Dwarf_Die die, Dwarf_Half *tag, Dwarf_Error *error)
     return DW_DLV_OK;
 }
 
-static void
-empty_local_attrlist(Dwarf_Debug dbg,
-    Dwarf_Attribute attr)
-{
-    Dwarf_Attribute cur = 0;
-    Dwarf_Attribute next = 0;
-
-    for (cur = attr; cur ; cur = next) {
-        next = cur->ar_next;
-        dwarf_dealloc(dbg,cur,DW_DLA_ATTR);
-    }
-}
-
 int
 dwarf_attrlist(Dwarf_Die die,
+    Arena *arena,
     Dwarf_Attribute **attrbuf,
     Dwarf_Signed     *attrcnt, Dwarf_Error *error)
 {
@@ -245,7 +233,6 @@ dwarf_attrlist(Dwarf_Die die,
         attr =  abbrev_list->abl_attr[i];
         attr_form =  abbrev_list->abl_form[i];
         if (attr > DW_AT_hi_user) {
-            empty_local_attrlist(dbg,head_attr);
             _dwarf_error(dbg, error,DW_DLE_ATTR_CORRUPT);
             return DW_DLV_ERROR;
         }
@@ -253,7 +240,6 @@ dwarf_attrlist(Dwarf_Die die,
             implicit_const = abbrev_list->abl_implicit_const[i];
         }
         if (!_dwarf_valid_form_we_know(attr_form,attr)) {
-            empty_local_attrlist(dbg,head_attr);
             _dwarf_error(dbg, error, DW_DLE_UNKNOWN_FORM);
             return DW_DLV_ERROR;
         }
@@ -264,7 +250,6 @@ dwarf_attrlist(Dwarf_Die die,
             if (_dwarf_reference_outside_section(die,
                 (Dwarf_Small*) info_ptr,
                 ((Dwarf_Small*) info_ptr )+1)) {
-                empty_local_attrlist(dbg,head_attr);
                 _dwarf_error_string(dbg, error,
                     DW_DLE_ATTR_OUTSIDE_SECTION,
                     "DW_DLE_ATTR_OUTSIDE_SECTION: "
@@ -276,7 +261,6 @@ dwarf_attrlist(Dwarf_Die die,
             ires = _dwarf_leb128_uword_wrapper(dbg,
                 &info_ptr,die_info_end,&utmp6,error);
             if (ires != DW_DLV_OK) {
-                empty_local_attrlist(dbg,head_attr);
                 _dwarf_error_string(dbg, error,
                     DW_DLE_ATTR_OUTSIDE_SECTION,
                     "DW_DLE_ATTR_OUTSIDE_SECTION: "
@@ -286,7 +270,6 @@ dwarf_attrlist(Dwarf_Die die,
             }
             attr_form = (Dwarf_Half) utmp6;
             if (attr_form == DW_FORM_implicit_const) {
-                empty_local_attrlist(dbg,head_attr);
                 _dwarf_error_string(dbg, error,
                     DW_DLE_ATTR_OUTSIDE_SECTION,
                     "DW_DLE_ATTR_OUTSIDE_SECTION: "
@@ -305,7 +288,6 @@ dwarf_attrlist(Dwarf_Die die,
                 _dwarf_error_string(dbg, error,
                     DW_DLE_UNKNOWN_FORM,
                     dwarfstring_string(&m));
-                empty_local_attrlist(dbg,head_attr);
                 return DW_DLV_ERROR;
             }
             newattr_form = (Dwarf_Half)attr_form;
@@ -314,10 +296,9 @@ dwarf_attrlist(Dwarf_Die die,
         if (attr) {
             Dwarf_Attribute new_attr = 0;
 
-            new_attr = (Dwarf_Attribute)
-                _dwarf_get_alloc(dbg, DW_DLA_ATTR, 1);
+            new_attr = _dwarf_arena_calloc(arena, 1,
+                sizeof(struct Dwarf_Attribute_s));
             if (!new_attr) {
-                empty_local_attrlist(dbg,head_attr);
                 _dwarf_error_string(dbg, error, DW_DLE_ALLOC_FAIL,
                     "DW_DLE_ALLOC_FAIL: attempting to allocate"
                     " a Dwarf_Attribute record");
@@ -340,8 +321,6 @@ dwarf_attrlist(Dwarf_Die die,
                 _dwarf_reference_outside_section(die,
                 (Dwarf_Small*) info_ptr,
                 ((Dwarf_Small*) info_ptr )+1)) {
-                dwarf_dealloc_attribute(new_attr);
-                empty_local_attrlist(dbg,head_attr);
                 _dwarf_error_string(dbg, error,
                     DW_DLE_ATTR_OUTSIDE_SECTION,
                     "DW_DLE_ATTR_OUTSIDE_SECTION: "
@@ -368,8 +347,6 @@ dwarf_attrlist(Dwarf_Die die,
                     die_info_end,
                     error);
                 if (vres!= DW_DLV_OK) {
-                    dwarf_dealloc_attribute(new_attr);
-                    empty_local_attrlist(dbg,head_attr);
                     return vres;
                 }
                 info_ptr += sov;
@@ -389,10 +366,9 @@ dwarf_attrlist(Dwarf_Die die,
     {
         Dwarf_Attribute *attr_ptr = 0;
 
-        attr_ptr = (Dwarf_Attribute *)
-            _dwarf_get_alloc(dbg, DW_DLA_LIST, attr_count);
+        attr_ptr = _dwarf_arena_calloc(arena, attr_count,
+            sizeof(Dwarf_Attribute));
         if (attr_ptr == NULL) {
-            empty_local_attrlist(dbg,head_attr);
             _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
             return DW_DLV_ERROR;
         }
@@ -624,8 +600,10 @@ dwarf_die_text(Dwarf_Die die,
     Dwarf_Error lerr = 0;
 
     CHECK_DIE(die, DW_DLV_ERROR);
-
-    res = dwarf_attr(die,attrnum,&attr,&lerr);
+    SCRATCH(scratch);
+    /*  If it cannot begin, the allocations from it fail. */
+    (void)scratch_begin(NULL, 0, &scratch);
+    res = dwarf_attr(die,attrnum,scratch.arena,&attr,&lerr);
     dbg = die->di_cu_context->cc_dbg;
     if (res == DW_DLV_ERROR) {
         dwarf_dealloc_error(dbg,lerr);
@@ -635,8 +613,6 @@ dwarf_die_text(Dwarf_Die die,
         return res;
     }
     res = dwarf_formstring(attr,ret_name,error);
-    dwarf_dealloc(dbg,attr, DW_DLA_ATTR);
-    attr = 0;
     return res;
 }
 
@@ -651,6 +627,7 @@ dwarf_diename(Dwarf_Die die,
 int
 dwarf_attr(Dwarf_Die die,
     Dwarf_Half attr,
+    Arena *arena,
     Dwarf_Attribute *ret_attr, Dwarf_Error *error)
 {
     Dwarf_Half attr_form = 0;
@@ -703,7 +680,8 @@ dwarf_attr(Dwarf_Die die,
         return res;
     }
 
-    attrib = (Dwarf_Attribute) _dwarf_get_alloc(dbg, DW_DLA_ATTR, 1);
+    attrib = _dwarf_arena_calloc(arena, 1,
+        sizeof(struct Dwarf_Attribute_s));
     if (!attrib) {
         _dwarf_error_string(dbg, error, DW_DLE_ALLOC_FAIL,
             "DW_DLE_ALLOC_FAIL allocating a single Dwarf_Attribute"

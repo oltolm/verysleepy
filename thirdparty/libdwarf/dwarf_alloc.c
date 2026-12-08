@@ -100,20 +100,15 @@ struct Dwarf_Error_s _dwarf_failsafe_error = {
 static const
 struct ial_s alloc_instance_basics[ALLOC_AREA_INDEX_TABLE_MAX] = {
     [DW_DLA_STRING] = {1, MULTIPLY_CT, 0, 0},
-    [DW_DLA_DIE] = {sizeof(struct Dwarf_Die_s), MULTIPLY_NO, 0, 0},
     [DW_DLA_LINE] = {sizeof(struct Dwarf_Line_s), MULTIPLY_NO, 0, 0},
-    [DW_DLA_ATTR] = {sizeof(struct Dwarf_Attribute_s), MULTIPLY_NO, 0, 0},
     [DW_DLA_ERROR] = {sizeof(struct Dwarf_Error_s), MULTIPLY_NO, 0, 0},
     [DW_DLA_LIST] = {sizeof(Dwarf_Ptr), MULTIPLY_CT, 0, 0},
-    [DW_DLA_RANGES] = {sizeof(Dwarf_Ranges), MULTIPLY_CT, 0, 0},
     [DW_DLA_CHAIN] = {sizeof(struct Dwarf_Chain_s), MULTIPLY_NO, 0, 0},
     [DW_DLA_CU_CONTEXT] = {sizeof(struct Dwarf_CU_Context_s),
         MULTIPLY_NO, 0, 0},
     [DW_DLA_LINE_CONTEXT] = {sizeof(struct Dwarf_Line_Context_s),
         MULTIPLY_NO, _dwarf_line_context_constructor,
         _dwarf_line_context_destructor},
-    [DW_DLA_RNGLISTS_HEAD] = {sizeof(struct Dwarf_Rnglists_Head_s),
-        MULTIPLY_NO, 0, _dwarf_rnglists_head_destructor},
     [DW_DLA_XU_INDEX] = {sizeof(struct Dwarf_Xu_Index_Header_s),
         MULTIPLY_NO, 0, 0},
 };
@@ -357,37 +352,6 @@ void
 dwarf_dealloc_error(Dwarf_Debug dbg, Dwarf_Error err)
 {
     dwarf_dealloc(dbg,err,DW_DLA_ERROR);
-}
-void
-dwarf_dealloc_die( Dwarf_Die die)
-{
-    Dwarf_Debug dbg = 0;
-    Dwarf_CU_Context context = 0;
-
-    if (!die) {
-        return;
-    }
-    context = die->di_cu_context;
-    if (!context) {
-        return;
-    }
-    dbg = context->cc_dbg;
-    if (IS_INVALID_DBG(dbg)) {
-        return;
-    }
-    dwarf_dealloc(dbg,die,DW_DLA_DIE);
-}
-
-void
-dwarf_dealloc_attribute(Dwarf_Attribute attr)
-{
-    Dwarf_Debug dbg = 0;
-
-    if (!attr) {
-        return;
-    }
-    dbg = attr->ar_dbg;
-    dwarf_dealloc(dbg,attr,DW_DLA_ATTR);
 }
 
 /*  Runs the destructor of space, which _dwarf_get_alloc() gave out,

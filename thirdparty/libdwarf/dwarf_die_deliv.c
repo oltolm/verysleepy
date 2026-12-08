@@ -61,6 +61,7 @@ static void assign_correct_unit_type(Dwarf_CU_Context cu_context);
 static int find_cu_die_base_fields(Dwarf_Debug dbg,
     Dwarf_CU_Context cucon,
     Dwarf_Die        cudie,
+    Arena           *scratch,
     Dwarf_Bool *bad_pc_form,
     Dwarf_Error     *error);
 
@@ -68,6 +69,7 @@ static int _dwarf_siblingof_internal(Dwarf_Debug dbg,
     Dwarf_Die die,
     Dwarf_CU_Context context,
     Dwarf_Bool is_info,
+    Arena *arena,
     Dwarf_Die * caller_ret_die, Dwarf_Error * error);
 
 /*  see cuandunit.txt for an overview of the
@@ -508,15 +510,10 @@ fill_in_dwp_offsets_if_present(Dwarf_Debug dbg,
     return DW_DLV_OK;
 }
 
-/*  If returning DW_DLV_OK this will
-    push the cudie pointer back up through
-    local_cudie_return if local_cudie_return
-    is non-null. */
 static int
 finish_cu_context_via_cudie_inner(
     Dwarf_Debug dbg,
     Dwarf_CU_Context cu_context,
-    Dwarf_Die *local_cudie_return,
     Dwarf_Error *error)
 {
     /*  DW4: Look for DW_AT_dwo_id and
@@ -527,7 +524,10 @@ finish_cu_context_via_cudie_inner(
         any other base values. */
     Dwarf_Die cudie = 0;
     int resdwo = 0;
+    SCRATCH(scratch);
 
+    /*  If it cannot begin, the allocations from it fail. */
+    (void)scratch_begin(NULL, 0, &scratch);
     /*  Must call the internal siblingof so
         we do not depend on the dbg...de_cu_context
         used by and for dwarf_cu_header_* calls.
@@ -535,6 +535,7 @@ finish_cu_context_via_cudie_inner(
     resdwo = _dwarf_siblingof_internal(dbg,NULL,
         cu_context,
         cu_context->cc_is_info,
+        scratch.arena,
         &cudie, error);
     if (resdwo == DW_DLV_OK) {
         Dwarf_Half cutag = 0;
@@ -542,17 +543,12 @@ finish_cu_context_via_cudie_inner(
         int resdwob = 0;
         resdwob = find_cu_die_base_fields(dbg,
             cu_context,
-            cudie, &bad_pc_form,
+            cudie, scratch.arena, &bad_pc_form,
             error);
         if (resdwob == DW_DLV_NO_ENTRY) {
             /*  The CU die has no children or has
                 some other issue like DW_FORM_ref_addr
                 on a low or high pc attribute. (Metrowerks) */
-            if (local_cudie_return) {
-                *local_cudie_return = cudie;
-            } else {
-                dwarf_dealloc_die(cudie);
-            }
             if (!bad_pc_form) {
                 cu_context->cc_cu_die_has_children = FALSE;
             }
@@ -560,18 +556,11 @@ finish_cu_context_via_cudie_inner(
         }
         if (resdwob == DW_DLV_ERROR) {
             /*  Not applicable or an error */
-            dwarf_dealloc_die(cudie);
-            cudie = 0;
             return resdwob;
         }
         resdwob = dwarf_tag(cudie,&cutag,error);
         if (resdwob == DW_DLV_OK) {
             cu_context->cc_cu_die_tag = cutag;
-        }
-        if (local_cudie_return) {
-            *local_cudie_return = cudie;
-        } else {
-            dwarf_dealloc_die(cudie);
         }
         return resdwob;
     }
@@ -948,7 +937,6 @@ dwarf_next_cu_header_d(Dwarf_Debug dbg,
 
     res = _dwarf_next_cu_header_internal(dbg,
         is_info,
-        NULL,
         cu_header_length,
         version_stamp,
         abbrev_offset,
@@ -962,19 +950,6 @@ dwarf_next_cu_header_d(Dwarf_Debug dbg,
         header_cu_type,
         error);
     return res;
-}
-
-static void
-local_attrlist_dealloc(Dwarf_Debug dbg,
-    Dwarf_Signed atcount,
-    Dwarf_Attribute *alist)
-{
-    Dwarf_Signed i = 0;
-
-    for ( ; i < atcount; ++i) {
-        dwarf_dealloc(dbg,alist[i],DW_DLA_ATTR);
-    }
-    dwarf_dealloc(dbg,alist,DW_DLA_LIST);
 }
 
 static int
@@ -1106,6 +1081,7 @@ static int
 find_cu_die_base_fields(Dwarf_Debug dbg,
     Dwarf_CU_Context cucon,
     Dwarf_Die cudie,
+    Arena *scratch,
     Dwarf_Bool *bad_pc_form,
     Dwarf_Error*    error)
 {
@@ -1121,7 +1097,7 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
 
     cu_context = cudie->di_cu_context;
     version_stamp = cu_context->cc_version_stamp;
-    alres = dwarf_attrlist(cudie, &alist,
+    alres = dwarf_attrlist(cudie, scratch, &alist,
         &atcount,error);
     if (alres != DW_DLV_OK) {
         /* Something is badly wrong. No attrlist! */
@@ -1181,7 +1157,6 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
                 if (lres == DW_DLV_OK) {
                     cucon->cc_language_name = (Dwarf_Half)uval;
                 } else {
-                    local_attrlist_dealloc(dbg,atcount,alist);
                     return lres;
                 }
                 if (cucon->cc_have_language_version) {
@@ -1205,7 +1180,6 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
                     cucon->cc_language_version = uval;
                     cucon->cc_have_language_version = TRUE;
                 } else {
-                    local_attrlist_dealloc(dbg,atcount,alist);
                     return lres;
                 }
                 if (cucon->cc_language_name) {
@@ -1230,7 +1204,6 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
                 int sres = 0;
                 if (version_stamp < DW_CU_VERSION4) {
                     /* Not supposed to happen. */
-                    local_attrlist_dealloc(dbg,atcount,alist);
                     _dwarf_error(dbg,error,
                         DW_DLE_IMPROPER_DWO_ID);
                     return DW_DLV_ERROR;
@@ -1245,7 +1218,6 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
                     }
                 } else {
                     /* Something is badly wrong. */
-                    local_attrlist_dealloc(dbg,atcount,alist);
                     return sres;
                 }
                     /* Something is badly wrong. */
@@ -1285,7 +1257,6 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
                     &is_info,
                     error);
                 if (res != DW_DLV_OK) {
-                    local_attrlist_dealloc(dbg,atcount,alist);
                     return res;
                 }
                 break;
@@ -1305,7 +1276,6 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
                 if (udres == DW_DLV_OK) {
                     cucon->cc_str_offsets_array_offset_present = TRUE;
                 } else {
-                    local_attrlist_dealloc(dbg,atcount,alist);
                     /* Something is badly wrong. */
                     return udres;
                 }
@@ -1326,7 +1296,6 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
                     cucon->cc_loclists_base_present = TRUE;
                     cucon->cc_loclists_base_via_at = TRUE;
                 } else {
-                    local_attrlist_dealloc(dbg,atcount,alist);
                     /* Something is badly wrong. */
                     return udres;
                 }
@@ -1356,7 +1325,6 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
                         cucon->cc_addr_base_offset_present = TRUE;
                     }
                 } else {
-                    local_attrlist_dealloc(dbg,atcount,alist);
                     /* Something is badly wrong. */
                     return udres;
                 }
@@ -1394,7 +1362,6 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
                 if (udres == DW_DLV_OK) {
                     cucon->cc_ranges_base_present = TRUE;
                 } else {
-                    local_attrlist_dealloc(dbg,atcount,alist);
                     /* Something is badly wrong. */
                     return udres;
                 }
@@ -1413,7 +1380,6 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
                     cucon->cc_rnglists_base_present = TRUE;
                     cucon->cc_rnglists_base_via_at = TRUE;
                 } else {
-                    local_attrlist_dealloc(dbg,atcount,alist);
                     /* Something is badly wrong. */
                     return udres;
                 }
@@ -1428,7 +1394,6 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
                 dnres = dwarf_formstring(attr,
                     &cucon->cc_dwo_name,error);
                 if (dnres != DW_DLV_OK) {
-                    local_attrlist_dealloc(dbg,atcount,alist);
                     return dnres;
                 }
                 cucon->cc_dwo_name_present = TRUE;
@@ -1461,7 +1426,6 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
             attr,at_addr_base_attrnum, cucon,
             bad_pc_form,error);
         if (battr != DW_DLV_OK) {
-            local_attrlist_dealloc(dbg,atcount,alist);
             /* Something is wrong */
             _dwarf_set_children_flag(cucon,cudie);
             return battr;
@@ -1475,14 +1439,12 @@ find_cu_die_base_fields(Dwarf_Debug dbg,
             attr,at_addr_base_attrnum, cucon,
             bad_pc_form,error);
         if (battr != DW_DLV_OK) {
-            local_attrlist_dealloc(dbg,atcount,alist);
             /*  Something is wrong, possibly
                 erroneous Macrowerks compiler. */
             _dwarf_set_children_flag(cucon,cudie);
             return battr;
         }
     }
-    local_attrlist_dealloc(dbg,atcount,alist);
     alist = 0;
     atcount = 0;
     _dwarf_set_children_flag(cucon,cudie);
@@ -1515,14 +1477,10 @@ assign_correct_unit_type(Dwarf_CU_Context cu_context)
     }
 }
 
-/*  If local_cudie_return non-null, and returning DW_DLV_OK,
-    then we return a valid CU_DIE through
-    local_cudie_return. */
 static int
 finish_up_cu_context_from_cudie(Dwarf_Debug dbg,
     Dwarf_Unsigned offset,
     Dwarf_CU_Context cu_context,
-    Dwarf_Die *cudie_return,
     Dwarf_Error *error)
 {
     int version = cu_context->cc_version_stamp;
@@ -1561,7 +1519,7 @@ finish_up_cu_context_from_cudie(Dwarf_Debug dbg,
         and even DW3 and DW4 and some non-std DW2 */
     {
         res = finish_cu_context_via_cudie_inner(dbg,
-            cu_context,cudie_return, error);
+            cu_context, error);
         if (res == DW_DLV_ERROR) {
             return res;
         }
@@ -1673,9 +1631,6 @@ _dwarf_calculate_next_cu_context_offset(Dwarf_CU_Context cu_context)
     return next_cu_offset;
 }
 
-/*  If local_cudie_return non-null, and returning DW_DLV_OK,
-    then we return a valid CU_DIE through
-    local_cudie_return. */
 int
 _dwarf_create_a_new_cu_context_record_on_list(
     Dwarf_Debug dbg,
@@ -1684,7 +1639,6 @@ _dwarf_create_a_new_cu_context_record_on_list(
     Dwarf_Unsigned section_size,
     Dwarf_Unsigned new_cu_offset,
     Dwarf_CU_Context *context_out,
-    Dwarf_Die *cudie_return,
     Dwarf_Error *error)
 {
     int res = 0;
@@ -1705,7 +1659,7 @@ _dwarf_create_a_new_cu_context_record_on_list(
     /*  The called func does not dealloc cu_context
         in case of error, so we do it here. */
     res = finish_up_cu_context_from_cudie(dbg,new_cu_offset,
-        cu_context,cudie_return,error);
+        cu_context,error);
     if (res == DW_DLV_ERROR) {
         local_dealloc_cu_context(dbg,cu_context);
         return res;
@@ -1718,9 +1672,6 @@ _dwarf_create_a_new_cu_context_record_on_list(
         Never returns DW_DLV_NO_ENTRY */
     icres = insert_into_cu_context_list(dis,cu_context);
     if (icres == DW_DLV_ERROR) {
-        /*  Correcting ossfuzz70721 DW202407-010  */
-        dwarf_dealloc_die(*cudie_return);
-        *cudie_return = 0;
         local_dealloc_cu_context(dbg,cu_context);
         _dwarf_error_string(dbg,error,DW_DLE_DIE_NO_CU_CONTEXT,
             "DW_DLE_DIE_NO_CU_CONTEXT"
@@ -1765,7 +1716,6 @@ _dwarf_load_die_containing_section(Dwarf_Debug dbg,
 int
 _dwarf_next_cu_header_internal(Dwarf_Debug dbg,
     Dwarf_Bool   is_info,
-    Dwarf_Die  * cu_die_out,
     Dwarf_Unsigned * cu_header_length,
     Dwarf_Half * version_stamp,
     Dwarf_Unsigned * abbrev_offset,
@@ -1786,7 +1736,6 @@ _dwarf_next_cu_header_internal(Dwarf_Debug dbg,
 {
     /* Offset for current and new CU. */
     Dwarf_Unsigned new_offset = 0;
-    Dwarf_Die local_cudie = 0;
 
     /* CU Context for current CU. */
     Dwarf_CU_Context cu_context = 0;
@@ -1848,7 +1797,7 @@ _dwarf_next_cu_header_internal(Dwarf_Debug dbg,
     if (!cu_context) {
         res = _dwarf_create_a_new_cu_context_record_on_list(
             dbg,dis,is_info,section_size,new_offset,
-            &cu_context,&local_cudie,error);
+            &cu_context,error);
         if (res != DW_DLV_OK) {
             return res;
         }
@@ -1897,24 +1846,6 @@ _dwarf_next_cu_header_internal(Dwarf_Debug dbg,
     /*  Allowing null argument starting 22 April 2019. */
     if (next_cu_offset) {
         *next_cu_offset = new_offset;
-    }
-    if (cu_die_out) {
-        if (!local_cudie) {
-            /*  This is safe since we know the
-                correct cu_context */
-            res = _dwarf_siblingof_internal(dbg,NULL,
-                cu_context, is_info,&local_cudie,error);
-            if (res != DW_DLV_OK) {
-                return res;
-            }
-            *cu_die_out = local_cudie;
-        } else {
-            *cu_die_out = local_cudie;
-        }
-    } else {
-        if (local_cudie) {
-            dwarf_dealloc_die(local_cudie);
-        }
     }
     return DW_DLV_OK;
 }
@@ -2246,6 +2177,7 @@ int
 dwarf_siblingof_b(Dwarf_Debug dbg,
     Dwarf_Die    die,
     Dwarf_Bool   is_info,
+    Arena       *arena,
     Dwarf_Die   *caller_ret_die,
     Dwarf_Error *error)
 {
@@ -2271,7 +2203,7 @@ dwarf_siblingof_b(Dwarf_Debug dbg,
             dbg->de_types_reading.de_cu_context;
     }
     res = _dwarf_siblingof_internal(dbg,die,
-        context, is_info,caller_ret_die,error);
+        context, is_info,arena,caller_ret_die,error);
     return res;
 }
 
@@ -2326,6 +2258,7 @@ _dwarf_siblingof_internal(Dwarf_Debug dbg,
     Dwarf_Die die,
     Dwarf_CU_Context context,
     Dwarf_Bool is_info,
+    Arena *arena,
     Dwarf_Die * caller_ret_die, Dwarf_Error * error)
 {
     Dwarf_Die ret_die = 0;
@@ -2520,7 +2453,8 @@ _dwarf_siblingof_internal(Dwarf_Debug dbg,
             later if actually reading DIEs*/
         return DW_DLV_NO_ENTRY;
     }
-    ret_die = (Dwarf_Die) _dwarf_get_alloc(dbg, DW_DLA_DIE, 1);
+    ret_die = _dwarf_arena_calloc(arena, 1,
+        sizeof(struct Dwarf_Die_s));
     if (!ret_die) {
         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
         return DW_DLV_ERROR;
@@ -2533,20 +2467,17 @@ _dwarf_siblingof_internal(Dwarf_Debug dbg,
     dieres = _dwarf_leb128_uword_wrapper(dbg,
         &die_info_ptr,die_info_end,&utmp,error);
     if (dieres == DW_DLV_ERROR) {
-        dwarf_dealloc_die(ret_die);
         return dieres;
     }
     if (die_info_ptr > die_info_end) {
         /*  We managed to go past the end of the CU!.
             Something is badly wrong. */
-        dwarf_dealloc_die(ret_die);
         _dwarf_error(dbg, error, DW_DLE_ABBREV_DECODE_ERROR);
         return DW_DLV_ERROR;
     }
     abbrev_code = utmp;
     if (abbrev_code == 0) {
         /* Zero means a null DIE */
-        dwarf_dealloc_die(ret_die);
         return DW_DLV_NO_ENTRY;
     }
     ret_die->di_abbrev_code = abbrev_code;
@@ -2555,7 +2486,6 @@ _dwarf_siblingof_internal(Dwarf_Debug dbg,
         &ret_die->di_abbrev_list,
         &highest_code,error);
     if (lres == DW_DLV_ERROR) {
-        dwarf_dealloc_die(ret_die);
         return lres;
     }
     if (lres == DW_DLV_NO_ENTRY) {
@@ -2564,7 +2494,6 @@ _dwarf_siblingof_internal(Dwarf_Debug dbg,
 
         buf[0] = 0;
         dwarfstring_constructor_static(&m,dbg,buf,sizeof(buf));
-        dwarf_dealloc_die(ret_die);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_DIE_ABBREV_LIST_NULL: "
             "There is no abbrev present for code %u"
@@ -2593,13 +2522,11 @@ _dwarf_siblingof_internal(Dwarf_Debug dbg,
             ret_die->di_abbrev_list,
             error);
         if (bres != DW_DLV_OK) {
-            dwarf_dealloc_die(ret_die);
             return bres;
         }
     }
 
     if (die == NULL && !is_cu_tag(ret_die->di_abbrev_list->abl_tag)) {
-        dwarf_dealloc_die(ret_die);
         _dwarf_error(dbg, error, DW_DLE_FIRST_DIE_NOT_CU);
         return DW_DLV_ERROR;
     }
@@ -2609,6 +2536,7 @@ _dwarf_siblingof_internal(Dwarf_Debug dbg,
 
 int
 dwarf_child(Dwarf_Die die,
+    Arena *arena,
     Dwarf_Die * caller_ret_die,
     Dwarf_Error * error)
 {
@@ -2636,7 +2564,6 @@ dwarf_child(Dwarf_Die die,
 
     /*  We are saving a DIE pointer here, but the pointer
         will not be presumed live later, when it is tested. */
-    dis->de_last_die = die;
     dis->de_last_di_ptr = die_info_ptr;
 
     /* NULL die has no child. */
@@ -2674,7 +2601,8 @@ dwarf_child(Dwarf_Die die,
         return DW_DLV_NO_ENTRY;
     }
 
-    ret_die = (Dwarf_Die) _dwarf_get_alloc(dbg, DW_DLA_DIE, 1);
+    ret_die = _dwarf_arena_calloc(arena, 1,
+        sizeof(struct Dwarf_Die_s));
     if (!ret_die) {
         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
         return DW_DLV_ERROR;
@@ -2686,7 +2614,6 @@ dwarf_child(Dwarf_Die die,
     res =  _dwarf_leb128_uword_wrapper(dbg,&die_info_ptr,
         die_info_end, &utmp,error);
     if (res != DW_DLV_OK) {
-        dwarf_dealloc_die(ret_die);
         return res;
     }
     abbrev_code = (Dwarf_Unsigned) utmp;
@@ -2706,8 +2633,6 @@ dwarf_child(Dwarf_Die die,
             at the end of a CU or the end
             of a list of siblings. */
         *caller_ret_die = 0;
-        dwarf_dealloc(dbg, ret_die, DW_DLA_DIE);
-        ret_die = 0;
         return DW_DLV_NO_ENTRY;
     }
     ret_die->di_abbrev_code = abbrev_code;
@@ -2716,14 +2641,10 @@ dwarf_child(Dwarf_Die die,
         &ret_die->di_abbrev_list,
         &highest_code,error);
     if (lres == DW_DLV_ERROR) {
-        dwarf_dealloc(dbg, ret_die, DW_DLA_DIE);
-        ret_die = 0;
         return lres;
     }
     if (lres == DW_DLV_NO_ENTRY) {
         DWARFSTRING_SCRATCH(m, dbg);
-        dwarf_dealloc_die(ret_die);
-        ret_die = 0;
         dwarfstring_append_printf_u(&m,
             "DW_DLE_ABBREV_MISSING: the abbrev code not found "
             " in dwarf_child() is %u. ",abbrev_code);
@@ -2749,7 +2670,6 @@ dwarf_child(Dwarf_Die die,
             ret_die->di_abbrev_list,
             error);
         if (bres != DW_DLV_OK) {
-            dwarf_dealloc_die(ret_die);
             return bres;
         }
     }
@@ -2758,9 +2678,7 @@ dwarf_child(Dwarf_Die die,
 }
 
 /*  Given a (global, not cu_relative) die offset, this returns
-    a pointer to a DIE thru *new_die.
-    It is up to the caller to do a
-    dwarf_dealloc(dbg,*new_die,DW_DLE_DIE);
+    a pointer to a DIE in arena thru *new_die.
     The old form only works with debug_info.
     The new _b form works with debug_info or debug_types.
 
@@ -2768,6 +2686,7 @@ dwarf_child(Dwarf_Die die,
 int
 dwarf_offdie_b(Dwarf_Debug dbg,
     Dwarf_Off offset, Dwarf_Bool is_info,
+    Arena *arena,
     Dwarf_Die * new_die, Dwarf_Error * error)
 {
     Dwarf_CU_Context cu_context = 0;
@@ -2812,12 +2731,9 @@ dwarf_offdie_b(Dwarf_Debug dbg,
             a fresh section setup. */
         section_size = secdp->dss_size;
         do {
-            /*  We do not want this to return cu_die as
-                we only want the last one to create DIE,
-                and that will be done just below. */
             lres = _dwarf_create_a_new_cu_context_record_on_list(
                 dbg, dis,is_info,section_size,new_cu_offset,
-                &cu_context,NULL,error);
+                &cu_context,error);
             if (lres != DW_DLV_OK) {
                 return lres;
             }
@@ -2829,7 +2745,8 @@ dwarf_offdie_b(Dwarf_Debug dbg,
     }
     /*  We have a cu_context for this offset. */
     die_info_end = _dwarf_calculate_info_section_end_ptr(cu_context);
-    die = (Dwarf_Die) _dwarf_get_alloc(dbg, DW_DLA_DIE, 1);
+    die = _dwarf_arena_calloc(arena, 1,
+        sizeof(struct Dwarf_Die_s));
     if (!die) {
         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
         return DW_DLV_ERROR;
@@ -2847,14 +2764,11 @@ dwarf_offdie_b(Dwarf_Debug dbg,
     lres = _dwarf_leb128_uword_wrapper(dbg,&info_ptr,die_info_end,
         &utmp,error);
     if (lres != DW_DLV_OK) {
-        dwarf_dealloc_die(die);
         return lres;
     }
     abbrev_code = utmp;
     if (abbrev_code == 0) {
         /* we are at a null DIE (or there is a bug). */
-        dwarf_dealloc_die(die);
-        die = 0;
         return DW_DLV_NO_ENTRY;
     }
     die->di_abbrev_code = abbrev_code;
@@ -2862,14 +2776,10 @@ dwarf_offdie_b(Dwarf_Debug dbg,
         &die->di_abbrev_list,
         &highest_code,error);
     if (lres == DW_DLV_ERROR) {
-        dwarf_dealloc_die(die);
-        die = 0;
         return lres;
     }
     if (lres == DW_DLV_NO_ENTRY) {
 
-        dwarf_dealloc_die(die);
-        die = 0;
         DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_DIE_ABBREV_LIST_NULL: "
@@ -2900,7 +2810,6 @@ dwarf_offdie_b(Dwarf_Debug dbg,
             die->di_abbrev_list,
             error);
         if (bres != DW_DLV_OK) {
-            dwarf_dealloc_die(die);
             return bres;
         }
     }

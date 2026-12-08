@@ -51,17 +51,6 @@ struct ranges_entry {
     Dwarf_Ranges cur;
 };
 
-static void
-free_allocated_ranges(Dwarf_Debug dbg, struct ranges_entry *base)
-{
-    struct ranges_entry *cur = 0;
-    struct ranges_entry *next = 0;
-    for ( cur = base ; cur ; cur = next ) {
-        next = cur->next;
-        _dwarf_free(dbg, cur);
-    }
-}
-
 /*  We encapsulate the macro use so we can
     free local malloc resources that would otherwise
     leak. See the call points below. */
@@ -111,6 +100,7 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
     Dwarf_Off rangesoffset,
     Dwarf_Die die,
     Dwarf_Off *actual_offset /* in .debug_ranges */,
+    Arena *arena,
     Dwarf_Ranges ** rangesbuf,
     Dwarf_Signed * listlen,
     Dwarf_Unsigned * bytecount,
@@ -232,6 +222,9 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
     rangeptr += rangesoffset;
     beginrangeptr = rangeptr;
 
+    SCRATCH(scratch);
+    /*  If it cannot begin, the allocations from it fail. */
+    (void)scratch_begin(&arena, 1, &scratch);
     for (;;) {
         struct ranges_entry * re = 0;
 
@@ -240,7 +233,6 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
         }
         if (rangeptr  > section_end) {
 
-            free_allocated_ranges(dbg, base);
             DWARFSTRING_SCRATCH(m, dbg);
             dwarfstring_append(&m,
                 "DW_DLE_DEBUG_RANGES_OFFSET_BAD: "
@@ -251,15 +243,13 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
                 dwarfstring_string(&m));
             return DW_DLV_ERROR;
         }
-        re = _dwarf_calloc(dbg, 1, sizeof(struct ranges_entry));
+        re = _dwarf_arena_calloc(scratch.arena, 1,
+            sizeof(struct ranges_entry));
         if (!re) {
-            free_allocated_ranges(dbg, base);
             _dwarf_error(dbg, error, DW_DLE_DEBUG_RANGES_OUT_OF_MEM);
             return DW_DLV_ERROR;
         }
         if ((rangeptr + (2*address_size)) > section_end) {
-            _dwarf_free(dbg, re);
-            free_allocated_ranges(dbg, base);
             _dwarf_error_string(dbg, error,
                 DW_DLE_DEBUG_RANGES_OFFSET_BAD,
                 "DW_DLE_DEBUG_RANGES_OFFSET_BAD: "
@@ -272,16 +262,12 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
         res = read_unaligned_addr_check(localdbg,&re->cur.dwr_addr1,
             rangeptr, address_size,error,section_end);
         if (res != DW_DLV_OK) {
-            _dwarf_free(dbg, re);
-            free_allocated_ranges(dbg, base);
             return res;
         }
         rangeptr +=  address_size;
         res = read_unaligned_addr_check(localdbg,&re->cur.dwr_addr2,
             rangeptr, address_size,error,section_end);
         if (res != DW_DLV_OK) {
-            _dwarf_free(dbg, re);
-            free_allocated_ranges(dbg, base);
             return res;
         }
         rangeptr +=  address_size;
@@ -302,12 +288,10 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
         }
     }
 
-    /* We return ranges on dbg, so use that to allocate. */
-    ranges_data_out =   (Dwarf_Ranges *)
-        _dwarf_get_alloc(dbg,DW_DLA_RANGES,entry_count);
+    ranges_data_out = _dwarf_arena_calloc(arena, entry_count,
+        sizeof(Dwarf_Ranges));
     if (!ranges_data_out) {
         /* Error, apply to original, not local dbg. */
-        free_allocated_ranges(dbg, base);
         _dwarf_error(dbg, error, DW_DLE_DEBUG_RANGES_OUT_OF_MEM);
         return DW_DLV_ERROR;
     }
@@ -319,8 +303,6 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
         *ranges_data_out = curre->cur;
     }
     /* ASSERT: curre == NULL */
-    free_allocated_ranges(dbg, base);
-    base = 0;
     /* Callers will often not care about the bytes used. */
     if (actual_offset) {
         *actual_offset = rangesoffset;
@@ -329,12 +311,4 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
         *bytecount = rangeptr - beginrangeptr;
     }
     return DW_DLV_OK;
-}
-
-void
-dwarf_dealloc_ranges(Dwarf_Debug dbg, Dwarf_Ranges * rangesbuf,
-    Dwarf_Signed rangecount)
-{
-    (void)rangecount;
-    dwarf_dealloc(dbg,rangesbuf, DW_DLA_RANGES);
 }

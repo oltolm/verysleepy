@@ -512,12 +512,11 @@ struct Dwarf_Debug_InfoTypes_s {
         use care and compare as offset >= de_last_offset
         to know if offset is too big. */
     Dwarf_Unsigned de_last_offset;
-    /*  de_last_di_info_ptr and de_last_die are used with
+    /*  de_last_di_ptr is used with
         dwarf_siblingof, dwarf_child, and dwarf_validate_die_sibling.
         dwarf_validate_die_sibling will not give meaningful results
         if called inappropriately. */
     Dwarf_Byte_Ptr  de_last_di_ptr;
-    Dwarf_Die  de_last_die;
 };
 typedef struct Dwarf_Debug_InfoTypes_s *Dwarf_Debug_InfoTypes;
 
@@ -876,7 +875,6 @@ int _dwarf_create_a_new_cu_context_record_on_list(
     Dwarf_Unsigned section_size,
     Dwarf_Unsigned new_cu_offset,
     Dwarf_CU_Context *context_out,
-    Dwarf_Die        *cu_die_out,
     Dwarf_Error *error);
 Dwarf_Unsigned _dwarf_calculate_next_cu_context_offset(
     Dwarf_CU_Context cu_context);
@@ -888,7 +886,6 @@ int _dwarf_dwo_groupnumber_given_name(
 int
 _dwarf_next_cu_header_internal(Dwarf_Debug dbg,
     Dwarf_Bool is_info,
-    Dwarf_Die * cu_die_out,
     Dwarf_Unsigned * cu_header_length,
     Dwarf_Half * version_stamp,
     Dwarf_Unsigned * abbrev_offset,
@@ -963,6 +960,7 @@ int _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
 int _dwarf_internal_find_die_given_sig8(Dwarf_Debug dbg,
     int context_level,
     Dwarf_Sig8 *ref,
+    struct Arena *arena,
     Dwarf_Die  *die_out,
     Dwarf_Bool *is_info,
     Dwarf_Error *error);

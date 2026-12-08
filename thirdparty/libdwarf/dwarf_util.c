@@ -116,7 +116,12 @@ _dwarf_internal_get_die_comp_dir(Dwarf_Die die,
     Dwarf_Debug dbg = 0;
 
     dbg = die->di_cu_context->cc_dbg;
-    resattr = dwarf_attr(die, DW_AT_name, &comp_name_attr, error);
+    (void)dbg;
+    SCRATCH(scratch);
+    /*  If it cannot begin, the allocations from it fail. */
+    (void)scratch_begin(NULL, 0, &scratch);
+    resattr = dwarf_attr(die, DW_AT_name, scratch.arena,
+        &comp_name_attr, error);
     if (resattr == DW_DLV_ERROR) {
         return resattr;
     }
@@ -126,7 +131,6 @@ _dwarf_internal_get_die_comp_dir(Dwarf_Die die,
 
         cres = dwarf_formstring(comp_name_attr, &name, error);
         if (cres == DW_DLV_ERROR) {
-            dwarf_dealloc(dbg, comp_name_attr, DW_DLA_ATTR);
             return cres;
         } else if (cres == DW_DLV_OK) {
             *compname_out = (const char *)name;
@@ -134,10 +138,8 @@ _dwarf_internal_get_die_comp_dir(Dwarf_Die die,
             /* FALL thru */
         }
     }
-    if (resattr == DW_DLV_OK) {
-        dwarf_dealloc(dbg, comp_name_attr, DW_DLA_ATTR);
-    }
-    resattr = dwarf_attr(die, DW_AT_comp_dir, &comp_dir_attr, error);
+    resattr = dwarf_attr(die, DW_AT_comp_dir, scratch.arena,
+        &comp_dir_attr, error);
     if (resattr == DW_DLV_ERROR) {
         return resattr;
     }
@@ -147,16 +149,12 @@ _dwarf_internal_get_die_comp_dir(Dwarf_Die die,
 
         cres = dwarf_formstring(comp_dir_attr, &cdir, error);
         if (cres == DW_DLV_ERROR) {
-            dwarf_dealloc(dbg, comp_dir_attr, DW_DLA_ATTR);
             return cres;
         } else if (cres == DW_DLV_OK) {
             *compdir_out = (const char *) cdir;
         } else {
             /* FALL thru */
         }
-    }
-    if (resattr == DW_DLV_OK) {
-        dwarf_dealloc(dbg, comp_dir_attr, DW_DLA_ATTR);
     }
     return resattr;
 }

@@ -35,7 +35,7 @@ typedef struct Unit {
     Dwarf_Signed line_count;   // -1 until read
     Dwarf_Line_Context line_context;
     int fileno_offs;
-    char **files;
+    char **files;              // in the module's arena
     Dwarf_Signed file_count;   // -1 until read
     int range_count;
     Range *ranges COUNTED_BY(range_count);
@@ -61,15 +61,16 @@ typedef struct Lookup {
     unsigned lineno;
     Dwarf_Addr lineaddr;
     DwarfFrames *frames;
+    Arena *scratch;    // the DIEs it reads
     Err err;           // the first failure; later frames are dropped
 } Lookup;
 
-// The ranges of die: DWARF 4 ranges, or a DWARF 5 range list.
-static int die_ranges(Dwarf_Debug dbg, Dwarf_Die die, Dwarf_Half *version, Dwarf_Ranges **ranges,
+// The ranges of die: DWARF 4 ranges, or a DWARF 5 range list, read into arena.
+static int die_ranges(Dwarf_Debug dbg, Arena *arena, Dwarf_Die die, Dwarf_Half *version, Dwarf_Ranges **ranges,
     Dwarf_Signed *range_count, Dwarf_Rnglists_Head *rnglists, Dwarf_Unsigned *rnglist_count)
 {
     Dwarf_Attribute attr;
-    int res = dwarf_attr(die, DW_AT_ranges, &attr, NULL);
+    int res = dwarf_attr(die, DW_AT_ranges, arena, &attr, NULL);
     if (res != DW_DLV_OK)
         return res;
 
@@ -80,14 +81,13 @@ static int die_ranges(Dwarf_Debug dbg, Dwarf_Die die, Dwarf_Half *version, Dwarf
         res = dwarf_get_version_of_die(die, version, &offset_size);
     if (res == DW_DLV_OK) {
         if (*version <= 4) {
-            res = dwarf_get_ranges_b(dbg, offset, die, NULL, ranges, range_count, NULL, NULL);
+            res = dwarf_get_ranges_b(dbg, offset, die, NULL, arena, ranges, range_count, NULL, NULL);
         } else {
             Dwarf_Unsigned global_offset;
             *rnglists = 0;
-            res = dwarf_rnglists_get_rle_head(attr, 0, offset, rnglists, rnglist_count, &global_offset, NULL);
+            res = dwarf_rnglists_get_rle_head(attr, 0, offset, arena, rnglists, rnglist_count, &global_offset, NULL);
         }
     }
-    dwarf_dealloc(dbg, attr, DW_DLA_ATTR);
     return res;
 }
 
@@ -111,10 +111,10 @@ static int die_low_high_pc(Dwarf_Die die, Dwarf_Addr *low, Dwarf_Addr *high)
 
 // The entry of die: the start of the range containing an address isn't necessarily it, as for
 // functions split into hot and cold parts. base is low_pc, or the start of the first range.
-static Dwarf_Addr die_entry_pc(Dwarf_Debug dbg, Dwarf_Die die, Dwarf_Addr base)
+static Dwarf_Addr die_entry_pc(Arena *scratch, Dwarf_Die die, Dwarf_Addr base)
 {
     Dwarf_Attribute attr;
-    if (dwarf_attr(die, DW_AT_entry_pc, &attr, NULL) != DW_DLV_OK)
+    if (dwarf_attr(die, DW_AT_entry_pc, scratch, &attr, NULL) != DW_DLV_OK)
         return base;
 
     Dwarf_Addr entry = base;
@@ -145,29 +145,27 @@ static Dwarf_Addr die_entry_pc(Dwarf_Debug dbg, Dwarf_Die die, Dwarf_Addr base)
         }
         }
     }
-    dwarf_dealloc(dbg, attr, DW_DLA_ATTR);
     return entry;
 }
 
-// The DIE a reference attribute of die names.
-static int die_by_ref(Dwarf_Debug dbg, Dwarf_Die die, Dwarf_Half attr_num, Dwarf_Die *out)
+// The DIE a reference attribute of die names, in arena.
+static int die_by_ref(Dwarf_Debug dbg, Arena *arena, Dwarf_Die die, Dwarf_Half attr_num, Dwarf_Die *out)
 {
     Dwarf_Attribute attr;
-    int res = dwarf_attr(die, attr_num, &attr, NULL);
+    int res = dwarf_attr(die, attr_num, arena, &attr, NULL);
     if (res != DW_DLV_OK)
         return res;
 
     Dwarf_Off offset;
     res = dwarf_global_formref(attr, &offset, NULL);
     if (res == DW_DLV_OK)
-        res = dwarf_offdie_b(dbg, offset, 1, out, NULL);
-    dwarf_dealloc(dbg, attr, DW_DLA_ATTR);
+        res = dwarf_offdie_b(dbg, offset, 1, arena, out, NULL);
     return res;
 }
 
-// The function name of die, or of the DIE it is an instance or the definition of; NULL when
-// there is none. Freed with dwarf_dealloc.
-static char *func_name(Dwarf_Debug dbg, Dwarf_Die die)
+// The function name of die, or of the DIE it is an instance or the definition of, which is read
+// into scratch; NULL when there is none. It is in a string section.
+static char *func_name(Dwarf_Debug dbg, Arena *scratch, Dwarf_Die die)
 {
     char *name;
     if (dwarf_diename(die, &name, NULL) == DW_DLV_OK)
@@ -175,11 +173,9 @@ static char *func_name(Dwarf_Debug dbg, Dwarf_Die die)
 
     name = NULL;
     Dwarf_Die link;
-    if (die_by_ref(dbg, die, DW_AT_abstract_origin, &link) == DW_DLV_OK
-        || die_by_ref(dbg, die, DW_AT_specification, &link) == DW_DLV_OK) {
-        name = func_name(dbg, link);
-        dwarf_dealloc(dbg, link, DW_DLA_DIE);
-    }
+    if (die_by_ref(dbg, scratch, die, DW_AT_abstract_origin, &link) == DW_DLV_OK
+        || die_by_ref(dbg, scratch, die, DW_AT_specification, &link) == DW_DLV_OK)
+        name = func_name(dbg, scratch, link);
     return name;
 }
 
@@ -191,7 +187,7 @@ static void push_frame(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l, Dwarf_Addr fir
         return;
 
     DwarfFrame f = { .line = l->lineno };
-    Dwarf_Addr entry = die_entry_pc(dbg, die, first);
+    Dwarf_Addr entry = die_entry_pc(l->scratch, die, first);
     f.function_addr = entry ? entry - l->base_offs : 0;
     if (f.function_addr)
         f.offset_addr = l->addr - f.function_addr;
@@ -201,7 +197,7 @@ static void push_frame(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l, Dwarf_Addr fir
         f.line_offset_addr = l->addr - f.line_addr;
 
     Arena *a = l->frames->arena;
-    char *name = func_name(dbg, die);
+    char *name = func_name(dbg, l->scratch, die);
     int name_len = 0;
     if (name)
         while (name[name_len])
@@ -209,8 +205,6 @@ static void push_frame(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l, Dwarf_Addr fir
     char *function = ARENA_NEW(a, char, name_len + 1);
     if (function)
         mem_copy(function, name, (size_t)name_len);
-    if (name)
-        dwarf_dealloc(dbg, name, DW_DLA_STRING);
 
     const char *file = l->files[l->fileno];
     int n = MultiByteToWideChar(CP_ACP, 0, file, -1, NULL, 0);
@@ -246,7 +240,8 @@ static bool find_inlined(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l)
         Dwarf_Ranges *ranges;
         Dwarf_Rnglists_Head rnglists;
         Dwarf_Unsigned rnglist_count;
-        if (die_ranges(dbg, die, &version, &ranges, &range_count, &rnglists, &rnglist_count) != DW_DLV_OK)
+        if (die_ranges(dbg, l->scratch, die, &version, &ranges, &range_count, &rnglists, &rnglist_count)
+            != DW_DLV_OK)
             return false;
 
         bool found = false;
@@ -266,7 +261,6 @@ static bool find_inlined(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l)
                     first = low;
                 found = l->ptr >= low && l->ptr < high;
             }
-            dwarf_dealloc_ranges(dbg, ranges, range_count);
         } else {
             for (Dwarf_Unsigned i = 0; i < rnglist_count && !found; i++) {
                 unsigned entry_len = 0;
@@ -282,7 +276,6 @@ static bool find_inlined(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l)
                     first = low;
                 found = l->ptr >= low && l->ptr < high;
             }
-            dwarf_dealloc_rnglists_head(rnglists);
         }
         if (!found)
             return false;
@@ -293,14 +286,10 @@ static bool find_inlined(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l)
         return true;
     }
 
-    Dwarf_Attribute call_file;
-    if (dwarf_attr(die, DW_AT_call_file, &call_file, NULL) != DW_DLV_OK)
+    Dwarf_Attribute call_file, call_line;
+    if (dwarf_attr(die, DW_AT_call_file, l->scratch, &call_file, NULL) != DW_DLV_OK
+        || dwarf_attr(die, DW_AT_call_line, l->scratch, &call_line, NULL) != DW_DLV_OK)
         return true;
-    Dwarf_Attribute call_line;
-    if (dwarf_attr(die, DW_AT_call_line, &call_line, NULL) != DW_DLV_OK) {
-        dwarf_dealloc(dbg, call_file, DW_DLA_ATTR);
-        return true;
-    }
 
     Dwarf_Unsigned fileno, lineno;
     if (dwarf_formudata(call_file, &fileno, NULL) == DW_DLV_OK && dwarf_formudata(call_line, &lineno, NULL) == DW_DLV_OK
@@ -310,32 +299,27 @@ static bool find_inlined(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l)
         l->lineno = (unsigned)lineno;
         l->lineaddr = 0;
     }
-    dwarf_dealloc(dbg, call_file, DW_DLA_ATTR);
-    dwarf_dealloc(dbg, call_line, DW_DLA_ATTR);
     return true;
 }
 
 // find_inlined on every DIE below die, children before their parent. True when the walk stops.
+// What a child's subtree reads is given back before its sibling is read.
 static bool walk_children(Dwarf_Debug dbg, Dwarf_Die die, Lookup *l)
 {
     Dwarf_Die child;
-    if (dwarf_child(die, &child, NULL) != DW_DLV_OK)
+    if (dwarf_child(die, l->scratch, &child, NULL) != DW_DLV_OK)
         return false;
 
     for (;;) {
-        bool stop_children = walk_children(dbg, child, l);
-        bool stop = find_inlined(dbg, child, l);
-        if (stop_children || stop) {
-            dwarf_dealloc(dbg, child, DW_DLA_DIE);
-            return true;
+        {
+            ARENA_SCOPE(subtree, l->scratch);
+            bool stop_children = walk_children(dbg, child, l);
+            bool stop = find_inlined(dbg, child, l);
+            if (stop_children || stop)
+                return true;
         }
-
-        Dwarf_Die next;
-        int res = dwarf_siblingof_b(dbg, child, 1, &next, NULL);
-        dwarf_dealloc(dbg, child, DW_DLA_DIE);
-        if (res != DW_DLV_OK)
+        if (dwarf_siblingof_b(dbg, child, 1, l->scratch, &child, NULL) != DW_DLV_OK)
             return false;
-        child = next;
     }
 }
 
@@ -344,6 +328,9 @@ Err dwarf_module_find_frames(DwarfModule *m, uint64_t load_base, uint64_t addr, 
     Dwarf_Debug dbg = m->dbg;
     uint64_t base_offs = load_base && m->image_base_dbg ? m->image_base_dbg - load_base : 0;
     uint64_t ptr = addr + base_offs;
+    SCRATCH(scratch);
+    if (scratch_begin(&frames->arena, 1, &scratch) != OK)
+        return ERR_FULL;
 
     for (int j = 0; j < m->units.count; j++) {
         Unit *u = &m->units.items[j];
@@ -355,8 +342,9 @@ Err dwarf_module_find_frames(DwarfModule *m, uint64_t load_base, uint64_t addr, 
         if (u->range_count && k == u->range_count)
             continue;
 
+        ARENA_SCOPE(unit_scope, scratch.arena);
         Dwarf_Die die;
-        if (!u->offset || dwarf_offdie_b(dbg, u->offset, 1, &die, NULL) != DW_DLV_OK)
+        if (!u->offset || dwarf_offdie_b(dbg, u->offset, 1, scratch.arena, &die, NULL) != DW_DLV_OK)
             continue;
 
         if (u->line_count < 0) {
@@ -408,7 +396,7 @@ Err dwarf_module_find_frames(DwarfModule *m, uint64_t load_base, uint64_t addr, 
         if (file_index >= 0 && lineno && u->file_count < 0) {
             char **files;
             Dwarf_Signed file_count;
-            if (dwarf_srcfiles(die, &files, &file_count, NULL) != DW_DLV_OK) {
+            if (dwarf_srcfiles(die, &m->arena, &files, &file_count, NULL) != DW_DLV_OK) {
                 files = NULL;
                 file_count = 0;
             }
@@ -431,11 +419,11 @@ Err dwarf_module_find_frames(DwarfModule *m, uint64_t load_base, uint64_t addr, 
                 .lineno = (unsigned)lineno,
                 .lineaddr = lineaddr,
                 .frames = frames,
+                .scratch = scratch.arena,
             };
             walk_children(dbg, die, &l);
             err = l.err;
         }
-        dwarf_dealloc(dbg, die, DW_DLA_DIE);
         if (found)
             return err;
     }
@@ -444,8 +432,9 @@ Err dwarf_module_find_frames(DwarfModule *m, uint64_t load_base, uint64_t addr, 
 
 DwarfModule *dwarf_module_open(BYTE *base, SIZE_T size, const wchar_t *image, uint64_t image_base)
 {
+    SCRATCH(scratch);
     Arena a;
-    if (arena_init(&a, 256 << 20) != OK)
+    if (scratch_begin(NULL, 0, &scratch) != OK || arena_init(&a, 256 << 20) != OK)
         return NULL;
     DwarfModule *m = ARENA_NEW(&a, DwarfModule, 1);   // the first push of a fresh arena fits
     m->arena = a;
@@ -467,8 +456,9 @@ DwarfModule *dwarf_module_open(BYTE *base, SIZE_T size, const wchar_t *image, ui
         if (dwarf_next_cu_header_d(dbg, 1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &next_cu_header, NULL, NULL)
             != DW_DLV_OK)
             break;
+        ARENA_SCOPE(unit_scope, scratch.arena);
         Dwarf_Die die;
-        if (dwarf_siblingof_b(dbg, 0, 1, &die, NULL) != DW_DLV_OK)
+        if (dwarf_siblingof_b(dbg, 0, 1, scratch.arena, &die, NULL) != DW_DLV_OK)
             continue;
 
         Unit u = { .line_count = -1, .fileno_offs = -1, .file_count = -1 };
@@ -488,7 +478,8 @@ DwarfModule *dwarf_module_open(BYTE *base, SIZE_T size, const wchar_t *image, ui
             Dwarf_Ranges *ranges;
             Dwarf_Rnglists_Head rnglists;
             Dwarf_Unsigned rnglist_count;
-            if (die_ranges(dbg, die, &version, &ranges, &range_count, &rnglists, &rnglist_count) == DW_DLV_OK) {
+            if (die_ranges(dbg, scratch.arena, die, &version, &ranges, &range_count, &rnglists, &rnglist_count)
+                == DW_DLV_OK) {
                 if (version <= 4) {
                     Dwarf_Addr base = u.base;
                     u.ranges = ARENA_NEW(&m->arena, Range, range_count);
@@ -511,7 +502,6 @@ DwarfModule *dwarf_module_open(BYTE *base, SIZE_T size, const wchar_t *image, ui
                         u.range_count++;
                         u.ranges[u.range_count - 1] = (Range){ low, high };
                     }
-                    dwarf_dealloc_ranges(dbg, ranges, range_count);
                 } else {
                     u.ranges = ARENA_NEW(&m->arena, Range, rnglist_count);
                     for (Dwarf_Unsigned i = 0; u.ranges && i < rnglist_count; i++) {
@@ -534,12 +524,10 @@ DwarfModule *dwarf_module_open(BYTE *base, SIZE_T size, const wchar_t *image, ui
                         u.range_count++;
                         u.ranges[u.range_count - 1] = (Range){ low, high };
                     }
-                    dwarf_dealloc_rnglists_head(rnglists);
                 }
             }
         }
 
-        dwarf_dealloc(dbg, die, DW_DLA_DIE);
         if (array_push(&m->units, u) != OK)
             break;
     }
@@ -554,11 +542,6 @@ void dwarf_module_close(DwarfModule *m)
         Unit *u = &m->units.items[j];
         if (u->lines)
             dwarf_srclines_dealloc_b(u->line_context);
-        if (u->files) {
-            for (Dwarf_Signed i = 0; i < u->file_count; i++)
-                dwarf_dealloc(m->dbg, u->files[i], DW_DLA_STRING);
-            dwarf_dealloc(m->dbg, u->files, DW_DLA_LIST);
-        }
     }
     pe_dwarf_close(m->dbg);
     Arena a = m->arena;   // m lives in it

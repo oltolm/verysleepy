@@ -120,7 +120,7 @@ _dwarf_find_CU_Context_given_sig(Dwarf_Debug dbg,
                 cu_context)) {
             lres = _dwarf_create_a_new_cu_context_record_on_list(
                 dbg, dis,is_info,section_size,new_cu_offset,
-                &cu_context,NULL,error);
+                &cu_context,error);
             if (lres == DW_DLV_ERROR) {
                 return lres;
             }
@@ -149,6 +149,7 @@ int
 _dwarf_internal_find_die_given_sig8(Dwarf_Debug dbg,
     int context_level,
     Dwarf_Sig8 *ref,
+    Arena      *arena,
     Dwarf_Die  *die_out,
     Dwarf_Bool *is_info,
     Dwarf_Error *error)
@@ -168,7 +169,7 @@ _dwarf_internal_find_die_given_sig8(Dwarf_Debug dbg,
     dieoffset = context->cc_debug_offset +
         context->cc_signature_offset;
     res = dwarf_offdie_b(dbg,dieoffset,result_is_info,
-        &ndi,error);
+        arena,&ndi,error);
     if (res == DW_DLV_OK) {
         *die_out = ndi;
         *is_info = result_is_info;

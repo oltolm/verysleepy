@@ -166,8 +166,6 @@ int _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     Dwarf_Unsigned *next_offset,
     Dwarf_Error    *error);
 
-void _dwarf_rnglists_head_destructor(void *m);
-
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

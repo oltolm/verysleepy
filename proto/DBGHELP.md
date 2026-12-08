@@ -102,6 +102,9 @@ decorated `dbghelp.def`) was unused.
    makes no CRT allocation now. Temporaries use the fiber's scratch arenas (base's `scratch_begin`),
    reset when a scope ends: the line-table header's format arrays and the error-message strings
    (`DWARFSTRING_SCRATCH`) use it, so neither has frees or destructors on its error paths.
+   What libdwarf hands out (DIEs, attributes and their lists, ranges, range-list heads and the
+   `dwarf_srcfiles` names) goes to an arena the caller passes, and has no dealloc; the pools keep
+   only what a `Dwarf_Debug` caches.
 
 Each stage: golden, ctest (the capture tests resolve DWARF frames, 32-bit targets too), `--auto`
 dark and light, a commit.

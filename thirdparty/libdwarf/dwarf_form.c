@@ -292,22 +292,23 @@ find_sig8_target_as_global_offset(Dwarf_Attribute attr,
     Dwarf_Off  localoff = 0;
     int        res = 0;
     int        resb = 0;
+    SCRATCH(scratch);
 
+    /*  If it cannot begin, the allocations from it fail. */
+    (void)scratch_begin(NULL, 0, &scratch);
     targ_is_info = attr->ar_cu_context->cc_is_info;
     memcpy(sig8,attr->ar_debug_ptr,sizeof(*sig8));
     res = _dwarf_internal_find_die_given_sig8(attr->ar_dbg,
         context_level,
-        sig8,&targdie,&targ_is_info,error);
+        sig8,scratch.arena,&targdie,&targ_is_info,error);
     if (res != DW_DLV_OK) {
         return res;
     }
     resb = dwarf_die_offsets(targdie,targoffset,&localoff,error);
     if (resb != DW_DLV_OK) {
-        dwarf_dealloc_die(targdie);
         return resb;
     }
     *is_info = targdie->di_cu_context->cc_is_info;
-    dwarf_dealloc_die(targdie);
     return DW_DLV_OK;
 }
 
