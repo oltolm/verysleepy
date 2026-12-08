@@ -4,11 +4,13 @@
 #include "base.h"
 
 // Sets the message sleepy_last_error returns and yields code: return core_fail(SLEEPY_ERR_FAILED, "...").
+// The code is yielded here, not by core_fail_, so the compiler sees what a failure returns.
 #define core_fail(code, fmt, ...) \
-    ({ PRINTF_CHECK(fmt __VA_OPT__(,) __VA_ARGS__); core_fail_((code), L"" fmt __VA_OPT__(,) __VA_ARGS__); })
-SleepyErr core_fail_(SleepyErr code, const wchar_t *fmt, ...);
-// The same with ": <system message> (error n)" for GetLastError() appended.
-SleepyErr core_fail_win32(Str what);
+    ({ PRINTF_CHECK(fmt __VA_OPT__(,) __VA_ARGS__); core_fail_(L"" fmt __VA_OPT__(,) __VA_ARGS__); (SleepyErr)(code); })
+void core_fail_(const wchar_t *fmt, ...);
+// The same with ": <system message> (error n)" for GetLastError() appended; yields SLEEPY_ERR_FAILED.
+#define core_fail_win32(what) (core_fail_win32_(what), SLEEPY_ERR_FAILED)
+void core_fail_win32_(Str what);
 
 #define core_fail_memory() core_fail(SLEEPY_ERR_FAILED, "Not enough memory")
 #define core_fail_cancelled() core_fail(SLEEPY_ERR_CANCELLED, "Cancelled by the user.")

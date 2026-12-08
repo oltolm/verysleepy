@@ -18,7 +18,7 @@ SleepyStr sleepy_last_error(void)
     return buf_str(error_buf());
 }
 
-SleepyErr core_fail_(SleepyErr code, const wchar_t *fmt, ...)
+void core_fail_(const wchar_t *fmt, ...)
 {
     Buf *b = error_buf();
     buf_clear(b);
@@ -26,10 +26,9 @@ SleepyErr core_fail_(SleepyErr code, const wchar_t *fmt, ...)
     va_start(ap, fmt);
     buf_vprintf_(b, fmt, ap);
     va_end(ap);
-    return code;
 }
 
-SleepyErr core_fail_win32(Str what)
+void core_fail_win32_(Str what)
 {
     DWORD code = GetLastError();
     BUF(sys, 512);
@@ -38,10 +37,11 @@ SleepyErr core_fail_win32(Str what)
                                         (DWORD)buf_room_len(&sys), NULL));
     Str text = str_trim(buf_str(&sys));
     if (!code)
-        return core_fail(SLEEPY_ERR_FAILED, "%.*ls failed", STR_ARG(what));
-    if (!text.len)
-        return core_fail(SLEEPY_ERR_FAILED, "%.*ls failed (error %lu)", STR_ARG(what), code);
-    return core_fail(SLEEPY_ERR_FAILED, "%.*ls: %.*ls (error %lu)", STR_ARG(what), STR_ARG(text), code);
+        (void)core_fail(SLEEPY_ERR_FAILED, "%.*ls failed", STR_ARG(what));
+    else if (!text.len)
+        (void)core_fail(SLEEPY_ERR_FAILED, "%.*ls failed (error %lu)", STR_ARG(what), code);
+    else
+        (void)core_fail(SLEEPY_ERR_FAILED, "%.*ls: %.*ls (error %lu)", STR_ARG(what), STR_ARG(text), code);
 }
 
 // ---- The log -------------------------------------------------------------------------------
