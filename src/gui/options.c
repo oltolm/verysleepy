@@ -80,7 +80,7 @@ Err options_dialog(HWND owner)
 
         ui_row(p, UI_FIT, UI_PAD);
         ui_label(p, ui_id(STR(L"search label")), STR(L"Symbol search path:"));
-        ui_row(p, UI_GROW(1), UI_PAD);
+        ui_row(p, UI_GROW, UI_PAD);
         ui_enabled(p, !(given & OV_SEARCH_PATH));
         UiListEvent le = ui_list(p, ui_id(STR(L"paths")), &(UiList){
             .name = STR(L"Symbol search path"), .ncolumns = COUNTOF(path_columns), .columns = path_columns,
@@ -88,9 +88,8 @@ Err options_dialog(HWND owner)
             .cell = path_cell, .ctx = &paths });
         if (le.selected >= 0)
             sel = le.selected;
-        ui_row(p, UI_FIT, UI_PAD);
-        ui_width(p, UI_GROW(1));
-        ui_label(p, ui_id(STR(L"path gap")), STR(L""));
+        ui_stack_begin(p, UI_FIT);   // as wx's: the buttons beside the list
+        ui_enabled(p, !(given & OV_SEARCH_PATH));
         ui_tip(p, STR(L"Browse for a directory to add"));
         ui_icon(p, PNG_ADD, true);
         bool add = ui_button(p, ui_id(STR(L"add")), STR(L"Add..."));
@@ -106,6 +105,7 @@ Err options_dialog(HWND owner)
         ui_tip(p, STR(L"Move selected directory down"));
         ui_icon(p, PNG_DOWN, true);
         bool down = ui_button(p, ui_id(STR(L"down")), STR(L"Move Down"));
+        ui_stack_end(p);
         ui_enabled(p, true);
 
         ui_row(p, UI_FIT, UI_PAD);
@@ -165,7 +165,7 @@ Err options_dialog(HWND owner)
         ui_label(p, ui_id(STR(L"throttle value")), buf_str(&value));
 
         ui_row(p, UI_FIT, UI_PAD);
-        ui_width(p, UI_GROW(1));
+        ui_width(p, UI_GROW);
         ui_label(p, ui_id(STR(L"status")), buf_str(&status));
         ui_default(p);
         bool ok = ui_button(p, ui_id(STR(L"ok")), STR(L"OK"));

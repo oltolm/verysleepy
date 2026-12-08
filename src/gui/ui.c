@@ -1,12 +1,17 @@
 // Immediate-mode widgets over native controls. Each pane keeps its controls in a table by id;
 // a frame declares them in order, the layer applies only what differs from what it applied
-// before, lays them out in rows, and turns the controls' notifications into events that wake the
+// before, lays them out in rows with Clay, and turns the controls' notifications into events that wake the
 // pane's fiber (WM_APP_UI) and are read by the next frame.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#include "clay.h"
+#pragma GCC diagnostic pop
 #include "ui.h"
 #include "theme.h"
 
 enum { CTL0 = 1000, MAX_EXTRA = 16, MAX_EVENTS = 64, SETTLE_MS = 100, UI_MAX_COLUMNS = 16,
-       PANE_ARENA = 1 << 20, FRAME_ARENA = 4 << 20, UI_ARENA = 1 << 20 };
+       PANE_ARENA = 1 << 20, FRAME_ARENA = 4 << 20, UI_ARENA = 1 << 20, MAX_ELEMENTS = 256 };
 enum { W_TIMER, W_LABEL, W_BUTTON, W_CHECK, W_EDIT, W_LIST, W_PROGRESS, W_RADIO, W_SLIDER };
 enum { EV_NONE, EV_CLICK, EV_CHANGE, EV_SELECT, EV_SELECTION, EV_ACTIVATE, EV_SORT, EV_CONTEXT, EV_TIMER };
 
@@ -25,7 +30,6 @@ typedef struct {
     bool icon_only;
     HICON hicon;
     UiSize width;                   // as the last frame declared it
-    int px;                         // its laid-out width
     RECT at;                        // where it was put last, in the pane
     // Lists: what was applied, and the callbacks of the last frame.
     int ncolumns;
@@ -45,7 +49,10 @@ typedef struct {
 // it was recorded; a list that changed since drops it, as the row may be another one now.
 typedef struct { UiId id; int kind; int index; unsigned version; POINT at; } Event;
 
-typedef struct { UiSize height; int flags; int first, count; int px; } Row;
+// A frame's layout, in declaration order: a row (size: its height), a control, or a stack (size:
+// its width) that the next END or row closes.
+enum { ITEM_ROW, ITEM_WIDGET, ITEM_STACK, ITEM_END };
+typedef struct { int kind; UiSize size; int flags; Widget *w; } Item;
 
 struct UiPane {
     Link link;                  // in ui.panes
@@ -65,7 +72,9 @@ struct UiPane {
     Err err;
     // The last frame's declarations, in frame; WM_SIZE lays them out again.
     ARRAY(Widget *) order;
-    ARRAY(Row) rows;
+    ARRAY(Item) items;
+    Clay_Context *clay;         // its own, in clay_mem
+    void *clay_mem;
     bool has_next_width;
     UiSize next_width;
     bool enabled;
@@ -86,6 +95,11 @@ static struct {
     HFONT font;     // not ours
     HFONT bold;     // ours
 } ui;
+
+static void clay_error(Clay_ErrorData e)
+{
+    out_printf("clay (ui): %.*s", (int)e.errorText.length, e.errorText.chars);
+}
 
 static void note_err(UiPane *p, Err e)
 {
@@ -213,8 +227,22 @@ Err ui_pane_create(HWND parent, int ctl, Str name, UiPane **out)
     array_init(&p->widgets, &p->arena);
     deque_init(&p->events, &p->arena, MAX_EVENTS);
     array_init(&p->order, &p->frame);
-    array_init(&p->rows, &p->frame);
+    array_init(&p->items, &p->frame);
     p->enabled = true;
+    // Without a current context, the element count set is the default for the next context.
+    Clay_Context *was = Clay_GetCurrentContext();
+    Clay_SetCurrentContext(NULL);
+    Clay_SetMaxElementCount(MAX_ELEMENTS);
+    uint32_t need = Clay_MinMemorySize();
+    p->clay_mem = VirtualAlloc(NULL, need, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (p->clay_mem)
+        p->clay = Clay_Initialize(Clay_CreateArenaWithCapacityAndMemory(need, p->clay_mem), (Clay_Dimensions){ 0, 0 },
+                                  (Clay_ErrorHandler){ clay_error, NULL });
+    Clay_SetCurrentContext(was);
+    if (!p->clay) {
+        ui_pane_destroy(p);
+        return ERR_WIN32;
+    }
     p->hwnd = CreateWindowExW(0, L"VerySleepyPane", frame_cstr(p, name), WS_CHILD | WS_CLIPCHILDREN, 0, 0, 0, 0,
                               parent, (HMENU)(INT_PTR)ctl, ui.inst, NULL);
     if (!p->hwnd) {
@@ -242,6 +270,8 @@ void ui_pane_destroy(UiPane *p)
     list_remove(&p->link);
     arena_release(&p->frame);
     arena_release(&p->arena);
+    if (p->clay_mem)
+        VirtualFree(p->clay_mem, 0, MEM_RELEASE);
     pool_put(&ui.pool, p);
 }
 
@@ -352,15 +382,14 @@ static Widget *declare(UiPane *p, UiId id, int kind, DWORD style, bool *fresh)
         *fresh = true;
         p->created = true;
     }
-    if (!p->rows.count)
+    if (!p->items.count)
         ui_row(p, UI_FIT, UI_PAD);
-    if (array_push(&p->order, w) != OK) {
+    if (array_push(&p->order, w) != OK || array_push(&p->items, ((Item){ ITEM_WIDGET, UI_FIT, 0, w })) != OK) {
         note_err(p, ERR_FULL);
         return NULL;
     }
-    array_top(&p->rows).count++;
     w->frame = p->frame_no;
-    w->width = p->has_next_width ? p->next_width : kind == W_EDIT || kind == W_LIST || kind == W_PROGRESS || kind == W_SLIDER ? UI_GROW(1) : UI_FIT;
+    w->width = p->has_next_width ? p->next_width : kind == W_EDIT || kind == W_LIST || kind == W_PROGRESS || kind == W_SLIDER ? UI_GROW : UI_FIT;
     p->has_next_width = false;
     if (w->enabled != p->enabled) {
         EnableWindow(w->hwnd, p->enabled);
@@ -451,95 +480,85 @@ static int natural_width(UiPane *p, Widget *w)
     }
 }
 
-// Rows top to bottom, controls left to right; grown sizes share what is left by weight, the
-// last one taking the rounding. Controls the last frame did not declare are hidden.
+// A size as Clay's; fit < 0: Clay fits the content.
+static Clay_SizingAxis sizing(UiSize s, int fit)
+{
+    switch (s.kind) {
+    case UI_SIZE_PX: return CLAY_SIZING_FIXED((float)S(s.value));
+    case UI_SIZE_PCT: return CLAY_SIZING_PERCENT((float)s.value / 100.0f);
+    case UI_SIZE_GROW: return CLAY_SIZING_GROW(0);
+    default: return fit < 0 ? CLAY_SIZING_FIT(0) : CLAY_SIZING_FIXED((float)fit);
+    }
+}
+
+// Rows top to bottom, controls left to right, a stack's top to bottom; each control at its
+// natural height, centred in its row. Controls the last frame did not declare are hidden.
 static void place(UiPane *p)
 {
     RECT rc;
     if (!GetClientRect(p->hwnd, &rc))
         return;
-    int width = rc.right, height = rc.bottom;
-
-    int used = 0, weights = 0;
-    for (int r = 0; r < p->rows.count; r++) {
-        Row *row = &p->rows.items[r];
-        row->px = 0;
-        if (row->height.kind == UI_SIZE_GROW) {
-            weights += row->height.value;
-            continue;
-        }
-        if (row->height.kind == UI_SIZE_PX) {
-            row->px = S(row->height.value);
-        } else {
-            for (int i = row->first; i < row->first + row->count; i++) {
-                int h = natural_height(p->order.items[i]);
-                row->px = h > row->px ? h : row->px;
+    Clay_Context *was = Clay_GetCurrentContext();
+    Clay_SetCurrentContext(p->clay);
+    Clay_SetLayoutDimensions((Clay_Dimensions){ (float)rc.right, (float)rc.bottom });
+    Clay_BeginLayout();
+    CLAY({ .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } } }) {
+        for (int i = 0; i < p->items.count;) {
+            const Item *row = &p->items.items[i++];   // a frame's items start with a row
+            uint16_t side = row->flags & UI_PAD ? (uint16_t)S(6) : 0, gap = row->flags & UI_PAD ? (uint16_t)S(4) : 0;
+            uint16_t ends = row->size.kind == UI_SIZE_FIT ? (uint16_t)S(4) : 0;
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), sizing(row->size, -1) }, .padding = { side, side, ends, ends },
+                               .childGap = gap, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                bool stacked = false;
+                for (; i < p->items.count && p->items.items[i].kind != ITEM_ROW; i++) {
+                    const Item *it = &p->items.items[i];
+                    if (stacked && it->kind != ITEM_WIDGET) {
+                        Clay__CloseElement();
+                        stacked = false;
+                    }
+                    if (it->kind == ITEM_STACK) {
+                        Clay__OpenElement();
+                        Clay__ConfigureOpenElement((Clay_ElementDeclaration){
+                            .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = { sizing(it->size, -1), CLAY_SIZING_GROW(0) },
+                                        .childGap = gap } });
+                        stacked = true;
+                    }
+                    if (it->kind != ITEM_WIDGET)
+                        continue;
+                    Widget *w = it->w;
+                    int h = natural_height(w);
+                    CLAY({ .id = CLAY_IDI("w", w->ctl),
+                           .layout = { .sizing = { sizing(w->width, w->width.kind == UI_SIZE_FIT ? natural_width(p, w) : 0),
+                                                   h ? CLAY_SIZING_FIXED((float)h) : CLAY_SIZING_GROW(0) } } }) {}
+                }
+                if (stacked)
+                    Clay__CloseElement();
             }
-            row->px += S(8);
-        }
-        used += row->px;
-    }
-    int left = height > used ? height - used : 0;
-    for (int r = 0; r < p->rows.count; r++) {
-        Row *row = &p->rows.items[r];
-        if (row->height.kind == UI_SIZE_GROW && weights > 0) {
-            row->px = left * row->height.value / weights;
-            left -= row->px;
-            weights -= row->height.value;
         }
     }
+    Clay_EndLayout();
 
     HDWP dw = BeginDeferWindowPos(p->widgets.count);
     HWND after = HWND_TOP;
-    int y = 0;
-    for (int r = 0; r < p->rows.count; r++) {
-        Row *row = &p->rows.items[r];
-        int pad = row->flags & UI_PAD ? S(6) : 0, gap = row->flags & UI_PAD ? S(4) : 0;
-        int fixed = row->count > 1 ? gap * (row->count - 1) : 0, wsum = 0;
-        for (int i = row->first; i < row->first + row->count; i++) {
-            Widget *w = p->order.items[i];
-            w->px = w->width.kind == UI_SIZE_PX ? S(w->width.value)
-                  : w->width.kind == UI_SIZE_FIT ? natural_width(p, w) : 0;
-            if (w->width.kind == UI_SIZE_GROW)
-                wsum += w->width.value;
-            fixed += w->px;
+    for (int i = 0; i < p->order.count; i++) {
+        Widget *w = p->order.items[i];
+        Clay_BoundingBox b = Clay_GetElementData(CLAY_IDI("w", w->ctl)).boundingBox;
+        RECT at = { (LONG)(b.x + 0.5f), (LONG)(b.y + 0.5f), (LONG)(b.x + b.width + 0.5f), (LONG)(b.y + b.height + 0.5f) };
+        if (w->blank) {   // a nameless window would only confuse a screen reader
+            if (dw && w->shown)
+                dw = DeferWindowPos(dw, w->hwnd, NULL, 0, 0, 0, 0,
+                                    SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            w->shown = false;
+            continue;
         }
-        int rest = width - 2 * pad > fixed ? width - 2 * pad - fixed : 0;
-        for (int i = row->first; i < row->first + row->count; i++) {
-            Widget *w = p->order.items[i];
-            if (w->width.kind == UI_SIZE_GROW && wsum > 0) {
-                w->px = rest * w->width.value / wsum;
-                rest -= w->px;
-                wsum -= w->width.value;
-            }
-        }
-        int x = pad;
-        for (int i = row->first; i < row->first + row->count; i++) {
-            Widget *w = p->order.items[i];
-            int h = natural_height(w);
-            if (!h || h > row->px)
-                h = row->px;
-            int room = width - pad - x;
-            int cx = w->px < room ? w->px : room > 0 ? room : 0;
-            RECT at = { x, y + (row->px - h) / 2, x + cx, y + (row->px - h) / 2 + h };
-            if (w->blank) {   // a nameless window would only confuse a screen reader
-                if (dw && w->shown)
-                    dw = DeferWindowPos(dw, w->hwnd, NULL, 0, 0, 0, 0,
-                                        SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                w->shown = false;
-                x += w->px + gap;
-                continue;
-            }
-            if (dw && (!w->shown || p->created || !EqualRect(&at, &w->at)))   // only what moved, appeared or reordered
-                dw = DeferWindowPos(dw, w->hwnd, after, at.left, at.top, cx, h,
-                                    SWP_NOACTIVATE | SWP_SHOWWINDOW | (p->created ? 0 : SWP_NOZORDER));
-            w->at = at;
-            w->shown = true;
-            after = w->hwnd;
-            x += w->px + gap;
-        }
-        y += row->px;
+        if (dw && (!w->shown || p->created || !EqualRect(&at, &w->at)))   // only what moved, appeared or reordered
+            dw = DeferWindowPos(dw, w->hwnd, after, at.left, at.top, at.right - at.left, at.bottom - at.top,
+                                SWP_NOACTIVATE | SWP_SHOWWINDOW | (p->created ? 0 : SWP_NOZORDER));
+        w->at = at;
+        w->shown = true;
+        after = w->hwnd;
     }
+    Clay_SetCurrentContext(was);
     for (int i = 0; i < p->widgets.count; i++) {
         Widget *w = p->widgets.items[i];
         if (w->hwnd && w->shown && w->frame != p->frame_no) {
@@ -573,7 +592,7 @@ void ui_begin(UiPane *p)
     p->frame_no++;
     arena_reset(&p->frame, 0);
     array_init(&p->order, &p->frame);
-    array_init(&p->rows, &p->frame);
+    array_init(&p->items, &p->frame);
     p->has_next_width = false;
     p->enabled = true;
     p->next_tip = STR(L"");
@@ -646,7 +665,21 @@ void ui_redraw(UiPane *p)
 
 void ui_row(UiPane *p, UiSize height, int flags)
 {
-    if (array_push(&p->rows, ((Row){ height, flags, p->order.count, 0, 0 })) != OK)
+    if (array_push(&p->items, ((Item){ ITEM_ROW, height, flags, NULL })) != OK)
+        note_err(p, ERR_FULL);
+}
+
+void ui_stack_begin(UiPane *p, UiSize width)
+{
+    if (!p->items.count)
+        ui_row(p, UI_FIT, UI_PAD);
+    if (array_push(&p->items, ((Item){ ITEM_STACK, width, 0, NULL })) != OK)
+        note_err(p, ERR_FULL);
+}
+
+void ui_stack_end(UiPane *p)
+{
+    if (array_push(&p->items, ((Item){ ITEM_END, UI_FIT, 0, NULL })) != OK)
         note_err(p, ERR_FULL);
 }
 

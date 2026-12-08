@@ -107,9 +107,10 @@ add_test(NAME gui_base COMMAND basetest)
 
 # The immediate-mode widget layer, with the fiber dispatcher it runs on.
 add_executable(uitest WIN32 uitest.c ${PROJECT_SOURCE_DIR}/src/base/base.c ${PROJECT_SOURCE_DIR}/src/gui/fiber.c
-  ${PROJECT_SOURCE_DIR}/src/gui/ui.c)
+  ${PROJECT_SOURCE_DIR}/src/gui/ui.c ${PROJECT_SOURCE_DIR}/src/gui/clay.c)
 set_target_properties(uitest PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON)
-target_include_directories(uitest PRIVATE ${PROJECT_SOURCE_DIR}/src/gui ${PROJECT_SOURCE_DIR}/src/core)
+target_include_directories(uitest PRIVATE ${PROJECT_SOURCE_DIR}/src/gui ${PROJECT_SOURCE_DIR}/src/core
+  ${PROJECT_SOURCE_DIR}/thirdparty/clay)
 target_compile_definitions(uitest PRIVATE UNICODE _UNICODE)
 target_compile_options(uitest PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
 target_link_options(uitest PRIVATE -mconsole)

@@ -873,7 +873,7 @@ static Err calls_fiber(void *arg)
     for (;;) {
         MenuRequest menu = { -1, -1, { 0, 0 } };
         ui_begin(p);
-        ui_row(p, UI_GROW(1), 0);
+        ui_row(p, UI_GROW, 0);
         list_frame(p, v, &menu);
         ui_end(p);
         if (menu.list >= 0)
@@ -916,9 +916,9 @@ static Err stack_fiber(void *arg)
         if (s)
             buf_printf(&label, "Call stack %d of %d | Accounted for %.2fs (%.2f%%)",
                        res.stack + 1, res.stacks.count, s->samples, s->percent);
-        ui_width(p, UI_GROW(1));
+        ui_width(p, UI_GROW);
         ui_label(p, ids[VC_STACK_LABEL], buf_str(&label));
-        ui_row(p, UI_GROW(1), 0);
+        ui_row(p, UI_GROW, 0);
         list_frame(p, VC_STACK, &menu);
         ui_end(p);
         if (menu.list >= 0)
@@ -960,9 +960,9 @@ static Err filters_fiber(void *arg)
             refresh(R(VC_FUNCS));
         }
         ui_row(p, UI_PX(22), UI_PAD);
-        ui_width(p, UI_GROW(1));
+        ui_width(p, UI_GROW);
         ui_label(p, id_tfilter_label, STR(L"Threads"));
-        ui_row(p, UI_GROW(1), 0);
+        ui_row(p, UI_GROW, 0);
         list_frame(p, VC_TFILTER, &menu);
         ui_end(p);
         for (int v = VC_FILTER; first && v <= VC_FILTER_FILE; v++)

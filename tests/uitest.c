@@ -75,7 +75,7 @@ static bool shown(HWND h)
 // ---- The pane's state and its frames ------------------------------------------------------------
 
 static UiPane *pane;
-static UiId id_label, id_edit, id_button, id_check, id_list, id_multi, id_timer;
+static UiId id_label, id_edit, id_button, id_check, id_list, id_multi, id_up, id_down, id_timer;
 
 static const UiColumn columns[] = { { STR_INIT(L"Name"), 100, false }, { STR_INIT(L"Count"), 60, true } };
 
@@ -110,7 +110,7 @@ static Err pane_fiber(void *arg)
         if (show_button && ui_button(pane, id_button, STR(L"Go")))
             seen.clicks++;
         ui_check(pane, id_check, STR(L"Only mine"), &checked);
-        ui_row(pane, UI_GROW(2), 0);
+        ui_row(pane, UI_GROW, 0);
         UiList spec = { STR_INIT(L"Rows"), COUNTOF(columns), columns, .rows = rows, .version = version,
                         .select = select_row, .reveal = -1, .sort_col = 1, .cell = cell };
         UiListEvent e = ui_list(pane, id_list, &spec);
@@ -122,11 +122,15 @@ static Err pane_fiber(void *arg)
             seen.sort = e.sort;
         if (e.context >= 0)
             seen.context = e.context;
-        ui_row(pane, UI_GROW(1), 0);
+        ui_row(pane, UI_GROW, 0);
         UiList multi = { STR_INIT(L"Several"), COUNTOF(columns), columns, .multi = true, .rows = 10, .version = 1,
                          .select = -1, .reveal = -1, .sort_col = -1, .cell = cell };
         if (ui_list(pane, id_multi, &multi).selection)
             seen.selections++;
+        ui_stack_begin(pane, UI_FIT);
+        ui_button(pane, id_up, STR(L"Up"));
+        ui_button(pane, id_down, STR(L"Down"));
+        ui_stack_end(pane);
         if (start_timer) {
             start_timer = false;
             ui_timer_start(pane, id_timer, 50);
@@ -164,7 +168,10 @@ static void test_layout(void)
     RECT r1 = rect_in_pane(list), r2 = rect_in_pane(multi);
     check(r1.left == 0 && r1.right == 600 && r1.top == 30 && r2.top == r1.bottom && r2.bottom == 400,
           STR(L"grown rows fill the rest"));
-    check(r1.bottom - r1.top == (400 - 30) * 2 / 3, STR(L"grown rows share by weight"));
+    check(r1.bottom - r1.top == (400 - 30) / 2, STR(L"grown rows share evenly"));
+    RECT ru = rect_in_pane(ui_hwnd(pane, id_up)), rd = rect_in_pane(ui_hwnd(pane, id_down));
+    check(ru.left == r2.right && ru.right == 600 && ru.top == r2.top && rd.top == ru.bottom && rd.left == ru.left &&
+          rd.right == ru.right, STR(L"a stack: beside the list, its controls top to bottom from the row's top"));
     SetWindowPos(ui_pane_hwnd(pane), NULL, 0, 0, 500, 300, SWP_NOZORDER | SWP_NOMOVE);
     pump(20);
     check(rect_in_pane(multi).bottom == 300 && rect_in_pane(ui_hwnd(pane, id_check)).right == 500 - 6,
@@ -808,6 +815,8 @@ int main(void)
     id_check = ui_id(STR(L"check"));
     id_list = ui_id(STR(L"list"));
     id_multi = ui_id(STR(L"multi"));
+    id_up = ui_id(STR(L"up"));
+    id_down = ui_id(STR(L"down"));
     id_timer = ui_id(STR(L"timer"));
     if (scope_spawn(ui_root(), STR(L"pane"), pane_fiber, NULL) != OK) {
         out_line(STR(L"FAILED  setup"));

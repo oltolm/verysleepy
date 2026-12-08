@@ -317,7 +317,7 @@ static bool launch_dialog(HWND owner, Arena *arena, Request *rq, Err *err)
         ui_width(p, UI_PX(28));
         bool pick_cwd = ui_button(p, id_cwd_pick, STR(L"..."));
         ui_row(p, UI_FIT, UI_PAD);
-        ui_width(p, UI_GROW(1));
+        ui_width(p, UI_GROW);
         ui_label(p, id_gap, STR(L""));
         ui_default(p);
         bool launch = ui_button(p, id_launch, STR(L"&Launch"));
@@ -453,18 +453,18 @@ static Err picker(Arena *arena, Request *rq)
         bool busy = thread != NULL && work.kind != WORK_LOCATE, can_profile = !busy && pk.pid && pk.torder.count && !g_job_active;
         ui_begin(p);
         ui_row(p, UI_FIT, UI_PAD);
-        ui_width(p, UI_GROW(3));
+        ui_width(p, UI_PCT(60));
         ui_label(p, id_plabel, STR(L"Select a process to profile:"));
-        ui_width(p, UI_GROW(2));
+        ui_width(p, UI_PCT(40));
         ui_label(p, id_tlabel, STR(L"Select thread(s) to profile (Ctrl+click for several):"));
-        ui_row(p, UI_GROW(1), UI_PAD);
-        ui_width(p, UI_GROW(3));
+        ui_row(p, UI_GROW, UI_PAD);
+        ui_width(p, UI_PCT(60));
         UiListEvent pe = ui_list(p, id_procs, &(UiList){
             .name = STR(L"Processes"), .ncolumns = COUNTOF(proc_columns), .columns = proc_columns,
             .rows = pk.porder.count, .version = pk.pversion, .paint = pk.paint, .select = row_of(&pk, pk.pid),
             .reveal = row_of(&pk, pk.pid), .sort_col = pk.psort, .sort_asc = pk.pasc, .cell = proc_cell, .ctx = &pk,
             .column_state = g_settings.columns ? &g_settings.columns[COLS_PROCESSES] : NULL });
-        ui_width(p, UI_GROW(2));
+        ui_width(p, UI_PCT(40));
         UiListEvent te = ui_list(p, id_threads, &(UiList){
             .name = STR(L"Threads"), .ncolumns = COUNTOF(thread_columns), .columns = thread_columns, .multi = true,
             .rows = pk.torder.count, .version = pk.tversion, .paint = pk.paint, .selected = thread_selected, .reveal = -1,
@@ -480,7 +480,7 @@ static Err picker(Arena *arena, Request *rq)
         ui_icon(p, PNG_DOWNLOAD, false);
         bool download = ui_button(p, id_download, STR(L"Download"));
         ui_enabled(p, true);
-        ui_width(p, UI_GROW(1));
+        ui_width(p, UI_GROW);
         ui_label(p, id_gap1, STR(L""));
         ui_check(p, id_timed, STR(L"Profile for set time (s)"), &timed);
         ui_enabled(p, timed);
@@ -488,7 +488,7 @@ static Err picker(Arena *arena, Request *rq)
         ui_tip(p, STR(L"When enabled, this will limit the profile to run for a set time in seconds."));
         ui_edit(p, id_seconds, &seconds, STR(L"Seconds to profile"), STR(L""));
         ui_enabled(p, true);
-        ui_width(p, UI_GROW(1));
+        ui_width(p, UI_GROW);
         ui_label(p, id_gap2, STR(L""));
         ui_enabled(p, can_profile);
         ui_tip(p, STR(L"Begins profiling all threads in the selected process."));
@@ -504,7 +504,7 @@ static Err picker(Arena *arena, Request *rq)
         bool selected = ui_button(p, id_selected, STR(L"Profile &Selected"));
         ui_enabled(p, true);
         ui_row(p, UI_FIT, UI_PAD);
-        ui_width(p, UI_GROW(1));
+        ui_width(p, UI_GROW);
         ui_label(p, id_status, buf_str(&status));
         if (busy) {
             ui_width(p, UI_PX(160));
@@ -739,7 +739,7 @@ static Err capture(const Request *rq, SleepySession **done, bool *failed)
                      : st.paused ? 0 : -1;
         ui_begin(p);
         ui_row(p, UI_FIT, UI_PAD);
-        ui_width(p, UI_GROW(1));
+        ui_width(p, UI_GROW);
         ui_label(p, id_text, buf_str(&text));
         ui_row(p, UI_PX(28), UI_PAD);
         ui_progress(p, id_bar, permille);
@@ -749,7 +749,7 @@ static Err capture(const Request *rq, SleepySession **done, bool *failed)
         ui_icon(p, st.paused ? PNG_GO : PNG_PAUSE, true);
         bool pause = ui_button(p, id_pause, st.paused ? STR(L"&Resume") : STR(L"&Pause"));
         ui_enabled(p, true);
-        ui_width(p, UI_GROW(1));
+        ui_width(p, UI_GROW);
         ui_label(p, id_gap, STR(L""));
         bool skip = false;
         if (rq->delay_s > 0 && st.state == SLEEPY_STARTING) {

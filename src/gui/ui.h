@@ -7,7 +7,7 @@
 //         ui_row(p, UI_PX(30), UI_PAD);
 //         if (ui_edit(p, ui_id(STR(L"filter")), &filter, STR(L"Filter"), STR(L"")))
 //             ...;
-//         ui_row(p, UI_GROW(1), 0);
+//         ui_row(p, UI_GROW, 0);
 //         UiListEvent e = ui_list(p, ui_id(STR(L"functions")), &spec);
 //         ...
 //         ui_end(p);
@@ -29,10 +29,11 @@ typedef struct UiPane UiPane;
 typedef unsigned long long UiId;
 
 typedef struct { int kind, value; } UiSize;
-enum { UI_SIZE_FIT, UI_SIZE_PX, UI_SIZE_GROW };
+enum { UI_SIZE_FIT, UI_SIZE_PX, UI_SIZE_GROW, UI_SIZE_PCT };
 #define UI_FIT ((UiSize){ UI_SIZE_FIT, 0 })          // the content's natural size
 #define UI_PX(dip) ((UiSize){ UI_SIZE_PX, (dip) })    // fixed, in DIPs
-#define UI_GROW(w) ((UiSize){ UI_SIZE_GROW, (w) })    // a share of what is left, by weight
+#define UI_GROW ((UiSize){ UI_SIZE_GROW, 0 })         // what is left, shared evenly
+#define UI_PCT(n) ((UiSize){ UI_SIZE_PCT, (n) })      // n percent of the row, less its padding and gaps
 #define UI_NO_WANTS ((Wants){ 0, NULL })
 enum { UI_PAD = 1 };   // ui_row: margins at the sides and gaps between the controls
 
@@ -80,7 +81,11 @@ Err ui_err(UiPane *p);
 
 // Starts a row; the controls declared next go into it, left to right.
 void ui_row(UiPane *p, UiSize height, int flags);
-// The width of the next control (default: text controls UI_FIT, edits and lists UI_GROW(1)).
+// A column in the row, width wide (UI_FIT: its widest control): the controls declared next go
+// into it, top to bottom from its top, until ui_stack_end or the next row.
+void ui_stack_begin(UiPane *p, UiSize width);
+void ui_stack_end(UiPane *p);
+// The width of the next control (default: text controls UI_FIT, edits and lists UI_GROW).
 void ui_width(UiPane *p, UiSize width);
 // Whether the controls declared next are enabled; ui_begin sets it to true.
 void ui_enabled(UiPane *p, bool on);

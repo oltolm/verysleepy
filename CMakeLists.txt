@@ -133,6 +133,7 @@ add_library(sleepy-objs OBJECT
   src/gui/autopilot.c
   src/gui/autoviews.c
   src/gui/autoprofile.c
+  src/gui/clay.c
   src/gui/cmdline.c
   src/gui/complete.c
   src/gui/dialogs.c

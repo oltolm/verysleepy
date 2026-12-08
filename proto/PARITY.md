@@ -106,7 +106,7 @@ Recent, Launch, Options, Exit and Help are the main window's. Progress shows in 
 
 - [x] Title "Options", centred
 - [x] Appearance: Light, Dark, System
-- [~] Symbol search path list with Add (folder dialog), Remove, Up, Down, enabled per selection; tooltips — one column filling the list, the buttons in a row under it, at the right
+- [~] Symbol search path list with Add (folder dialog), Remove, Up, Down, enabled per selection; tooltips; the buttons stacked beside the list — a list with one column under a Directory header
 - [x] Use symbol server; cache folder picker; server field; both enabled with the check
 - [x] MinGW DbgHelp engine: Wine, Dr. MinGW, with tooltips
 - [x] Save minidump after N seconds; field enabled with the check; tooltips
