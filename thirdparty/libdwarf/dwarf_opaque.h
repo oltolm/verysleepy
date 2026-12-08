@@ -797,7 +797,6 @@ struct Dwarf_Debug_s {
 typedef struct Dwarf_Chain_s *Dwarf_Chain;
 struct Dwarf_Chain_s {
     void *ch_item;
-    int  ch_itemtype; /* Needed to dealloc chain contents */
     Dwarf_Chain ch_next;
 };
 

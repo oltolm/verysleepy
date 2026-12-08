@@ -1425,7 +1425,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                     return DW_DLV_ERROR;
                 }
-                chain_line->ch_itemtype = DW_DLA_LINE;
                 chain_line->ch_item = curr_line;
                 _dwarf_update_chain_list(chain_line,&head_chain,
                     &curr_chain);
@@ -1490,7 +1489,6 @@ read_line_table_program(Dwarf_Debug dbg,
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                         return DW_DLV_ERROR;
                     }
-                    chain_line->ch_itemtype = DW_DLA_LINE;
                     chain_line->ch_item = curr_line;
                     _dwarf_update_chain_list(chain_line,&head_chain,
                         &curr_chain);
@@ -1935,7 +1933,6 @@ read_line_table_program(Dwarf_Debug dbg,
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                         return DW_DLV_ERROR;
                     }
-                    chain_line->ch_itemtype = DW_DLA_LINE;
                     chain_line->ch_item = curr_line;
                     _dwarf_update_chain_list(chain_line,
                         &head_chain,&curr_chain);
@@ -1984,7 +1981,6 @@ read_line_table_program(Dwarf_Debug dbg,
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                         return DW_DLV_ERROR;
                     }
-                    chain_line->ch_itemtype = DW_DLA_LINE;
                     chain_line->ch_item = curr_line;
                     _dwarf_update_chain_list(chain_line,
                         &head_chain,&curr_chain);

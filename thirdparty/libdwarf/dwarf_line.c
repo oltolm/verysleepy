@@ -685,11 +685,6 @@ dwarf_srcfiles(Dwarf_Die die,
     (ie, not a normal libdwarf dwarf_srclines or
     two-level  user call at all).
     dolines is true iff this is called by a dwarf_srclines call.
-
-    In case of error or NO_ENTRY in this code we use the
-    dwarf_srcline_dealloc(line_context)
-    and dealloc of DW_DLA_LINE_CONTEXT
-    from the new interface for uniformity here.
 */
 int
 _dwarf_internal_srclines(Dwarf_Die die,

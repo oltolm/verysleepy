@@ -99,31 +99,6 @@ Portions Copyright (C) 2008-2023  David Anderson. All Rights Reserved.
 /* .debug_tu_index new in DWARF5. */
 #define DW_TU_INDEX_VERSION5 5
 
-/*  These are allocation type codes for structs that
-    are internal to the Libdwarf Consumer library.  */
-#define DW_DLA_ABBREV_LIST      0x1e
-#define DW_DLA_CHAIN            0x1f
-#define DW_DLA_CU_CONTEXT       0x20
-#define DW_DLA_FRAME            0x21
-#define DW_DLA_GLOBAL_CONTEXT   0x22
-#define DW_DLA_FILE_ENTRY       0x23
-#define DW_DLA_LINE_CONTEXT     0x24
-#define DW_DLA_LOC_CHAIN        0x25
-#define DW_DLA_HASH_TABLE       0x26
-#define DW_DLA_FUNC_CONTEXT     0x27
-#define DW_DLA_TYPENAME_CONTEXT 0x28
-#define DW_DLA_VAR_CONTEXT      0x29
-#define DW_DLA_WEAK_CONTEXT     0x2a
-#define DW_DLA_PUBTYPES_CONTEXT 0x2b  /* DWARF3 */
-#define DW_DLA_HASH_TABLE_ENTRY 0x2c
-#define DW_DLA_FISSION_PERCU    0x2d
-#define DW_DLA_CHAIN_2          0x3d
-/* Thru 0x36 reserved for internal future use. */
-
-/*  Maximum number of allocation types for allocation routines.
-    Only used with malloc_check.c and that is basically obsolete. */
-#define MAX_DW_DLA  0x3a
-
 typedef signed char   Dwarf_Sbyte;
 typedef unsigned char Dwarf_Ubyte;
 typedef signed short  Dwarf_Shalf;
