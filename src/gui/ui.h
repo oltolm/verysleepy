@@ -107,7 +107,8 @@ bool ui_slider(UiPane *p, UiId id, int *value, int lo, int hi, Str name);
 // the user changed it, and *text is what it holds now. name: for screen readers; cue: shown while empty.
 bool ui_edit(UiPane *p, UiId id, Buf *text, Str name, Str cue);
 
-typedef struct { Str title; int width; bool right; } UiColumn;   // width in DIPs; right: numbers
+// width in DIPs, 0 for the last column: it fills the list; right: numbers
+typedef struct { Str title; int width; bool right; } UiColumn;
 
 enum { UI_TONE_NORMAL, UI_TONE_ACCENT, UI_TONE_DIM };
 typedef struct { int tone; bool highlight; bool bold; } UiRowStyle;

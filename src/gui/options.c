@@ -15,7 +15,7 @@ static inline void defer_count(volatile int **n) { (**n)++; }
 
 typedef ARRAY(Str) Strs;
 
-static const UiColumn path_columns[] = { { STR_INIT(L"Directory"), 440, false } };
+static const UiColumn path_columns[] = { { STR_INIT(L"Directory"), 0, false } };
 
 static void path_cell(void *ctx, int row, int col, Buf *out)
 {
@@ -89,6 +89,8 @@ Err options_dialog(HWND owner)
         if (le.selected >= 0)
             sel = le.selected;
         ui_row(p, UI_FIT, UI_PAD);
+        ui_width(p, UI_GROW(1));
+        ui_label(p, ui_id(STR(L"path gap")), STR(L""));
         ui_tip(p, STR(L"Browse for a directory to add"));
         ui_icon(p, PNG_ADD, true);
         bool add = ui_button(p, ui_id(STR(L"add")), STR(L"Add..."));

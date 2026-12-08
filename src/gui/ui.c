@@ -551,6 +551,14 @@ static void place(UiPane *p)
     }
     if (!dw || !EndDeferWindowPos(dw))
         note_err(p, ERR_WIN32);
+    for (int i = 0; i < p->widgets.count; i++) {
+        Widget *w = p->widgets.items[i];
+        if (w->hwnd && w->shown && w->kind == W_LIST && w->ncolumns && !w->columns[w->ncolumns - 1].width) {
+            p->applying++;
+            ListView_SetColumnWidth(w->hwnd, w->ncolumns - 1, LVSCW_AUTOSIZE_USEHEADER);   // fills the list
+            p->applying--;
+        }
+    }
 }
 
 // ---- Frames --------------------------------------------------------------------------------
