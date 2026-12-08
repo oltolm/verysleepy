@@ -1112,16 +1112,17 @@ void views_autotest(void)
         Sleep(20);
     check(by_key && !in_menu_mode(), "the context-menu key opens the function menu and Escape closes it");
 
-    // Filter items: module and source file go to the core and show beside the box; function fills the box.
+    // Filter items fill the filter boxes, as typing would.
+    HWND medit = views_control(VC_FILTER_MODULE), sedit = views_control(VC_FILTER_FILE);
     context_menu(0, IDM_CTX_FILTER_MODULE);
     on_ui(ui_state, &q);
-    text_of(views_control(VC_FILTER_INFO), &text);
-    say("module filter: %d rows, info \"%.*ls\"", q.n[0], STR_ARG(buf_str(&text)));
-    check(q.n[0] > 0 && q.n[0] <= all && str_find(buf_str(&text), STR(L"Module filter")) >= 0,
-          "Filter modules to the function's module");
+    text_of(medit, &text);
+    say("module filter: %d rows, box \"%.*ls\"", q.n[0], STR_ARG(buf_str(&text)));
+    check(q.n[0] > 0 && q.n[0] <= all && str_find_nocase(buf_str(&text), STR(L"spinsleep")) >= 0,
+          "Filter modules to the function's module fills the module box");
     context_menu(0, IDM_CTX_FILTER_SOURCE);
-    text_of(views_control(VC_FILTER_INFO), &text);
-    check(str_find(buf_str(&text), STR(L"Source filter")) >= 0, "Filter source files to the function's file");
+    text_of(sedit, &text);
+    check(str_ends(buf_str(&text), STR(L"spinsleep.cpp")), "Filter source files to the function's file fills the source box");
     context_menu(0, IDM_CTX_FILTER_FUNC);
     on_ui(ui_state, &q);
     text_of(fedit, &text);
@@ -1129,8 +1130,24 @@ void views_autotest(void)
     PostMessageW(g_main, WM_COMMAND, IDM_RESETFILTERS, 0);
     sync_ui();
     on_ui(ui_state, &q);
+    BUF(mtext, 64);
+    BUF(stext, 64);
     text_of(fedit, &text);
-    check(q.n[0] == all && text.len == 0, "Reset Filters clears the three filters");
+    text_of(medit, &mtext);
+    text_of(sedit, &stext);
+    check(q.n[0] == all && text.len == 0 && mtext.len == 0 && stext.len == 0, "Reset Filters clears the three filters");
+
+    // Typing in the module box filters too.
+    SendMessageW(medit, WM_SETTEXT, 0, (LPARAM)L"no such module");
+    Sleep(500);
+    sync_ui();
+    on_ui(ui_state, &q);
+    check(q.n[0] == 0, "a module no function is in leaves the list empty (%d rows)", q.n[0]);
+    SendMessageW(medit, WM_SETTEXT, 0, (LPARAM)L"");
+    Sleep(500);
+    sync_ui();
+    on_ui(ui_state, &q);
+    check(q.n[0] == all, "clearing the module box restores the list");
 
     // Highlight paints the row; Unhighlight puts it back.
     r.name = STR(L"spin");

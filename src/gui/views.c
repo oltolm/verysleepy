@@ -11,7 +11,7 @@
 
 enum { NVIEWS = VC_SAMPLES + 1, R_ALL = (1 << NVIEWS) - 1 };
 #define R(v) (1u << (v))
-enum { HISTORY_MAX = 256, FILTER_DELAY_MS = 200, NAME_CAP = 1024, FILTER_CAP = 256 };
+enum { HISTORY_MAX = 256, FILTER_DELAY_MS = 200, NAME_CAP = 1024, FILTER_CAP = 1024 };
 enum { F_NAME, F_EXCL, F_INCL, F_EXCL_PCT, F_INCL_PCT, F_MODULE, F_FILE, F_LINE, F_ADDR, F_TID };
 enum { NOSORT = -1 };
 enum { P_FUNCS, P_CALLERS, P_CALLEES, P_STACK, P_THREADS, NPANES };
@@ -98,12 +98,13 @@ static const struct { int pane; Str name; } controls[VC_COUNT] = {
     [VC_FUNCS] = { P_FUNCS, STR_INIT(L"functions") }, [VC_CALLERS] = { P_CALLERS, STR_INIT(L"callers") },
     [VC_CALLEES] = { P_CALLEES, STR_INIT(L"callees") }, [VC_STACK] = { P_STACK, STR_INIT(L"frames") },
     [VC_TFILTER] = { P_THREADS, STR_INIT(L"thread filter") }, [VC_SAMPLES] = { P_THREADS, STR_INIT(L"thread samples") },
-    [VC_FILTER] = { P_FUNCS, STR_INIT(L"filter") }, [VC_FILTER_INFO] = { P_FUNCS, STR_INIT(L"filter info") },
+    [VC_FILTER] = { P_FUNCS, STR_INIT(L"filter") }, [VC_FILTER_MODULE] = { P_FUNCS, STR_INIT(L"module filter") },
+    [VC_FILTER_FILE] = { P_FUNCS, STR_INIT(L"source filter") },
     [VC_STACK_PREV] = { P_STACK, STR_INIT(L"previous") }, [VC_STACK_NEXT] = { P_STACK, STR_INIT(L"next") },
     [VC_STACK_CSV] = { P_STACK, STR_INIT(L"export csv") }, [VC_STACK_LABEL] = { P_STACK, STR_INIT(L"stack label") },
 };
 static UiId ids[VC_COUNT];
-static UiId id_filter_label, id_filter_timer, id_tfilter_label, id_samples_label;
+static UiId id_filter_label, id_module_label, id_file_label, id_filter_timer, id_tfilter_label, id_samples_label;
 
 // ---- State -------------------------------------------------------------------------------------
 
@@ -122,7 +123,7 @@ static struct {
 
 // What the user did with the capture; reset when another one opens.
 static struct {
-    Arena arena;                         // the history, the highlights and the filter strings
+    Arena arena;                         // the history and the highlights
     bool has_focus, has_src, has_tid;
     unsigned long long focus_addr;       // the function the views show, as inspected
     unsigned long long focus_fn;         // its function address
@@ -131,10 +132,12 @@ static struct {
     DEQUE(unsigned long long) history;   // the newest HISTORY_MAX inspected addresses
     int hpos;                            // the history entry shown
     Table highlighted;                   // a set of function addresses
-    Str filter_module, filter_file;      // in arena
 } st;
 
-static BUF(filter_name, FILTER_CAP);     // the name filter, bound to its edit
+// The filters, each bound to its edit: the function name, module and source file contain them.
+static BUF(filter_name, FILTER_CAP);
+static BUF(filter_module, FILTER_CAP);
+static BUF(filter_file, FILTER_CAP);
 
 volatile int g_ctx_inject;
 BUF(g_job_name, 512);
@@ -426,7 +429,7 @@ void views_detach(void)
 
 static void apply_filters(void)
 {
-    SleepyFilters f = { buf_str(&filter_name), st.filter_module, st.filter_file };
+    SleepyFilters f = { buf_str(&filter_name), buf_str(&filter_module), buf_str(&filter_file) };
     if (sleepy_capture_set_filters(g_capture, &f) != SLEEPY_OK)
         log_line(sleepy_last_error());
 }
@@ -436,10 +439,12 @@ static void reset_state(void)
 {
     Arena arena = st.arena;
     arena_reset(&arena, 0);
-    st = (typeof(st)){ .arena = arena, .filter_module = STR_INIT(L""), .filter_file = STR_INIT(L"") };
+    st = (typeof(st)){ .arena = arena };
     deque_init(&st.history, &st.arena, HISTORY_MAX);
     set_init(&st.highlighted, &st.arena, KEY_U64);
     buf_clear(&filter_name);
+    buf_clear(&filter_module);
+    buf_clear(&filter_file);
     ui_timer_stop(panes[P_FUNCS], id_filter_timer);
     ui_redraw(panes[P_FUNCS]);
 }
@@ -572,8 +577,9 @@ static void apply_thread_filter(UiPane *p)
 static void reset_filters(void)
 {
     // As wx: the three filters and the thread selection.
-    st.filter_module = st.filter_file = STR(L"");
     buf_clear(&filter_name);
+    buf_clear(&filter_module);
+    buf_clear(&filter_file);
     ui_timer_stop(panes[P_FUNCS], id_filter_timer);
     ui_redraw(panes[P_FUNCS]);
     apply_filters();
@@ -713,24 +719,20 @@ static void context_menu(const MenuRequest *mr)
         refresh(R_ALL & ~R(VC_TFILTER));
         break;
     case IDM_CTX_FILTER_FUNC:
-        buf_clear(&filter_name);
-        buf_put(&filter_name, buf_str(&name));
-        if (buf_err(&filter_name) != OK)
-            log_line(STR(L"the name is too long for the filter and was cut"));
+    case IDM_CTX_FILTER_MODULE:
+    case IDM_CTX_FILTER_SOURCE: {
+        // Into that filter's box, as the user could type it.
+        Buf *to = cmd == IDM_CTX_FILTER_FUNC ? &filter_name : cmd == IDM_CTX_FILTER_MODULE ? &filter_module : &filter_file;
+        buf_clear(to);
+        buf_put(to, buf_str(cmd == IDM_CTX_FILTER_FUNC ? &name : cmd == IDM_CTX_FILTER_MODULE ? &module : &file));
+        if (buf_err(to) != OK)
+            log_line(STR(L"the text is too long for the filter and was cut"));
         ui_timer_stop(panes[P_FUNCS], id_filter_timer);
         ui_redraw(panes[P_FUNCS]);
         apply_filters();
         refresh(R(VC_FUNCS));
         break;
-    case IDM_CTX_FILTER_MODULE:
-    case IDM_CTX_FILTER_SOURCE:
-        if (str_copy(&st.arena, cmd == IDM_CTX_FILTER_MODULE ? buf_str(&module) : buf_str(&file),
-                     cmd == IDM_CTX_FILTER_MODULE ? &st.filter_module : &st.filter_file) != OK)
-            log_line(STR(L"out of memory for the filter"));
-        ui_redraw(panes[P_FUNCS]);
-        apply_filters();
-        refresh(R(VC_FUNCS));
-        break;
+    }
     case IDM_CTX_HIGHLIGHT:
         if (set_add(&st.highlighted, KEY_U(fn)) != OK)
             log_line(STR(L"out of memory for the highlights"));
@@ -837,19 +839,21 @@ static Err funcs_fiber(void *arg)
     for (;;) {
         MenuRequest menu = { -1, -1, { 0, 0 } };
         ui_begin(p);
+        // wx's filter grid as plain edits; a change applies once typing pauses.
         ui_row(p, UI_PX(30), UI_PAD);
-        ui_label(p, id_filter_label, STR(L"Filter:"));
-        if (ui_edit(p, ids[VC_FILTER], &filter_name, STR(L"Function name filter"), STR(L"Function names containing...")))
+        ui_label(p, id_filter_label, STR(L"Function:"));
+        ui_width(p, UI_GROW(2));
+        bool typed = ui_edit(p, ids[VC_FILTER], &filter_name, STR(L"Function name filter"),
+                             STR(L"Function names containing..."));
+        ui_label(p, id_module_label, STR(L"Module:"));
+        ui_width(p, UI_GROW(1));
+        typed |= ui_edit(p, ids[VC_FILTER_MODULE], &filter_module, STR(L"Module filter"), STR(L"Modules containing..."));
+        ui_label(p, id_file_label, STR(L"Source file:"));
+        ui_width(p, UI_GROW(1));
+        typed |= ui_edit(p, ids[VC_FILTER_FILE], &filter_file, STR(L"Source file filter"),
+                         STR(L"Source files containing..."));
+        if (typed)
             ui_timer_start(p, id_filter_timer, FILTER_DELAY_MS);
-        BUF(info, 1100);   // display text: cut when too long
-        if (st.filter_module.len)
-            buf_printf(&info, "Module filter: %.*ls   ", STR_ARG(st.filter_module));
-        if (st.filter_file.len)
-            buf_printf(&info, "Source filter: %.*ls", STR_ARG(st.filter_file));
-        if (info.len) {   // undeclared, it is hidden: an empty label would be a nameless window
-            ui_width(p, UI_PX(340));
-            ui_label(p, ids[VC_FILTER_INFO], buf_str(&info));
-        }
         if (ui_timer(p, id_filter_timer) && !busy()) {
             apply_filters();
             refresh(R(VC_FUNCS));
@@ -1027,6 +1031,8 @@ Err views_create(HINSTANCE inst)
     for (int i = 0; i < VC_COUNT; i++)
         ids[i] = ui_id(controls[i].name);
     id_filter_label = ui_id(STR(L"filter label"));
+    id_module_label = ui_id(STR(L"module filter label"));
+    id_file_label = ui_id(STR(L"source filter label"));
     id_filter_timer = ui_id(STR(L"filter timer"));
     id_tfilter_label = ui_id(STR(L"thread filter label"));
     id_samples_label = ui_id(STR(L"thread samples label"));
