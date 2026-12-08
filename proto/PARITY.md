@@ -287,3 +287,4 @@ Recent, Launch, Options, Exit and Help are the main window's. Progress shows in 
 - [~] Ctrl-N: Launch in the picker, New in the main window — New everywhere; Launch is Ctrl+L in the main window
 - [x] Selecting a symbol anywhere switches the bottom pane to Source
 - [x] Load symbols from minidump switches to Log first
+- [x] A list keeps the user's selection and scroll until the app repopulates, re-sorts or moves its selection — UiList.version, as the native list selects on its own
