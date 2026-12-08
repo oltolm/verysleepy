@@ -9,7 +9,7 @@
 HANDLE g_sync;
 volatile int g_synth_mods;
 volatile int g_auto_failures;
-int g_views_only, g_source_only;
+int g_views_only, g_source_only, g_profile_only;
 Path g_auto_file;
 DWORD ui_thread;
 
@@ -574,6 +574,11 @@ DWORD WINAPI autopilot(void *arg)
     Sleep(500);
     sync_ui();
 
+    if (g_profile_only) {
+        profile_autotest();
+        PostMessageW(g_main, WM_CLOSE, 0, 0);
+        return 0;
+    }
     if (!g_views_only && !g_source_only) {
         docking_test();
         settings_test();
@@ -584,6 +589,8 @@ DWORD WINAPI autopilot(void *arg)
         PostMessageW(g_main, WM_CLOSE, 0, 0);
         return 0;
     }
+
+    profile_autotest();
 
     say("About command");
     PostMessageW(g_main, WM_COMMAND, IDM_ABOUT, 0);

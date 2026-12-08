@@ -14,6 +14,8 @@ typedef struct {
     int collapse_os;
     int maximized, x, y, w, h;        // w == 0: no placement saved
     Str layout;                       // len 0: none saved (our own value, not wx's MainWinLayout)
+    // The picker and the launch dialog: the last process profiled, command and directory launched.
+    Str prev_process, prev_launch_path, prev_launch_cwd;
     int nrecent;
     Path recent[MAX_RECENT];          // newest first
 } Settings;

@@ -10,6 +10,7 @@ enum {
     IDC_POPUP_TEXT = 140,
     IDC_POPUP_ICON,
     IDC_POPUP_TITLE,
+    IDC_DIALOG_PANE = 150,
     TIMER_TICK = 1,             // --auto: the heartbeat fiber
     WM_APP_TABPRESS = WM_APP + 1,
     WM_APP_SYNC = WM_APP + 2,     // --auto: sets g_sync once everything posted before it is handled
@@ -24,6 +25,11 @@ enum {
     WM_APP_FIBER_DONE = WM_APP + 11,     // no window: wp: the Scope one of whose fibers finished (fiber.c)
     WM_APP_FIBER_KICK = WM_APP + 12,     // to fiber.c's window: run the queue and the new fibers
     WM_APP_POPUP_DPI = WM_APP + 13,      // to the popup: wp: its WM_DPICHANGED's wp (dialogs.c)
+    WM_APP_PICKER = WM_APP + 14,         // shows the process picker (profile.c); at start without a file, --auto
+    WM_APP_OPENED = WM_APP + 15,         // a capture was opened (open.c): the picker closes
+    WM_APP_SESSION = WM_APP + 16,        // to the capture window: the session's state changed (profile.c)
+    WM_APP_WORK_PROGRESS = WM_APP + 17,  // to the picker: its worker's progress (profile.c)
+    WM_APP_WORK_DONE = WM_APP + 18,      // to the picker: its worker finished
     WM_APP_JOB_REQ = WM_APP + 20,       // wp: a JobKind; the path is in g_job_path
     WM_APP_JOB_PROGRESS = WM_APP + 21,   // from the worker; the text and counts are in the job
     WM_APP_JOB_DONE = WM_APP + 22,       // from the worker; lp: the job

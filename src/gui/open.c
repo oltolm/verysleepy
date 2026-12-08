@@ -20,6 +20,7 @@ typedef struct {
     Str name;                    // JOB_OS_FUNCTION / JOB_OS_MODULE: the name, collapsed or not
     bool flag;
     SleepyCapture *capture;      // the open one, for the jobs that work on it
+    SleepySession *session;      // JOB_SESSION: the finished session
     SleepyCapture *result;       // JOB_OPEN: the new one
     SleepyErr err;
     Buf error;                   // sleepy_last_error() from the worker's thread
@@ -30,6 +31,7 @@ typedef struct {
 } Job;
 
 static inline void defer_job(Job *j) { arena_release(&j->arena); }
+static inline void defer_free_session(SleepySession **s) { if (*s) sleepy_session_free(*s); }
 
 static const FileDialog dialogs[] = {
     [JOB_OPEN] = { FD_OPEN, STR_INIT(L"Open File"), STR_INIT(L""), STR_INIT(L"sleepy"),
@@ -52,6 +54,7 @@ static const Str verbs[] = {
     [JOB_SPEEDSCOPE] = STR_INIT(L"Exporting"), [JOB_FLAMEGRAPH] = STR_INIT(L"Exporting"),
     [JOB_MINIDUMP] = STR_INIT(L"Loading minidump symbols"), [JOB_COLLAPSE] = STR_INIT(L"Reloading"),
     [JOB_OS_FUNCTION] = STR_INIT(L"Reloading"), [JOB_OS_MODULE] = STR_INIT(L"Reloading"),
+    [JOB_SESSION] = STR_INIT(L"Opening the capture"),
 };
 
 // Called on the worker thread.
@@ -108,6 +111,9 @@ static DWORD WINAPI job_thread(void *p)
     case JOB_OS_MODULE:
         j->err = sleepy_capture_set_os_module(j->capture, j->name, j->flag, job_progress, j);
         break;
+    case JOB_SESSION:
+        j->err = sleepy_session_open_result(j->session, j->collapse, job_progress, j, &j->result);
+        break;
     }
     if (j->err != SLEEPY_OK) {
         buf_put(&j->error, sleepy_last_error());   // a long message is shown cut off
@@ -139,10 +145,14 @@ Err open_fiber(void *arg)
             return OK;
         JobKind kind = JOB_OPEN;
         Path path = { 0 };
+        SleepySession *session = NULL;
         if (m->msg == WM_APP_JOB_REQ) {
             kind = (JobKind)m->wp;
             path = g_job_path;
-            if (kind != JOB_OPEN && !g_capture) {
+            if (kind == JOB_SESSION) {
+                session = (SleepySession *)m->lp;
+                path = (Path){ 0 };
+            } else if (kind != JOB_OPEN && !g_capture) {
                 log_line(STR(L"no capture is open"));
                 continue;
             }
@@ -181,15 +191,19 @@ Err open_fiber(void *arg)
                 }
             }
         }
-        if (g_job_active)
+        if (g_job_active) {
+            if (session)
+                sleepy_session_free(session);
             continue;
+        }
+        SleepySession *owned DEFER(defer_free_session) = session;
 
         // Run the job on a worker thread and stay on this fiber until it is done.
         CRITICAL_SECTION lock DEFER(defer_delete_cs);
         InitializeCriticalSection(&lock);
         bool reload = kind == JOB_MINIDUMP || kind == JOB_COLLAPSE || kind == JOB_OS_FUNCTION || kind == JOB_OS_MODULE;
         Job job DEFER(defer_job) = { .kind = kind, .collapse = g_settings.collapse_os != 0, .flag = g_job_flag != 0,
-                                     .capture = g_capture, .lock = &lock };
+                                     .capture = g_capture, .session = session, .lock = &lock };
         if (arena_init(&job.arena, 256 << 10) != OK || str_copy(&job.arena, buf_str(&g_job_name), &job.name) != OK ||
             buf_in_arena(&job.arena, 512, &job.error) != OK || buf_in_arena(&job.arena, 160, &job.message) != OK) {
             log_line(STR(L"could not allocate the job"));
@@ -228,7 +242,7 @@ Err open_fiber(void *arg)
                 InterlockedExchange(&job.cancel, 1);
                 WaitForSingleObject(thread, INFINITE);
                 g_job_active = 0;
-                if (job.err == SLEEPY_OK && kind == JOB_OPEN && job.result)
+                if (job.err == SLEEPY_OK && (kind == JOB_OPEN || kind == JOB_SESSION) && job.result)
                     sleepy_capture_close(job.result);
                 return OK;
             }
@@ -271,14 +285,17 @@ Err open_fiber(void *arg)
 
         if (job.err == SLEEPY_OK) {
             Str p = path_str(&job.path);
-            if (kind == JOB_OPEN) {
+            if (kind == JOB_OPEN || kind == JOB_SESSION) {
                 views_detach();
                 if (g_capture)
                     sleepy_capture_close(g_capture);
                 g_capture = job.result;
-                recent_add(&g_settings, p);
-                menu_recent_rebuild();
+                if (kind == JOB_OPEN) {
+                    recent_add(&g_settings, p);
+                    menu_recent_rebuild();
+                }
                 show_capture();
+                PostMessageW(g_main, WM_APP_OPENED, 0, 0);
                 SleepyStats st;
                 if (sleepy_capture_statistics(g_capture, &st) == SLEEPY_OK) {
                     log_line(st.path);

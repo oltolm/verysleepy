@@ -14,6 +14,7 @@
 #include "autopilot.h"
 #include "appinfo.h"
 #include "ui.h"
+#include "profile.h"
 
 int g_dark = 1;
 int g_mode_forced;
@@ -138,6 +139,8 @@ int common(Msg *m)
     if (source_common(m))   // Scintilla's notifications and the source reader's answer
         return 1;
     if (popup_common(m))   // the popup's links and DPI
+        return 1;
+    if (dialog_common(m))   // the pane dialogs' sizing, focus and DPI
         return 1;
     switch (m->msg) {
     case WM_MENUSELECT:
@@ -399,6 +402,8 @@ int main(void)
             autorun = 1;
         } else if (str_eq(arg, STR(L"--views-only"))) {
             g_views_only = 1;   // with --auto: only the open and view tests
+        } else if (str_eq(arg, STR(L"--profile-only"))) {
+            g_profile_only = 1;   // with --auto: only the capture flow tests
         } else if (str_eq(arg, STR(L"--source-only"))) {
             g_source_only = 1;   // with --auto: only the open tests and the Source view tests
         } else if (str_eq(arg, STR(L"--light"))) {
@@ -493,6 +498,8 @@ int main(void)
         e = scope_spawn(ui_root(), STR(L"open"), open_fiber, NULL);
     if (e == OK)
         e = views_start();
+    if (e == OK)
+        e = scope_spawn(ui_root(), STR(L"profile"), profile_fiber, NULL);
     if (e == OK && autorun)
         e = scope_spawn(ui_root(), STR(L"heartbeat"), heartbeat_fiber, NULL);
     if (e != OK) {
@@ -504,6 +511,8 @@ int main(void)
     if (file.len) {
         g_job_path = file;
         PostMessageW(g_main, WM_APP_JOB_REQ, JOB_OPEN, 0);
+    } else if (!autorun) {
+        PostMessageW(g_main, WM_APP_PICKER, 0, 0);
     }
     if (autorun) {
         g_auto_file = file;
@@ -519,6 +528,8 @@ int main(void)
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         if (g_dialog && IsDialogMessageW(g_dialog, &msg))
+            continue;
+        if (dialog_key(&msg))
             continue;
         // Keys go to the focused child, so the accelerators and the docking keys are caught here.
         if ((msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && IsWindowEnabled(g_main) &&

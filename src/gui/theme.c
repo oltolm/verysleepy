@@ -5,6 +5,7 @@
 #include "views.h"
 #include "source.h"
 #include "layout.h"
+#include "dialogs.h"
 
 HBRUSH g_br_main, g_br_edit, g_br_border, g_br_accent, g_br_hot;
 
@@ -156,6 +157,7 @@ Err theme_apply(int dark)
     if (ui_theme(dark) != OK)
         return ERR_WIN32;
     source_theme(dark);
+    dialog_theme(dark);
 
     if (dlg) {
         DwmSetWindowAttribute(dlg, DWMWA_USE_IMMERSIVE_DARK_MODE, &on, sizeof on);

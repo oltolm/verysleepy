@@ -8,6 +8,7 @@ extern volatile int g_synth_mods;   // KM_* modifiers the pump uses instead of t
 extern volatile int g_auto_failures;
 extern int g_source_only;           // --source-only: only the open tests and the Source view tests
 extern int g_views_only;           // --views-only: skip the docking, settings, theme and dialog tests
+extern int g_profile_only;         // --profile-only: only the capture flow tests
 extern Path g_auto_file;           // the capture given on the command line, empty for none
 
 extern DWORD ui_thread;
@@ -30,6 +31,8 @@ void status_of(Buf *out);            // the status bar's text, replacing out
 // The view tests: run on the scenario thread, after the open tests.
 void views_autotest(void);
 void views_theme_test(void);   // after a theme switch
+// The capture flow: picker, launch dialog, capture window (autoprofile.c).
+void profile_autotest(void);
 
 DWORD WINAPI autopilot(void *arg);
 // Fiber: counts a 50 ms timer in g_ticks, so a check can see that fibers keep running.

@@ -447,7 +447,7 @@ static void reset_state(void)
 void views_after_job(int kind, bool ok)
 {
     bool reload = kind == JOB_MINIDUMP || kind == JOB_COLLAPSE || kind == JOB_OS_FUNCTION || kind == JOB_OS_MODULE;
-    if (kind == JOB_OPEN && ok) {
+    if ((kind == JOB_OPEN || kind == JOB_SESSION) && ok) {
         res.detached = false;
         reset_state();
         res.stack = 0;

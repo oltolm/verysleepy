@@ -216,6 +216,7 @@ add_executable(verysleepy-ng WIN32
   src/gui/app.c
   src/gui/autopilot.c
   src/gui/autoviews.c
+  src/gui/autoprofile.c
   src/gui/base.c
   src/gui/dialogs.c
   src/gui/fiber.c
@@ -224,6 +225,7 @@ add_executable(verysleepy-ng WIN32
   src/gui/logview.c
   src/gui/menu.c
   src/gui/open.c
+  src/gui/profile.c
   src/gui/settings.c
   src/gui/source.c
   src/gui/statusbar.c

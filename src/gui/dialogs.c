@@ -6,6 +6,9 @@
 #include "appinfo.h"
 #include "version.h"
 
+HWND volatile g_pane_dialog;
+static Link dialogs = { &dialogs, &dialogs };
+
 #ifndef LM_GETIDEALSIZE
 #define LM_GETIDEALSIZE LM_GETIDEALHEIGHT
 #endif
@@ -23,10 +26,11 @@ void popup(int kind, Str title, Str heading, Str body)
     buf_put(&wheading, heading);
 
     DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    HWND owner = g_pane_dialog ? g_pane_dialog : g_main;
     RECT mr;
-    GetWindowRect(g_main, &mr);
+    GetWindowRect(owner, &mr);
     HWND dlg = CreateWindowExW(0, L"VerySleepyDialog", buf_cstr(&wtitle), style, mr.left + 40, mr.top + 40, 100, 100,
-                               g_main, NULL, inst, NULL);
+                               owner, NULL, inst, NULL);
     // Sizes, fonts and positions are set by the loop below, at the popup's own DPI.
     HWND icon = CreateWindowExW(0, WC_STATICW, L"", WS_CHILD | WS_VISIBLE | SS_ICON, 0, 0, 0, 0, dlg,
                                 (HMENU)(INT_PTR)IDC_POPUP_ICON, inst, NULL);
@@ -43,7 +47,7 @@ void popup(int kind, Str title, Str heading, Str body)
         log_line(STR(L"could not create the popup"));
         return;
     }
-    EnableWindow(g_main, FALSE);
+    EnableWindow(owner, FALSE);
     g_dialog = dlg;
     if (theme_apply(g_dark) != OK)
         log_line(STR(L"could not theme the popup"));
@@ -135,7 +139,7 @@ void popup(int kind, Str title, Str heading, Str body)
         RECT cur;
         GetWindowRect(dlg, &cur);
         RECT mrect;
-        GetWindowRect(g_main, &mrect);
+        GetWindowRect(owner, &mrect);
         int w = wr.right - wr.left, h = wr.bottom - wr.top;
         if (!SetWindowPos(dlg, NULL, (mrect.left + mrect.right - w) / 2, (mrect.top + mrect.bottom - h) / 2, w, h,
                           SWP_NOZORDER | SWP_NOACTIVATE))
@@ -147,7 +151,7 @@ void popup(int kind, Str title, Str heading, Str body)
             break;
         ddpi = HIWORD(m->wp);
     }
-    EnableWindow(g_main, TRUE);
+    EnableWindow(owner, TRUE);
     DestroyWindow(dlg);
     g_dialog = NULL;
     if (app_icon)
@@ -170,6 +174,121 @@ int popup_common(Msg *m)
         open_url(str_from_win32(nl->item.szUrl, COUNTOF(nl->item.szUrl)));
     ui_reply(m, 0);
     return 1;
+}
+
+Err dialog_open(HWND owner, Str title, int w, int h, bool modal, Dialog *out)
+{
+    BUF(wtitle, 128);   // cut when too long
+    buf_put(&wtitle, title);
+    DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN;
+    RECT r = { 0, 0, S(w), S(h) }, or;
+    AdjustWindowRectExForDpi(&r, style, FALSE, 0, dpi);
+    GetWindowRect(owner, &or);
+    int cx = r.right - r.left, cy = r.bottom - r.top;
+    HWND hwnd = CreateWindowExW(0, L"VerySleepyDialog", buf_cstr(&wtitle), style, (or.left + or.right - cx) / 2,
+                                (or.top + or.bottom - cy) / 2, cx, cy, owner, NULL, GetModuleHandleW(NULL), NULL);
+    if (!hwnd)
+        return ERR_WIN32;
+    UiPane *pane;
+    Err e = ui_pane_create(hwnd, IDC_DIALOG_PANE, title, &pane);
+    if (e != OK) {
+        DestroyWindow(hwnd);
+        return e;
+    }
+    *out = (Dialog){ .hwnd = hwnd, .owner = owner, .pane = pane, .modal = modal };
+    list_push_back(&dialogs, &out->link);
+    g_pane_dialog = hwnd;
+    BOOL on = g_dark;
+    DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on, sizeof on);
+    RECT client;
+    GetClientRect(hwnd, &client);
+    SetWindowPos(ui_pane_hwnd(pane), NULL, 0, 0, client.right, client.bottom, SWP_NOZORDER | SWP_SHOWWINDOW);
+    if (modal)
+        EnableWindow(owner, FALSE);
+    ShowWindow(hwnd, SW_SHOW);   // painted once the fiber's first frame is declared and it waits
+    return OK;
+}
+
+void dialog_close(Dialog *d)
+{
+    if (d->modal)
+        EnableWindow(d->owner, TRUE);   // before it goes, so the owner is activated
+    list_remove(&d->link);
+    g_pane_dialog = list_empty(&dialogs) ? NULL : LIST_ENTRY(dialogs.prev, Dialog, link)->hwnd;
+    ui_pane_destroy(d->pane);
+    DestroyWindow(d->hwnd);
+}
+
+static Dialog *dialog_of(HWND h)
+{
+    LIST_FOR(it, &dialogs) {
+        Dialog *d = LIST_ENTRY(it, Dialog, link);
+        if (d->hwnd == h)
+            return d;
+    }
+    return NULL;
+}
+
+int dialog_common(Msg *m)
+{
+    Dialog *d = dialog_of(m->hwnd);
+    if (!d)
+        return 0;
+    switch (m->msg) {
+    case WM_SIZE:
+        SetWindowPos(ui_pane_hwnd(d->pane), NULL, 0, 0, LOWORD(m->lp), HIWORD(m->lp), SWP_NOZORDER | SWP_NOACTIVATE);
+        break;
+    case WM_SETFOCUS:
+        SetFocus(ui_pane_hwnd(d->pane));
+        break;
+    case WM_DPICHANGED: {
+        RECT *r = (RECT *)m->lp;
+        SetWindowPos(m->hwnd, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        break;
+    }
+    case WM_CLOSE:   // its fiber waits elsewhere: dropped, the fiber decides when it goes
+        break;
+    default:
+        return 0;
+    }
+    ui_reply(m, 0);
+    return 1;
+}
+
+void dialog_theme(int dark)
+{
+    BOOL on = dark;
+    LIST_FOR(it, &dialogs) {
+        Dialog *d = LIST_ENTRY(it, Dialog, link);
+        DwmSetWindowAttribute(d->hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on, sizeof on);
+    }
+}
+
+bool dialog_key(MSG *msg)
+{
+    if (msg->message != WM_KEYDOWN)
+        return false;
+    HWND root = GetAncestor(msg->hwnd, GA_ROOT);
+    if (!dialog_of(root))
+        return false;
+    if (ui_tab_message(msg))
+        return true;
+    if (msg->wParam == VK_ESCAPE) {
+        PostMessageW(root, WM_CLOSE, 0, 0);
+        return true;
+    }
+    if (msg->wParam != VK_RETURN)
+        return false;
+    BUF(cls, 32);
+    buf_wrote(&cls, GetClassNameW(msg->hwnd, buf_room(&cls), buf_room_len(&cls)));
+    if (!cls.len || str_eq(buf_str(&cls), STR(WC_LISTVIEWW)))
+        return false;   // the list activates the row
+    if (str_eq(buf_str(&cls), STR(WC_BUTTONW)) &&
+        (GetWindowLongPtrW(msg->hwnd, GWL_STYLE) & BS_TYPEMASK) <= BS_DEFPUSHBUTTON)
+        SendMessageW(msg->hwnd, BM_CLICK, 0, 0);
+    else
+        PostMessageW(root, WM_COMMAND, IDOK, 0);
+    return true;
 }
 
 Err about_fiber(void *arg)

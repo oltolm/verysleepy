@@ -1,0 +1,167 @@
+// --auto: the capture flow. Attaches to a spinsleep process from the picker and launches one from
+// the launch dialog; both captures must end up open in the main window.
+#include "autopilot.h"
+#include "dialogs.h"
+#include "profile.h"
+#include "open.h"
+#include "appinfo.h"
+
+// The newest pane dialog once its title is title, NULL after ms.
+static HWND wait_pane_dialog(const wchar_t *title, int ms)
+{
+    for (int i = 0; i < ms / 10; i++, Sleep(10)) {
+        HWND d = g_pane_dialog;
+        BUF(text, 128);
+        text_of(d, &text);
+        if (d && str_eq(buf_str(&text), str_from_win32(title, 128)))
+            return d;
+    }
+    return NULL;
+}
+
+static HWND pane_of_dialog(HWND d)
+{
+    return d ? GetDlgItem(d, IDC_DIALOG_PANE) : NULL;
+}
+
+// A click as the button reports it; the checkbox is set first, as a click would.
+static bool click(HWND pane, const wchar_t *text)
+{
+    HWND b = pane ? FindWindowExW(pane, NULL, WC_BUTTONW, text) : NULL;
+    if (!b)
+        return false;
+    if ((GetWindowLongPtrW(b, GWL_STYLE) & BS_TYPEMASK) == BS_AUTOCHECKBOX)
+        SendMessageW(b, BM_SETCHECK, SendMessageW(b, BM_GETCHECK, 0, 0) == BST_CHECKED ? BST_UNCHECKED : BST_CHECKED, 0);
+    PostMessageW(pane, WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(b), BN_CLICKED), (LPARAM)b);
+    sync_ui();
+    return true;
+}
+
+// The row whose column col reads text, -1 for none.
+static int row_with(HWND list, int col, Str text)
+{
+    int n = ListView_GetItemCount(list);
+    for (int r = 0; r < n; r++) {
+        BUF(cell, 64);
+        ListView_GetItemText(list, r, col, cell.chars, cell.cap);
+        if (str_eq(str_from_win32(cell.chars, cell.cap), text))
+            return r;
+    }
+    return -1;
+}
+
+static void spin_path(Path *out)
+{
+    Path exe;
+    exe.len = (int)GetModuleFileNameW(NULL, exe.chars, PATH_CAP);
+    Str dir = str_sub(path_str(&exe), 0, str_rfind_char(path_str(&exe), L'\\'));
+    BUF(p, PATH_CAP);
+    buf_printf(&p, "%.*ls\\tests\\spinsleep.exe", STR_ARG(dir));
+    if (path_set(out, buf_str(&p)) != OK)
+        out->len = 0;
+}
+
+void profile_autotest(void)
+{
+    Path spin;
+    spin_path(&spin);
+    check(spin.len && GetFileAttributesW(path_cstr(&spin)) != INVALID_FILE_ATTRIBUTES, "spinsleep.exe is there");
+    STARTUPINFOW si = { .cb = sizeof si };
+    PROCESS_INFORMATION pi = { 0 };
+    BUF(cmd, PATH_CAP + 4);
+    buf_printf(&cmd, "\"%.*ls\"", STR_ARG(path_str(&spin)));
+    check(CreateProcessW(NULL, (wchar_t *)buf_cstr(&cmd), NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi),
+          "spinsleep starts");
+
+    // Attach from the picker: select it, a time limit of 1 s, Profile All.
+    say("picker");
+    int refreshes = g_picker_refreshes;
+    PostMessageW(g_main, WM_APP_PICKER, 0, 0);
+    HWND dlg = wait_pane_dialog(L"" APPNAME L" - Profile", 5000);
+    check(dlg != NULL, "the picker opens");
+    check(wait_for(&g_picker_refreshes, refreshes + 1, 10000), "the picker reads the processes");
+    sync_ui();
+    HWND pane = pane_of_dialog(dlg);
+    HWND procs = FindWindowExW(pane, NULL, WC_LISTVIEWW, L"Processes");
+    HWND threads = FindWindowExW(pane, NULL, WC_LISTVIEWW, L"Threads");
+    check(procs && ListView_GetItemCount(procs) > 10, "the picker lists the processes (%d)",
+          procs ? ListView_GetItemCount(procs) : 0);
+    BUF(pid, 16);
+    buf_printf(&pid, "%lu", pi.dwProcessId);
+    int row = procs ? row_with(procs, 4, buf_str(&pid)) : -1;
+    check(row >= 0, "spinsleep is in the list");
+    if (row >= 0) {
+        ListView_SetItemState(procs, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
+        ListView_SetItemState(procs, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        sync_ui();
+        sync_ui();
+    }
+    check(threads && ListView_GetItemCount(threads) >= 3, "its threads are listed (%d)",
+          threads ? ListView_GetItemCount(threads) : 0);
+    check(threads && row_with(threads, 3, STR(L"main")) >= 0, "the thread names show");
+    Sleep(1200);   // an update of the CPU figures
+    shot(dlg, STR(L"shot-picker"), 0);
+    check(click(pane, L"Profile for set time (s)"), "the time limit check is there");
+    HWND seconds = FindWindowExW(pane, NULL, WC_EDITW, NULL);
+    if (seconds)
+        SendMessageW(seconds, WM_SETTEXT, 0, (LPARAM)L"1");
+    sync_ui();
+    int sessions = g_sessions_done, jobs = g_jobs_done;
+    check(click(pane, L"Profile &All"), "Profile All is there");
+    HWND cap = wait_pane_dialog(L"" APPNAME L" - profiling", 5000);
+    check(cap != NULL, "the capture window opens, the picker closed");
+    check(!IsWindowEnabled(g_main), "the capture window is modal");
+    Sleep(400);
+    if (cap)
+        shot(cap, STR(L"shot-capture"), 0);
+    bool ended = wait_for(&g_sessions_done, sessions + 1, 30000);
+    check(ended && g_session_state == SLEEPY_DONE, "the capture stops at the time limit (state %d)", g_session_state);
+    check(wait_for(&g_jobs_done, jobs + 1, 30000) && g_job_result == SLEEPY_OK && g_capture,
+          "the capture opens in the main window");
+    sync_ui();
+    check(g_pane_dialog == NULL && IsWindowEnabled(g_main), "no dialog is left open");
+
+    // Launch: the dialog, then Stop in the capture window.
+    say("launch");
+    refreshes = g_picker_refreshes;
+    PostMessageW(g_main, WM_APP_PICKER, 0, 0);
+    dlg = wait_pane_dialog(L"" APPNAME L" - Profile", 5000);
+    check(dlg && wait_for(&g_picker_refreshes, refreshes + 1, 10000), "the picker opens again");
+    check(click(pane_of_dialog(dlg), L"&Launch..."), "Launch is there");
+    HWND launch = wait_pane_dialog(L"Launch an EXE", 5000);
+    check(launch != NULL, "the launch dialog opens");
+    check(!IsWindowEnabled(dlg), "it is modal over the picker");
+    HWND lpane = pane_of_dialog(launch);
+    HWND command = FindWindowExW(lpane, NULL, WC_EDITW, NULL);
+    if (command)
+        SendMessageW(command, WM_SETTEXT, 0, (LPARAM)buf_cstr(&cmd));
+    sync_ui();
+    shot(launch, STR(L"shot-launch"), 0);
+    sessions = g_sessions_done;
+    jobs = g_jobs_done;
+    check(click(lpane, L"&Launch"), "the dialog's Launch is there");
+    cap = wait_pane_dialog(L"" APPNAME L" - profiling", 5000);
+    check(cap != NULL, "the capture window opens");
+    Sleep(1500);
+    check(click(pane_of_dialog(cap), L"&Stop"), "Stop is there");
+    ended = wait_for(&g_sessions_done, sessions + 1, 30000);
+    check(ended && g_session_state == SLEEPY_DONE, "Stop ends the capture (state %d)", g_session_state);
+    check(wait_for(&g_jobs_done, jobs + 1, 30000) && g_job_result == SLEEPY_OK, "the launched capture opens");
+    sync_ui();
+
+    // Esc closes the picker without a capture.
+    say("Esc");
+    refreshes = g_picker_refreshes;
+    PostMessageW(g_main, WM_APP_PICKER, 0, 0);
+    dlg = wait_pane_dialog(L"" APPNAME L" - Profile", 5000);
+    check(dlg && wait_for(&g_picker_refreshes, refreshes + 1, 10000), "the picker opens a third time");
+    sync_ui();
+    PostMessageW(FindWindowExW(pane_of_dialog(dlg), NULL, WC_LISTVIEWW, L"Processes"), WM_KEYDOWN, VK_ESCAPE, 0);
+    for (int i = 0; i < 200 && g_pane_dialog; i++)
+        Sleep(10);
+    check(g_pane_dialog == NULL, "Esc closes the picker");
+
+    TerminateProcess(pi.hProcess, 0);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+}
