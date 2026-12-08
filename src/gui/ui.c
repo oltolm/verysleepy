@@ -257,7 +257,7 @@ static Err theme_widget(Widget *w, int dark)
     HWND h = w->hwnd;
     switch (w->kind) {
     case W_LIST: {
-        SetWindowTheme(h, dark ? L"DarkMode_Explorer" : L"Explorer", NULL);
+        SetWindowTheme(h, dark ? L"DarkMode_ItemsView" : L"Explorer", NULL);   // ItemsView: Explorer's dark lists; DarkMode_Explorer's unfocused selection is near black
         SetWindowTheme(ListView_GetHeader(h), dark ? L"DarkMode_ItemsView" : NULL, NULL);
         COLORREF back = dark ? CLR_EDIT : GetSysColor(COLOR_WINDOW);
         ListView_SetBkColor(h, back);
