@@ -11,6 +11,7 @@ enum {
     IDC_POPUP_ICON,
     IDC_POPUP_TITLE,
     IDC_DIALOG_PANE = 150,
+    IDC_DIALOG_REFRESH,         // WM_COMMAND to a dialog: F5
     TIMER_TICK = 1,             // --auto: the heartbeat fiber
     WM_APP_TABPRESS = WM_APP + 1,
     WM_APP_SYNC = WM_APP + 2,     // --auto: sets g_sync once everything posted before it is handled

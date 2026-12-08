@@ -52,7 +52,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [~] File > Launch... Ctrl-N (threadpicker.cpp:93, 296-314) — a Launch... button; Ctrl-N starts a new instance
 - [~] File > Recent files, disabled when empty; a missing file is dropped silently (threadpicker.cpp:94-103, 220-232) — the main window's; a missing file is logged
 - [~] File > Exit Alt-X (threadpicker.cpp:105) — the main window's
-- [~] Tools > Refresh F5 (threadpicker.cpp:108) — the button only, no F5
+- [~] Tools > Refresh F5 (threadpicker.cpp:108) — the button and F5
 - [~] Tools > Download Symbols (threadpicker.cpp:109) — the button
 - [~] Tools > Options... (threadpicker.cpp:110-111) — an Options... button
 - [~] Help > Documentation F1, Support, About... (threadpicker.cpp:114-117) — the main window's
@@ -61,7 +61,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [x] Button tooltips: Refresh, Download, Profile Selected, Profile All, the time field (threadpicker.cpp:138-182)
 - [~] Download: progress "Downloading symbols...", busy cursor; reloads symbols and threads; errors in a "Profiler Error" box (processlist.cpp:84-123) — progress in the picker; the threads are read again; errors in the status line and the log
 - [x] Profile Selected disabled until a thread is selected (threadlist.cpp:81-90)
-- [~] Profile All is the default button, enabled when there are threads (threadpicker.cpp:143-149) — Enter does it, but it isn't drawn as the default
+- [x] Profile All is the default button, enabled when there are threads (threadpicker.cpp:143-149)
 - [x] Profile Selected with nothing selected: all listed threads, no follow (threadpicker.cpp:244-250, 387-393)
 - [x] Profile All follows threads started later (threadpicker.cpp:252-258, 370)
 - [x] Double-click/Enter on a process or thread row: as Profile Selected (threadpicker.cpp:260-266)
@@ -96,10 +96,10 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [x] Title "Launch an EXE", centred
 - [x] "Enter a command to execute, with any additional arguments." + field + "..."
 - [x] "Working directory." + field + "..."
-- [~] Command "...": file dialog, *.exe and *.*; replaces the field with the quoted path — *.exe only
+- [x] Command "...": file dialog, *.exe and *.*; replaces the field with the quoted path
 - [~] Directory "...": folder dialog "Choose working directory" — "Choose the working directory"
 - [~] Launch (default) and Cancel; an empty command is not checked — an empty command is ignored
-- [~] Prefilled from `PrevLaunchPath` (selected, focused) and `PrevLaunchCwd`; saved on Launch — the text isn't selected
+- [x] Prefilled from `PrevLaunchPath` (selected, focused) and `PrevLaunchCwd`; saved on Launch
 - [x] Launch uses the `/d` delay
 
 ## 3. Options (optionsdlg.cpp)
@@ -110,7 +110,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [x] Use symbol server; cache folder picker; server field; both enabled with the check
 - [x] MinGW DbgHelp engine: Wine, Dr. MinGW, with tooltips
 - [x] Save minidump after N seconds; field enabled with the check; tooltips
-- [~] Sample rate: explanation and a 1..100 slider, ticks every 10 — ticks every 9 (ui.c: `(hi-lo)/10`)
+- [x] Sample rate: explanation and a 1..100 slider, ticks every 10
 - [x] OK, Cancel
 - [x] Controls overridden on the command line are disabled
 - [x] OK saves the values not overridden and applies them

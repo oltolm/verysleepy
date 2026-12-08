@@ -777,7 +777,7 @@ static void context_menu(const MenuRequest *mr)
 static void export_stack_csv(void)
 {
     static const FileDialog dlg = { FD_SAVE, STR_INIT(L"Export Callstack As"), STR_INIT(L"callstack.csv"),
-                                    STR_INIT(L"csv"), STR_INIT(L"CSV Files (*.csv)"), STR_INIT(L"*.csv") };
+                                    STR_INIT(L"csv"), STR_INIT(L"CSV Files (*.csv)"), STR_INIT(L"*.csv"), false };
     Path path;
     Err e = filedlg_run(g_main, &dlg, &path);
     if (e == ERR_CANCELLED)

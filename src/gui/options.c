@@ -64,7 +64,7 @@ Err options_dialog(HWND owner)
     unsigned version = 0;
 
     static const FileDialog pick_dir = { FD_FOLDER, STR_INIT(L"Select a directory"), STR_INIT(L""), STR_INIT(L""),
-                                         STR_INIT(L""), STR_INIT(L"") };
+                                         STR_INIT(L""), STR_INIT(L""), false };
     const Want wants[] = { { d.hwnd, WM_CLOSE, WM_CLOSE, 0 }, { d.hwnd, WM_COMMAND, WM_COMMAND, IDOK } };
     UiPane *p = d.pane;
     for (;;) {
@@ -161,6 +161,7 @@ Err options_dialog(HWND owner)
         ui_row(p, UI_FIT, UI_PAD);
         ui_width(p, UI_GROW(1));
         ui_label(p, ui_id(STR(L"status")), buf_str(&status));
+        ui_default(p);
         bool ok = ui_button(p, ui_id(STR(L"ok")), STR(L"OK"));
         bool cancel = ui_button(p, ui_id(STR(L"cancel")), STR(L"Cancel"));
         ui_end(p);

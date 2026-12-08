@@ -36,17 +36,17 @@ static inline void defer_free_session(SleepySession **s) { if (*s) sleepy_sessio
 
 static const FileDialog dialogs[] = {
     [JOB_OPEN] = { FD_OPEN, STR_INIT(L"Open File"), STR_INIT(L""), STR_INIT(L"sleepy"),
-                   STR_INIT(L"" APPNAME L" Profiles (*.sleepy)"), STR_INIT(L"*.sleepy") },
+                   STR_INIT(L"" APPNAME L" Profiles (*.sleepy)"), STR_INIT(L"*.sleepy"), false },
     [JOB_SAVEAS] = { FD_SAVE, STR_INIT(L"Save File As"), STR_INIT(L"capture.sleepy"), STR_INIT(L"sleepy"),
-                     STR_INIT(L"" APPNAME L" Profiles (*.sleepy)"), STR_INIT(L"*.sleepy") },
+                     STR_INIT(L"" APPNAME L" Profiles (*.sleepy)"), STR_INIT(L"*.sleepy"), false },
     [JOB_CSV] = { FD_SAVE, STR_INIT(L"Export File As"), STR_INIT(L"capture.csv"), STR_INIT(L"csv"),
-                  STR_INIT(L"CSV Files (*.csv)"), STR_INIT(L"*.csv") },
+                  STR_INIT(L"CSV Files (*.csv)"), STR_INIT(L"*.csv"), false },
     [JOB_CALLGRIND] = { FD_SAVE, STR_INIT(L"Export File As"), STR_INIT(L"callgrind.capture"), STR_INIT(L""),
-                        STR_INIT(L"Callgrind Files (callgrind.*)"), STR_INIT(L"callgrind.*") },
+                        STR_INIT(L"Callgrind Files (callgrind.*)"), STR_INIT(L"callgrind.*"), false },
     [JOB_SPEEDSCOPE] = { FD_SAVE, STR_INIT(L"Export File As"), STR_INIT(L"capture.json"), STR_INIT(L"json"),
-                         STR_INIT(L"JSON Files (*.json)"), STR_INIT(L"*.json") },
+                         STR_INIT(L"JSON Files (*.json)"), STR_INIT(L"*.json"), false },
     [JOB_FLAMEGRAPH] = { FD_SAVE, STR_INIT(L"Export File As"), STR_INIT(L"flamegraph.txt"), STR_INIT(L"txt"),
-                         STR_INIT(L"Folded Stack Files (*.txt)"), STR_INIT(L"*.txt") },
+                         STR_INIT(L"Folded Stack Files (*.txt)"), STR_INIT(L"*.txt"), false },
 };
 
 static const Str verbs[] = {

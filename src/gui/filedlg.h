@@ -11,6 +11,7 @@ typedef struct {
     Str default_ext;      // without the dot; added when the user types none
     Str filter_name;      // e.g. "Very Sleepy Profiles (*.sleepy)"; empty: no filter
     Str filter_spec;      // e.g. "*.sleepy"
+    bool all_files;       // "All files (*.*)" after it
 } FileDialog;
 
 // OK: *out is the chosen path. ERR_CANCELLED: the user cancelled. Modal: the owner is disabled while it shows.

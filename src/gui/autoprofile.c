@@ -146,6 +146,17 @@ void profile_autotest(void)
     }
     check(str_eq(buf_str(&tiptext), STR(L"Refreshes the list of processes and threads.")),
           "the Refresh button has its tooltip (%.*ls)", STR_ARG(buf_str(&tiptext)));
+    // The default button, as a dialog's: Profile All, unless another button has the focus.
+    HWND all_btn = FindWindowExW(pane, NULL, WC_BUTTONW, L"Profile &All"), refresh_btn = FindWindowExW(pane, NULL, WC_BUTTONW, L"Refresh");
+    SendMessageW(g_main, WM_APP_FOCUS, (WPARAM)threads, 0);
+    sync_ui();
+    check(all_btn && (GetWindowLongPtrW(all_btn, GWL_STYLE) & BS_TYPEMASK) == BS_DEFPUSHBUTTON, "Profile All is drawn as the default");
+    SendMessageW(g_main, WM_APP_FOCUS, (WPARAM)refresh_btn, 0);
+    sync_ui();
+    check(all_btn && refresh_btn && (GetWindowLongPtrW(all_btn, GWL_STYLE) & BS_TYPEMASK) == BS_PUSHBUTTON &&
+          (GetWindowLongPtrW(refresh_btn, GWL_STYLE) & BS_TYPEMASK) == BS_DEFPUSHBUTTON, "a focused button is drawn as the default instead");
+    SendMessageW(g_main, WM_APP_FOCUS, (WPARAM)threads, 0);
+    sync_ui();
     check(click(pane, L"Profile for set time (s)"), "the time limit check is there");
     HWND seconds = FindWindowExW(pane, NULL, WC_EDITW, NULL);
     if (seconds)
@@ -175,12 +186,19 @@ void profile_autotest(void)
     check(dlg && wait_for(&g_picker_refreshes, refreshes + 1, 10000), "the picker opens again");
     threads = FindWindowExW(pane_of_dialog(dlg), NULL, WC_LISTVIEWW, L"Threads");
     check(threads && ListView_GetColumnWidth(threads, 3) == S(123), "the picker's thread list has the width set last time");
+    g_settings.prev_launch_path = STR(L"\"last.exe\" -x");   // shown selected
     check(click(pane_of_dialog(dlg), L"&Launch..."), "Launch is there");
     HWND launch = wait_pane_dialog(L"Launch an EXE", 5000);
     check(launch != NULL, "the launch dialog opens");
     check(!IsWindowEnabled(dlg), "it is modal over the picker");
     HWND lpane = pane_of_dialog(launch);
     HWND command = FindWindowExW(lpane, NULL, WC_EDITW, NULL);
+    sync_ui();
+    DWORD csel = command ? (DWORD)SendMessageW(command, EM_GETSEL, 0, 0) : 0;
+    int clen = command ? GetWindowTextLengthW(command) : -1;
+    check(command && LOWORD(csel) == 0 && HIWORD(csel) == clen, "the last command is selected (%d of %d)", HIWORD(csel), clen);
+    HWND launch_btn = FindWindowExW(lpane, NULL, WC_BUTTONW, L"&Launch");
+    check(launch_btn && (GetWindowLongPtrW(launch_btn, GWL_STYLE) & BS_TYPEMASK) == BS_DEFPUSHBUTTON, "Launch is the default");
     if (command)
         SendMessageW(command, WM_SETTEXT, 0, (LPARAM)buf_cstr(&cmd));
     sync_ui();
@@ -213,6 +231,13 @@ void profile_autotest(void)
     dlg = wait_pane_dialog(L"" APPNAME L" - Profile", 5000);
     check(dlg && wait_for(&g_picker_refreshes, refreshes + 1, 10000), "the picker opens a third time");
     sync_ui();
+    HWND rbtn = FindWindowExW(pane_of_dialog(dlg), NULL, WC_BUTTONW, L"Refresh");
+    for (int i = 0; i < 300 && rbtn && !IsWindowEnabled(rbtn); i++)
+        Sleep(100);   // as the button, F5 waits for the symbol load
+    refreshes = g_picker_refreshes;
+    PostMessageW(FindWindowExW(pane_of_dialog(dlg), NULL, WC_LISTVIEWW, L"Processes"), WM_KEYDOWN, VK_F5, 0);
+    check(wait_for(&g_picker_refreshes, refreshes + 1, 10000), "F5 refreshes");
+    sync_ui();
 
     // Options: OK keeps a slider and a radio change, Esc drops the next change.
     say("Options");
@@ -227,6 +252,7 @@ void profile_autotest(void)
     HWND opane = pane_of_dialog(opt);
     HWND slider = FindWindowExW(opane, NULL, TRACKBAR_CLASSW, NULL);
     check(slider != NULL, "the sample rate slider is there");
+    check(slider && SendMessageW(slider, TBM_GETNUMTICS, 0, 0) == 11, "its ticks are every 10, as wx's");
     if (slider) {
         SendMessageW(slider, TBM_SETPOS, TRUE, 50);
         PostMessageW(opane, WM_HSCROLL, TB_ENDTRACK, (LPARAM)slider);

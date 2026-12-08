@@ -48,8 +48,8 @@ Err filedlg_run(HWND owner, const FileDialog *d, Path *out)
         return ERR_COM;
     if (d->kind != FD_FOLDER) {
         if (d->filter_name.len) {
-            COMDLG_FILTERSPEC spec = { buf_cstr(&filter_name), buf_cstr(&filter_spec) };
-            if (FAILED(dlg->lpVtbl->SetFileTypes(dlg, 1, &spec)) || FAILED(dlg->lpVtbl->SetFileTypeIndex(dlg, 1)))
+            COMDLG_FILTERSPEC spec[] = { { buf_cstr(&filter_name), buf_cstr(&filter_spec) }, { L"All files (*.*)", L"*.*" } };
+            if (FAILED(dlg->lpVtbl->SetFileTypes(dlg, d->all_files ? 2 : 1, spec)) || FAILED(dlg->lpVtbl->SetFileTypeIndex(dlg, 1)))
                 return ERR_COM;
         }
         if (d->default_ext.len && FAILED(dlg->lpVtbl->SetDefaultExtension(dlg, buf_cstr(&ext))))

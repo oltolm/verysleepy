@@ -67,6 +67,8 @@ struct UiPane {
     UiSize next_width;
     bool enabled;
     Str next_tip;               // ui_tip's, for the next control
+    bool next_default;          // ui_default's, for the next button
+    UiId default_id;            // the pane's default button; 0: none
     HWND tip;                   // the tooltip control, made for the first tip
 };
 
@@ -287,7 +289,7 @@ static Err create(UiPane *p, Widget *w, DWORD style)
 {
     static const struct { const wchar_t *cls; DWORD style, ex; } kinds[] = {
         [W_LABEL] = { L"STATIC", SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, 0 },
-        [W_BUTTON] = { L"BUTTON", WS_TABSTOP | BS_PUSHBUTTON, 0 },
+        [W_BUTTON] = { L"BUTTON", WS_TABSTOP | BS_PUSHBUTTON | BS_NOTIFY, 0 },   // BS_NOTIFY: its focus
         [W_CHECK] = { L"BUTTON", WS_TABSTOP | BS_AUTOCHECKBOX, 0 },
         [W_EDIT] = { WC_EDITW, WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE },
         [W_LIST] = { WC_LISTVIEWW, WS_TABSTOP | LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0 },
@@ -558,6 +560,8 @@ void ui_begin(UiPane *p)
     p->has_next_width = false;
     p->enabled = true;
     p->next_tip = STR(L"");
+    p->next_default = false;
+    p->default_id = 0;
     p->created = false;
     p->in_frame = true;
 }
@@ -567,6 +571,20 @@ void ui_end(UiPane *p)
     p->in_frame = false;
     place(p);
     p->created = false;
+    // As a dialog's: the focused button is drawn as the default, else the pane's default.
+    HWND focus = GetFocus();
+    bool on_button = false;
+    for (int i = 0; i < p->order.count; i++)
+        on_button |= p->order.items[i]->kind == W_BUTTON && p->order.items[i]->hwnd == focus;
+    for (int i = 0; i < p->order.count; i++) {
+        Widget *w = p->order.items[i];
+        if (w->kind != W_BUTTON)
+            continue;
+        bool want = on_button ? w->hwnd == focus : w->id == p->default_id;
+        DWORD style = (DWORD)GetWindowLongPtrW(w->hwnd, GWL_STYLE);
+        if (((style & BS_TYPEMASK) == BS_DEFPUSHBUTTON) != want)
+            SendMessageW(w->hwnd, BM_SETSTYLE, (style & 0xFFFF & ~BS_TYPEMASK) | (want ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON), TRUE);
+    }
 }
 
 Err ui_next(UiPane *p, Wants extra, Msg **out)
@@ -629,6 +647,11 @@ void ui_tip(UiPane *p, Str text)
     p->next_tip = text;
 }
 
+void ui_default(UiPane *p)
+{
+    p->next_default = true;
+}
+
 void ui_focus(UiPane *p, UiId id)
 {
     Widget *w = find(p, id);
@@ -658,6 +681,9 @@ bool ui_button(UiPane *p, UiId id, Str text)
 {
     bool fresh;
     Widget *w = declare(p, id, W_BUTTON, 0, &fresh);
+    if (p->next_default)
+        p->default_id = id;
+    p->next_default = false;
     if (!w)
         return false;
     apply_text(p, w, text);
@@ -711,7 +737,7 @@ bool ui_slider(UiPane *p, UiId id, int *value, int lo, int hi, Str name)
         p->applying++;
         SendMessageW(w->hwnd, TBM_SETRANGEMIN, FALSE, lo);
         SendMessageW(w->hwnd, TBM_SETRANGEMAX, FALSE, hi);
-        SendMessageW(w->hwnd, TBM_SETTICFREQ, (hi - lo) / 10 > 0 ? (hi - lo) / 10 : 1, 0);
+        SendMessageW(w->hwnd, TBM_SETTICFREQ, (hi - lo + 1) / 10 > 0 ? (hi - lo + 1) / 10 : 1, 0);
         p->applying--;
         ui_acc_name(w->hwnd, name);
     }
@@ -1101,6 +1127,8 @@ int ui_common(Msg *m)
             push_event(p, (Event){ w->id, EV_CLICK, -1, 0, { 0, 0 } });
         else if (!p->applying && w->kind == W_EDIT && code == EN_CHANGE)
             push_event(p, (Event){ w->id, EV_CHANGE, -1, 0, { 0, 0 } });
+        else if (w->kind == W_BUTTON && (code == BN_SETFOCUS || code == BN_KILLFOCUS))
+            ui_redraw(p);   // which button is drawn as the default
         ui_reply(m, 0);
         return 1;
     }

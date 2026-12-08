@@ -293,9 +293,9 @@ static bool launch_dialog(HWND owner, Arena *arena, Request *rq, Err *err)
                id_gap = ui_id(STR(L"gap")), id_launch = ui_id(STR(L"launch")), id_cancel = ui_id(STR(L"cancel"));
     const Want wants[] = { { d.hwnd, WM_CLOSE, WM_CLOSE, 0 }, { d.hwnd, WM_COMMAND, WM_COMMAND, IDOK } };
     static const FileDialog pick_exe = { FD_OPEN, STR_INIT(L"Choose an executable to launch"), STR_INIT(L""),
-                                         STR_INIT(L"exe"), STR_INIT(L"Executable files (*.exe)"), STR_INIT(L"*.exe") };
+                                         STR_INIT(L"exe"), STR_INIT(L"Executable files (*.exe)"), STR_INIT(L"*.exe"), true };
     static const FileDialog pick_dir = { FD_FOLDER, STR_INIT(L"Choose the working directory"), STR_INIT(L""),
-                                         STR_INIT(L""), STR_INIT(L""), STR_INIT(L"") };
+                                         STR_INIT(L""), STR_INIT(L""), STR_INIT(L""), false };
     BUF(cmd, COMMAND_CAP);
     BUF(cwd, PATH_CAP);
     buf_put(&cmd, g_settings.prev_launch_path);
@@ -318,11 +318,14 @@ static bool launch_dialog(HWND owner, Arena *arena, Request *rq, Err *err)
         ui_row(p, UI_FIT, UI_PAD);
         ui_width(p, UI_GROW(1));
         ui_label(p, id_gap, STR(L""));
+        ui_default(p);
         bool launch = ui_button(p, id_launch, STR(L"&Launch"));
         bool cancel = ui_button(p, id_cancel, STR(L"Cancel"));
         ui_end(p);
-        if (first)
+        if (first) {
             ui_focus(p, id_cmd);
+            SendMessageW(ui_hwnd(p, id_cmd), EM_SETSEL, 0, -1);   // as wx: the last command, selected
+        }
 
         if (pick_cmd || pick_cwd) {
             Path path;
@@ -418,6 +421,7 @@ static Err picker(Arena *arena, Request *rq)
     const Want wants[] = {
         { d.hwnd, WM_CLOSE, WM_CLOSE, 0 },
         { d.hwnd, WM_COMMAND, WM_COMMAND, IDOK },
+        { d.hwnd, WM_COMMAND, WM_COMMAND, IDC_DIALOG_REFRESH },
         { d.hwnd, WM_APP_WORK_PROGRESS, WM_APP_WORK_DONE, 0 },
         { g_main, WM_APP_OPENED, WM_APP_OPENED, 0 },
     };
@@ -490,6 +494,7 @@ static Err picker(Arena *arena, Request *rq)
         bool launch = ui_button(p, id_launch, STR(L"&Launch..."));
         ui_enabled(p, can_profile);
         ui_tip(p, STR(L"Begins profiling all threads in the selected process."));
+        ui_default(p);
         bool all = ui_button(p, id_all, STR(L"Profile &All"));
         bool any_thread = false;   // as wx: Profile Selected waits for a selected thread
         for (int r = 0; !any_thread && r < pk.torder.count; r++)
@@ -574,6 +579,10 @@ static Err picker(Arena *arena, Request *rq)
             return OK;
         if (m && m->msg == WM_APP_OPENED)
             return OK;   // a capture was opened from the main window
+        if (m && m->msg == WM_COMMAND && m->wp == IDC_DIALOG_REFRESH) {
+            refresh = !busy;   // F5, as wx's Tools > Refresh
+            continue;
+        }
         if (m && m->msg == WM_APP_WORK_PROGRESS) {
             EnterCriticalSection(&work.lock);
             buf_clear(&status);

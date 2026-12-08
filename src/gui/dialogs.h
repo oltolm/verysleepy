@@ -15,7 +15,7 @@ Err about_fiber(void *arg);
 int popup_common(Msg *m);   // the popup's link clicks and its DPI change
 
 // A dialog holding one pane, which the calling fiber drives with ui frames. Its window gets
-// WM_CLOSE (the caption's X, Esc) and WM_COMMAND IDOK (Enter outside a list or button) for the
+// WM_CLOSE (the caption's X, Esc), WM_COMMAND IDOK (Enter outside a list or button) and IDC_DIALOG_REFRESH (F5) for the
 // fiber to want; nobody else closes it. modal: the owner is disabled while it is open.
 typedef struct {
     Link link;          // in the open dialogs

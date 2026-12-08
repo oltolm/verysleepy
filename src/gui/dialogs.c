@@ -282,6 +282,10 @@ bool dialog_key(MSG *msg)
         PostMessageW(root, WM_CLOSE, 0, 0);
         return true;
     }
+    if (msg->wParam == VK_F5) {
+        PostMessageW(root, WM_COMMAND, IDC_DIALOG_REFRESH, 0);
+        return true;
+    }
     if (msg->wParam != VK_RETURN)
         return false;
     BUF(cls, 32);
