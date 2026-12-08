@@ -355,12 +355,6 @@ struct Dwarf_Line_s {
     Dwarf_Bool li_is_actuals_table;
 };
 
-int _dwarf_line_address_offsets(Dwarf_Debug dbg,
-    Dwarf_Die die,
-    Dwarf_Addr ** addrs,
-    Dwarf_Off ** offs,
-    Dwarf_Unsigned * returncount,
-    Dwarf_Error * err);
 int _dwarf_internal_srclines(Dwarf_Die die,
     Dwarf_Bool old_interface,
     Dwarf_Unsigned * version,
@@ -445,14 +439,6 @@ line_ptr,highest_std) \
     standard opcodes. */
 #define STANDARD_OPERAND_COUNT_TWO_LEVEL 15
 
-void _dwarf_print_header_issue(Dwarf_Debug dbg,
-    const char *specific_msg,
-    Dwarf_Small *data_start,
-    Dwarf_Signed value,
-    unsigned index,
-    unsigned tabv,
-    unsigned linetabv,
-    int *err_count_out);
 int _dwarf_decode_line_string_form(Dwarf_Debug dbg,
     Dwarf_Unsigned attrnum,
     Dwarf_Unsigned form,
@@ -482,8 +468,5 @@ void _dwarf_free_chain_entries(Dwarf_Debug dbg,Dwarf_Chain head,
 int _dwarf_line_context_constructor(Dwarf_Debug dbg, void *m);
 void _dwarf_line_context_destructor(void *m);
 
-void _dwarf_print_line_context_record(Dwarf_Debug dbg,
-    Dwarf_Line_Context line_context);
-void _dwarf_context_src_files_destroy(Dwarf_Line_Context context);
 int _dwarf_add_to_files_list(Dwarf_Line_Context context,
     Dwarf_File_Entry fe);

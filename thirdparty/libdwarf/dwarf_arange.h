@@ -51,10 +51,3 @@ struct Dwarf_Arange_s {
 
     Dwarf_Half ar_segment_selector_size;
 };
-
-int
-_dwarf_get_aranges_addr_offsets(Dwarf_Debug dbg,
-    Dwarf_Addr ** addrs,
-    Dwarf_Off ** offsets,
-    Dwarf_Signed * count,
-    Dwarf_Error * error);

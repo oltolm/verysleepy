@@ -34,9 +34,6 @@
 #include <stddef.h> /* NULL size_t */
 #include <stdio.h> /* debugging printf */
 
-#if defined(_WIN32) && defined(HAVE_STDAFX_H)
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 
 #include "dwarf.h"
 #include "libdwarf.h"
@@ -55,64 +52,6 @@ static int _dwarf_die_attr_unsigned_constant(Dwarf_Die die,
     Dwarf_Unsigned *return_val,
     Dwarf_Error    *error);
 
-int dwarf_get_offset_size(Dwarf_Debug dbg,
-    Dwarf_Half  *    offset_size,
-    Dwarf_Error *    error)
-{
-    CHECK_DBG(dbg,error,"dwarf_get_offset_size()");
-    *offset_size = dbg->de_length_size;
-    return DW_DLV_OK;
-}
-
-#if 0 /* dump_bytes */
-static void
-dump_bytes(char * msg,Dwarf_Small * start, long len)
-{
-    Dwarf_Small *end = start + len;
-    Dwarf_Small *cur = start;
-
-    printf("%s ",msg);
-    for (; cur < end; cur++) {
-        printf("%02x ", *cur);
-    }
-    printf("\n");
-}
-#endif /*0*/
-
-/* This is normally reliable.
-But not always.
-If different compilation
-units have different address sizes
-this may not give the correct value in all contexts.
-If the Elf offset size != address_size
-(for example if address_size = 4 but recorded in elf64 object)
-this may not give the correct value in all contexts.
-*/
-int
-dwarf_get_address_size(Dwarf_Debug dbg,
-    Dwarf_Half *ret_addr_size, Dwarf_Error *error)
-{
-    Dwarf_Half address_size = 0;
-
-    CHECK_DBG(dbg,error,"dwarf_get_address_size()");
-    address_size = dbg->de_pointer_size;
-    *ret_addr_size = address_size;
-    return DW_DLV_OK;
-}
-
-/* This will be correct in all contexts where the
-   CU context of a DIE is known.
-*/
-int
-dwarf_get_die_address_size(Dwarf_Die die,
-    Dwarf_Half * ret_addr_size, Dwarf_Error *error)
-{
-    Dwarf_Half address_size = 0;
-    CHECK_DIE(die, DW_DLV_ERROR);
-    address_size = die->di_cu_context->cc_address_size;
-    *ret_addr_size = address_size;
-    return DW_DLV_OK;
-}
 
 int
 dwarf_dieoffset(Dwarf_Die die,
@@ -185,152 +124,11 @@ dwarf_die_offsets(Dwarf_Die die,
     return res;
 }
 
-/*  This function returns the global offset
-    (meaning the section offset) and length of
-    the CU that this die is a part of.
-    Used for correctness checking by dwarfdump.  */
-int
-dwarf_die_CU_offset_range(Dwarf_Die die,
-    Dwarf_Off   *cu_off,
-    Dwarf_Off   *cu_length,
-    Dwarf_Error *error)
-{
-    Dwarf_CU_Context cu_context = 0;
-
-    CHECK_DIE(die, DW_DLV_ERROR);
-    cu_context = die->di_cu_context;
-
-    *cu_off = cu_context->cc_debug_offset;
-    *cu_length = cu_context->cc_length + cu_context->cc_length_size
-        + cu_context->cc_extension_size;
-    return DW_DLV_OK;
-}
-
 int
 dwarf_tag(Dwarf_Die die, Dwarf_Half *tag, Dwarf_Error *error)
 {
     CHECK_DIE(die, DW_DLV_ERROR);
     *tag = die->di_abbrev_list->abl_tag;
-    return DW_DLV_OK;
-}
-
-static void
-free_dwarf_offsets_chain(Dwarf_Debug dbg, Dwarf_Chain_2 head_chain)
-{
-    Dwarf_Chain_2 cur = head_chain;
-    Dwarf_Chain_2 next = 0;
-
-    for ( ; cur ; cur = next ) {
-        next = cur->ch_next;
-        dwarf_dealloc(dbg, cur, DW_DLA_CHAIN_2);
-    }
-}
-
-/* Returns the children offsets for the given offset */
-int
-dwarf_offset_list(Dwarf_Debug dbg,
-    Dwarf_Off    offset, Dwarf_Bool      is_info,
-    Dwarf_Off  **offbuf, Dwarf_Unsigned *offcnt,
-    Dwarf_Error *error)
-{
-    Dwarf_Die die = 0;
-    Dwarf_Die child = 0;
-    Dwarf_Die sib_die = 0;
-    Dwarf_Die cur_die = 0;
-    int       res = 0;
-    Dwarf_Unsigned off_count = 0;
-    Dwarf_Unsigned i = 0;
-    Dwarf_Off    *ret_offsets = 0;
-    Dwarf_Chain_2 curr_chain = 0;
-    Dwarf_Chain_2 head_chain = 0;
-    Dwarf_Chain_2 *plast = &head_chain;
-
-    CHECK_DBG(dbg,error,"dwarf_offset_list()");
-    *offbuf = NULL;
-    *offcnt = 0;
-    res = dwarf_offdie_b(dbg,offset,is_info,&die,error);
-    if (DW_DLV_OK != res) {
-        return res;
-    }
-
-    res = dwarf_child(die,&child,error);
-    if (DW_DLV_ERROR == res || DW_DLV_NO_ENTRY == res) {
-        return res;
-    }
-    dwarf_dealloc_die(die);
-    cur_die = child;
-    child = 0;
-    for (;;) {
-        if (DW_DLV_OK == res) {
-            int dres = 0;
-            Dwarf_Off cur_off = 0;
-
-            dres = dwarf_dieoffset(cur_die,&cur_off,error);
-            if (dres == DW_DLV_OK) {
-                /* Normal. use cur_off. */
-            } else if (dres == DW_DLV_ERROR) {
-                free_dwarf_offsets_chain(dbg,head_chain);
-                dwarf_dealloc_die(cur_die);
-                return DW_DLV_ERROR;
-            } else { /* DW_DLV_NO_ENTRY */
-                /* Impossible, dwarf_dieoffset never returns this */
-            }
-            /* Record offset in current entry chain */
-            curr_chain = (Dwarf_Chain_2)_dwarf_get_alloc(
-                dbg,DW_DLA_CHAIN_2,1);
-            if (curr_chain == NULL) {
-                free_dwarf_offsets_chain(dbg,head_chain);
-                dwarf_dealloc_die(cur_die);
-                _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
-                return DW_DLV_ERROR;
-            }
-
-            /* Put current offset on singly_linked list. */
-            curr_chain->ch_item = cur_off;
-            ++off_count;
-            (*plast) = curr_chain;
-            plast = &(curr_chain->ch_next);
-        }
-        /* Move to next sibling next sibling */
-        sib_die = 0;
-        res = dwarf_siblingof_c(cur_die,&sib_die,error);
-        if (cur_die != die) {
-            dwarf_dealloc(dbg,cur_die,DW_DLA_DIE);
-        }
-        if (DW_DLV_ERROR == res) {
-            free_dwarf_offsets_chain(dbg,head_chain);
-            return res;
-        }
-        if (DW_DLV_NO_ENTRY == res) {
-            /* Done at this level. */
-            break;
-        }
-        /* res == DW_DLV_OK */
-        cur_die = sib_die;
-    }
-
-    /* Points to contiguous block of Dwarf_Off's. */
-    ret_offsets = (Dwarf_Off *) _dwarf_get_alloc(dbg,
-        DW_DLA_UARRAY, off_count);
-    if (ret_offsets == NULL) {
-        free_dwarf_offsets_chain(dbg,head_chain);
-        _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
-        return DW_DLV_ERROR;
-    }
-
-    /*  Store offsets in contiguous block,
-        and deallocate the chain. */
-    curr_chain = head_chain;
-    for (i = 0; i < off_count; i++) {
-        Dwarf_Chain_2 prev =0;
-
-        ret_offsets[i] = curr_chain->ch_item;
-        prev = curr_chain;
-        curr_chain = curr_chain->ch_next;
-        dwarf_dealloc(dbg, prev, DW_DLA_CHAIN_2);
-    }
-    *offbuf = ret_offsets;
-    *offcnt = off_count;
     return DW_DLV_OK;
 }
 
@@ -866,32 +664,6 @@ dwarf_diename(Dwarf_Die die,
     return dwarf_die_text(die,DW_AT_name,ret_name,error);
 }
 
-/*  Never returns DW_DLV_NO_ENTRY */
-int
-dwarf_hasattr(Dwarf_Die die,
-    Dwarf_Half  attr,
-    Dwarf_Bool *return_bool, Dwarf_Error *error)
-{
-    Dwarf_Half attr_form = 0;
-    Dwarf_Byte_Ptr info_ptr = 0;
-    int res = 0;
-    Dwarf_Signed implicit_const;
-
-    CHECK_DIE(die, DW_DLV_ERROR);
-
-    res = _dwarf_get_value_ptr(die, attr, &attr_form,&info_ptr,
-        &implicit_const,error);
-    if (res == DW_DLV_ERROR) {
-        return res;
-    }
-    if (res == DW_DLV_NO_ENTRY) {
-        *return_bool = FALSE;
-    } else {
-        *return_bool = TRUE;
-    }
-    return DW_DLV_OK;
-}
-
 int
 dwarf_attr(Dwarf_Die die,
     Dwarf_Half attr,
@@ -1093,30 +865,6 @@ _dwarf_look_in_local_and_tied_by_index(
     return DW_DLV_OK;
 }
 
-/*  The DIE here can be any DIE in the relevant CU.
-    index is an index into .debug_addr */
-int
-dwarf_debug_addr_index_to_addr(Dwarf_Die die,
-    Dwarf_Unsigned index,
-    Dwarf_Addr  *return_addr,
-    Dwarf_Error *error)
-{
-    Dwarf_Debug dbg = 0;
-    Dwarf_CU_Context context = 0;
-    int res = 0;
-
-    CHECK_DIE(die, DW_DLV_ERROR);
-    context = die->di_cu_context;
-    dbg = context->cc_dbg;
-
-    /* error is returned on dbg, not tieddbg. */
-    res = _dwarf_look_in_local_and_tied_by_index(dbg,
-        context,
-        index,
-        return_addr,
-        error);
-    return res;
-}
 /*  ASSERT:
     attr_form == DW_FORM_GNU_addr_index ||
         attr_form == DW_FORM_addrx
@@ -1222,52 +970,6 @@ dwarf_lowpc(Dwarf_Die die,
         return_addr,error);
     return res;
 }
-int
-_dwarf_entrypc(Dwarf_Die die,
-    Dwarf_Addr  *return_addr,
-    Dwarf_Error *error)
-{
-    int res = 0;
-
-    res = _dwarf_lowpc_internal (die,DW_AT_entry_pc,
-        "DW_AT_entry_pc and DW_AT_low_pc data unavailable",
-        return_addr,error);
-    return res;
-}
-
-/*  If 'die' contains the DW_AT_type attribute, it returns
-    the (global) offset referenced by the attribute through
-    the return_off pointer.
-    Returns through return_is_info which section applies.
-    In case of DW_DLV_NO_ENTRY or DW_DLV_ERROR it sets offset zero. */
-int
-dwarf_dietype_offset(Dwarf_Die die,
-    Dwarf_Off *return_off,
-    Dwarf_Bool *return_is_info,
-    Dwarf_Error *error)
-{
-    int res = 0;
-    Dwarf_Off offset = 0;
-    Dwarf_Attribute attr = 0;
-    Dwarf_Bool is_info = 0;
-
-    CHECK_DIE(die, DW_DLV_ERROR);
-    /* Lets see where the input die is */
-    is_info =  dwarf_get_die_infotypes_flag(die);
-    res = dwarf_attr(die,DW_AT_type,&attr,error);
-    if (res == DW_DLV_OK) {
-        if (attr->ar_attribute_form_direct == DW_FORM_ref_sig8){
-            is_info = FALSE;
-        }
-        res = dwarf_global_formref(attr,&offset,error);
-        if (res == DW_DLV_OK) {
-            *return_off = offset;
-            *return_is_info = is_info;
-        }
-        dwarf_dealloc_attribute(attr);
-    }
-    return res;
-}
 
 /*  Only a few values are inherited from the tied
     file. Not rnglists or loclists base offsets?
@@ -1326,17 +1028,6 @@ _dwarf_merge_all_base_attrs_of_cu_die(Dwarf_CU_Context context,
     }
     if (context->cc_version_stamp == DW_CU_VERSION4 ||
         context->cc_version_stamp == DW_CU_VERSION5)  {
-#if 0   /* we do not inherit cc_rnglists_base_present */
-        /*  This inheritance has been removed from DWARF6
-            during 2024. */
-
-        if (!context->cc_rnglists_base_present) {
-            context->cc_rnglists_base_present =
-                tiedcontext->cc_rnglists_base_present;
-            context->cc_rnglists_base =
-                tiedcontext->cc_rnglists_base;
-        }
-#endif
         if (!context->cc_ranges_base_present) {
             context->cc_ranges_base_present=
                 tiedcontext->cc_ranges_base_present;
@@ -1364,21 +1055,6 @@ _dwarf_merge_all_base_attrs_of_cu_die(Dwarf_CU_Context context,
     return DW_DLV_OK;
 }
 
-int
-_dwarf_get_string_base_attr_value(Dwarf_Debug dbg,
-    Dwarf_CU_Context context,
-    Dwarf_Unsigned *sbase_out,
-    Dwarf_Error *error)
-{
-    (void)dbg;
-    (void)error;
-    if (context->cc_str_offsets_tab_present) {
-        *sbase_out = context->cc_str_offsets_header_offset;
-        return DW_DLV_OK;
-    }
-    *sbase_out = 0;
-    return DW_DLV_OK;
-}
 /*  Goes to the CU die and finds the DW_AT_GNU_addr_base
     (or DW_AT_addr_base ) and gets the value from that CU die
     and returns it through abase_out. If we cannot find the value
@@ -1674,140 +1350,6 @@ _dwarf_die_attr_unsigned_constant(Dwarf_Die die,
     }
 }
 
-/*  Size Value >= 0 is not specified in DWARF5, but
-    a negative value is surely not meaningful. */
-int
-dwarf_bytesize(Dwarf_Die die,
-    Dwarf_Unsigned *ret_size, Dwarf_Error *error)
-{
-    Dwarf_Unsigned luns = 0;
-    int res = _dwarf_die_attr_unsigned_constant(die, DW_AT_byte_size,
-        &luns, error);
-    *ret_size = luns;
-    return res;
-}
-
-/*  Size Value >= 0 is not specified in DWARF5, but
-    a negative value is not meaningful. */
-int
-dwarf_bitsize(Dwarf_Die die,
-    Dwarf_Unsigned *ret_size, Dwarf_Error *error)
-{
-    Dwarf_Unsigned luns = 0;
-    int res = _dwarf_die_attr_unsigned_constant(die, DW_AT_bit_size,
-        &luns, error);
-    *ret_size = luns;
-    return res;
-}
-
-/*  Size Value >= 0 required. DWARF5 sec5.7.6
-    The definition of DW_AT_data_bit_offset
-    (DWARF4, DWARF5) is radically
-    different from DW_AT_bit_offset (DWARF2,
-    DWARF3.  */
-int
-dwarf_bitoffset(Dwarf_Die die,
-    Dwarf_Half     *attribute,
-    Dwarf_Unsigned *ret_offset,
-    Dwarf_Error    *error)
-{
-    Dwarf_Unsigned luns = 0;
-    int res = 0;
-    /* DWARF4,5 case */
-    res = _dwarf_die_attr_unsigned_constant(die,
-        DW_AT_data_bit_offset, &luns, error);
-    if (res == DW_DLV_NO_ENTRY) {
-        /* DWARF2, DWARF3 case. */
-        res = _dwarf_die_attr_unsigned_constant(die,
-            DW_AT_bit_offset, &luns, error);
-        if (res == DW_DLV_OK) {
-            *attribute = DW_AT_bit_offset;
-            *ret_offset = luns;
-            return DW_DLV_OK;
-        }
-    } else if (res == DW_DLV_OK) {
-        *attribute = DW_AT_data_bit_offset;
-        *ret_offset = luns;
-        return DW_DLV_OK;
-    } else { /* fall to return */ }
-    return res;
-}
-
-/*  Refer section 3.1, page 21 in Dwarf Definition.
-    Language codes are always non-negative
-    and specified in the DWARF standard*/
-int
-dwarf_srclang(Dwarf_Die die,
-    Dwarf_Unsigned *ret_name, Dwarf_Error *error)
-{
-    Dwarf_Unsigned name = 0;
-    int res = _dwarf_die_attr_unsigned_constant(die, DW_AT_language,
-        &name, error);
-    *ret_name = name;
-    return res;
-}
-
-int
-dwarf_srclanglname(Dwarf_Die die,
-    Dwarf_Unsigned *ret_name, Dwarf_Error *error)
-{
-    Dwarf_Unsigned luns = 0;
-    int res = _dwarf_die_attr_unsigned_constant(die,
-        DW_AT_language_name,
-        &luns, error);
-    *ret_name = luns;
-    return res;
-}
-
-/*  Refer section 5.4, page 37 in Dwarf Definition.
-    array order values are always non-negative
-    and specified in the DWARF standard*/
-int
-dwarf_arrayorder(Dwarf_Die die,
-    Dwarf_Unsigned *ret_size, Dwarf_Error *error)
-{
-    Dwarf_Unsigned luns = 0;
-    int res = _dwarf_die_attr_unsigned_constant(die, DW_AT_ordering,
-        &luns, error);
-    *ret_size = luns;
-    return res;
-}
-
-/*  Return DW_DLV_OK if ok
-    DW_DLV_ERROR if failure.
-
-    attr must be a valid attribute pointer.
-
-    If the die and the attr are not related the result is
-    meaningless.  */
-int
-dwarf_attr_offset(Dwarf_Die die, Dwarf_Attribute attr,
-    Dwarf_Off   *offset /* return offset thru this ptr */,
-    Dwarf_Error *error)
-{
-    Dwarf_Off attroff = 0;
-    Dwarf_Small *dataptr = 0;
-    Dwarf_Debug dbg = 0;
-
-    CHECK_DIE(die, DW_DLV_ERROR);
-    dbg = die->di_cu_context->cc_dbg;
-    dataptr = die->di_is_info? dbg->de_debug_info.dss_data:
-        dbg->de_debug_types.dss_data;
-
-    attroff = (attr->ar_debug_ptr - dataptr);
-    *offset = attroff;
-    return DW_DLV_OK;
-}
-
-Dwarf_Unsigned
-dwarf_die_abbrev_code(Dwarf_Die die)
-{
-    if (!die) {
-        return 0;
-    }
-    return die->di_abbrev_code;
-}
-
 /*  Returns a flag through ab_has_child. Non-zero if
     the DIE has children, zero if it does not.
     It has no Dwarf_Error arg!
@@ -2089,22 +1631,6 @@ dwarf_get_version_of_die(Dwarf_Die die,
 }
 
 Dwarf_Byte_Ptr
-_dwarf_calculate_info_section_start_ptr(Dwarf_CU_Context context,
-    Dwarf_Unsigned *section_len)
-{
-    Dwarf_Debug dbg = 0;
-    Dwarf_Small *dataptr = 0;
-    struct Dwarf_Section_s *sec = 0;
-
-    dbg = context->cc_dbg;
-    sec = context->cc_is_info? &dbg->de_debug_info:
-        &dbg->de_debug_types;
-    dataptr = sec->dss_data;
-    *section_len = sec->dss_size;
-    return dataptr;
-}
-
-Dwarf_Byte_Ptr
 _dwarf_calculate_info_section_end_ptr(Dwarf_CU_Context context)
 {
     Dwarf_Debug    dbg = 0;
@@ -2136,179 +1662,4 @@ _dwarf_calculate_abbrev_section_end_ptr(Dwarf_CU_Context context)
     abbrev_start = sec->dss_data;
     abbrev_end = abbrev_start + sec->dss_size;
     return abbrev_end;
-}
-
-/*  New December 2020.  Any Dwarf_Die will work.
-    The values returned are about the CU itself, not a DIE.
-    extension_size is set zero unless it offset_size
-    is 64 and it is standard Dwarf, in which case
-    extension_size is set to 4.
-    If there is no signature *signature is set zero,
-    offset_of_length is the section offset of the first
-    byte of the compilation-unit length field.
-    total_byte_length includes the length field and
-    all the CU data.
-    The offset of the first byte of the CU is therefore
-    offset_of_lenth + offset_size + extension_size.
-    is_info is always non-zero except if the section
-    of the CU is DWARF4 .debug_types.
-*/
-int
-dwarf_cu_header_basics(Dwarf_Die die,
-    Dwarf_Half *version,
-    Dwarf_Bool *is_info,
-    Dwarf_Bool *is_dwo,
-    Dwarf_Half *offset_size,
-    Dwarf_Half *address_size,
-    Dwarf_Half *extension_size,
-    Dwarf_Sig8 **signature,
-    Dwarf_Off  *offset_of_length,
-    Dwarf_Unsigned  *total_byte_length,
-    Dwarf_Error *error)
-{
-    Dwarf_CU_Context context = 0;
-    CHECK_DIE(die, DW_DLV_ERROR);
-
-    context= die->di_cu_context;
-    if (version) {
-        *version = context->cc_version_stamp;
-    }
-    if (is_info) {
-        /*  ASSERT: matches context->cc_is_info */
-        *is_info = die->di_is_info;
-    }
-    if (is_dwo) {
-        *is_dwo = context->cc_is_dwo;
-    }
-    if (offset_size) {
-        *offset_size = context->cc_length_size;
-    }
-    if (address_size) {
-        *address_size = context->cc_address_size;
-    }
-    if (extension_size) {
-        *extension_size = context->cc_extension_size;
-    }
-    if (signature) {
-        if (context->cc_signature_present) {
-            *signature =  &context->cc_signature;
-        } else {
-            *signature = 0;
-        }
-    }
-    if (offset_of_length) {
-        *offset_of_length = context->cc_debug_offset;
-    }
-    if (total_byte_length) {
-        *total_byte_length = context->cc_length +
-            context->cc_length_size + context->cc_extension_size;
-    }
-    return DW_DLV_OK;
-}
-
-int
-dwarf_get_universalbinary_count(
-    Dwarf_Debug dbg,
-    Dwarf_Unsigned *current_index,
-    Dwarf_Unsigned *available_count)
-{
-    if (IS_INVALID_DBG(dbg)) {
-        return DW_DLV_NO_ENTRY;
-    }
-    if (!dbg->de_universalbinary_count ) {
-        return DW_DLV_NO_ENTRY;
-    }
-    if (current_index) {
-        *current_index = dbg->de_universalbinary_index;
-    }
-    if (available_count) {
-        *available_count = dbg->de_universalbinary_count;
-    }
-    return DW_DLV_OK;
-}
-
-/*  Never returns DW_DLV_ERROR */
-int
-dwarf_machine_architecture_a(Dwarf_Debug dbg,
-    Dwarf_Small    *dw_ftype,
-    Dwarf_Small    *dw_obj_pointersize,
-    Dwarf_Bool     *dw_obj_is_big_endian,
-    Dwarf_Unsigned *dw_obj_machine,
-    Dwarf_Unsigned *dw_obj_type,
-    Dwarf_Unsigned *dw_obj_flags,
-    Dwarf_Small    *dw_path_source,
-    Dwarf_Unsigned *dw_ub_offset,
-    Dwarf_Unsigned *dw_ub_count,
-    Dwarf_Unsigned *dw_ub_index,
-    Dwarf_Unsigned *dw_comdat_groupnumber)
-{
-    if (IS_INVALID_DBG(dbg)) {
-        return DW_DLV_NO_ENTRY;
-    }
-    if (dw_ftype) {
-        *dw_ftype = dbg->de_ftype;
-    }
-    if (dw_obj_pointersize) {
-        *dw_obj_pointersize = dbg->de_pointer_size;
-    }
-    if (dw_obj_is_big_endian) {
-        *dw_obj_is_big_endian = dbg->de_big_endian_object;
-    }
-    if (dw_obj_machine) {
-        *dw_obj_machine = dbg->de_obj_machine;
-    }
-    if (dw_obj_type) {
-        *dw_obj_type = dbg->de_obj_type;
-    }
-    if (dw_obj_flags) {
-        *dw_obj_flags = dbg->de_obj_flags;
-    }
-    if (dw_path_source) {
-        *dw_path_source = dbg->de_path_source;
-    }
-    if (dw_ub_offset) {
-        *dw_ub_offset = dbg->de_obj_ub_offset;
-    }
-    if (dw_ub_count) {
-        *dw_ub_count = dbg->de_universalbinary_count;
-    }
-    if (dw_ub_index) {
-        *dw_ub_index = dbg->de_universalbinary_index;
-    }
-    if (dw_comdat_groupnumber) {
-        *dw_comdat_groupnumber = dbg->de_groupnumber;
-    }
-    return DW_DLV_OK;
-}
-int
-dwarf_machine_architecture(Dwarf_Debug dbg,
-    Dwarf_Small    *dw_ftype,
-    Dwarf_Small    *dw_obj_pointersize,
-    Dwarf_Bool     *dw_obj_is_big_endian,
-    Dwarf_Unsigned *dw_obj_machine,
-    Dwarf_Unsigned *dw_obj_flags,
-    Dwarf_Small    *dw_path_source,
-    Dwarf_Unsigned *dw_ub_offset,
-    Dwarf_Unsigned *dw_ub_count,
-    Dwarf_Unsigned *dw_ub_index,
-    Dwarf_Unsigned *dw_comdat_groupnumber)
-{
-    return dwarf_machine_architecture_a(dbg,
-        dw_ftype,dw_obj_pointersize,
-        dw_obj_is_big_endian,
-        dw_obj_machine,
-        0 /* Ignoring Elf e_type */ ,
-        dw_obj_flags, dw_path_source,
-        dw_ub_offset, dw_ub_count,
-        dw_ub_index,  dw_comdat_groupnumber);
-}
-/*  OBSOLETE NAME:  Do not use dwarf_language_version_string(). */
-int dwarf_language_version_string(
-    Dwarf_Unsigned dw_lang_name,
-    int           *dw_default_lower_bound,
-    const char   **dw_version_scheme)
-{
-    return dwarf_language_version_data(dw_lang_name,
-        dw_default_lower_bound,
-        dw_version_scheme);
 }

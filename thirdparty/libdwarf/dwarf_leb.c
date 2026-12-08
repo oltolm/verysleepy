@@ -31,9 +31,6 @@
 
 #include <stddef.h> /* size_t */
 
-#if defined(_WIN32) && defined(HAVE_STDAFX_H)
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 
 #include "dwarf.h"
 #include "libdwarf.h"
@@ -366,75 +363,5 @@ dwarf_decode_signed_leb128(char * leb128,
         *leb128_length = byte_length;
     }
     *outval = number;
-    return DW_DLV_OK;
-}
-
-/*  Encode val as a uleb128. This encodes it as an unsigned
-    number.
-    Return DW_DLV_ERROR or DW_DLV_OK.
-    space to write leb number is provided by caller, with caller
-    passing length.
-    number of bytes used returned thru nbytes arg.
-    This never emits padding, it emits the minimum
-    number of bytes that can hold the value. */
-int dwarf_encode_leb128(Dwarf_Unsigned val, int *nbytes,
-    char *space, int splen)
-{
-    char *a;
-    char *end = space + splen;
-
-    a = space;
-    do {
-        unsigned char uc;
-
-        if (a >= end) {
-            return DW_DLV_ERROR;
-        }
-        uc = val & DATA_MASK;
-        val >>= DIGIT_WIDTH;
-        if (val != 0) {
-            uc |= MORE_BYTES;
-        }
-        *a = uc;
-        a++;
-    } while (val);
-    *nbytes = (int)(a - space);
-    return DW_DLV_OK;
-}
-
-/*  This never emits padding at the end, so it
-    says nothing about what such would look like
-    for a negative value. */
-int dwarf_encode_signed_leb128(Dwarf_Signed value, int *nbytes,
-    char *space, int splen)
-{
-    char *str;
-    Dwarf_Signed sign = -(value < 0);
-    int more = 1;
-    char *end = space + splen;
-
-    str = space;
-
-    do {
-        unsigned char byte = value & DATA_MASK;
-
-        value >>= DIGIT_WIDTH;
-
-        if (str >= end) {
-            return DW_DLV_ERROR;
-        }
-        /*  Remaining chunks would just contain the sign
-            bit, and this chunk
-            has already captured at least one sign bit.  */
-        if (value == sign &&
-            ((byte & SIGN_BIT) == (sign & SIGN_BIT))) {
-            more = 0;
-        } else {
-            byte |= MORE_BYTES;
-        }
-        *str = byte;
-        str++;
-    } while (more);
-    *nbytes = (int)(str - space);
     return DW_DLV_OK;
 }

@@ -31,9 +31,6 @@ Floor, Boston MA 02110-1301, USA.
 #include <string.h> /* memcmp() */
 #include <stdio.h> /* printf() debugging */
 
-#if defined(_WIN32) && defined(HAVE_STDAFX_H)
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 
 #include "dwarf.h"
 #include "libdwarf.h"
@@ -45,20 +42,6 @@ Floor, Boston MA 02110-1301, USA.
 #include "dwarf_error.h"
 #include "dwarf_util.h"
 #include "dwarf_string.h"
-#if 0 /* dump_bytes */
-static void
-dump_bytes(const char *msg,int line,
-    Dwarf_Small * start, long len)
-{
-    Dwarf_Small *end = start + len;
-    Dwarf_Small *cur = start;
-    printf("%s (0x%lx) line %d\n ",msg,(unsigned long)start,line);
-    for (; cur < end; cur++) {
-        printf("%02x", *cur);
-    }
-    printf("\n");
-}
-#endif /*0*/
 
 static int
 _dwarf_find_CU_Context_given_sig(Dwarf_Debug dbg,
@@ -135,16 +118,6 @@ _dwarf_find_CU_Context_given_sig(Dwarf_Debug dbg,
             new_cu_offset =
                 _dwarf_calculate_next_cu_context_offset(
                 cu_context)) {
-#if 0 /* unnecessary load section call, we think. */
-            lres = _dwarf_load_die_containing_section(dbg,
-                is_info,error);
-            if (lres == DW_DLV_ERROR) {
-                return lres;
-            }
-            if (lres == DW_DLV_NO_ENTRY) {
-                continue;
-            }
-#endif /*0*/
             lres = _dwarf_create_a_new_cu_context_record_on_list(
                 dbg, dis,is_info,section_size,new_cu_offset,
                 &cu_context,NULL,error);
@@ -168,26 +141,6 @@ _dwarf_find_CU_Context_given_sig(Dwarf_Debug dbg,
     }   /* Loop-end.  */
     /*  Not found */
     return DW_DLV_NO_ENTRY;
-}
-
-/*  We will search to find a CU with the indicated signature
-    The attribute leading us here is often
-    We are looking for a DW_UT_split_type or DW_UT_type
-    CU.
-    DW_AT_type and if DWARF4 that means our first look is
-    to !is_info */
-int
-dwarf_find_die_given_sig8(Dwarf_Debug dbg,
-    Dwarf_Sig8 *ref,
-    Dwarf_Die  *die_out,
-    Dwarf_Bool *is_info,
-    Dwarf_Error *error)
-{
-    int res = 0;
-    CHECK_DBG(dbg,error,"dwarf_find_die_given_sig8()");
-    res = _dwarf_internal_find_die_given_sig8(
-        dbg,0,ref,die_out,is_info,error);
-    return res;
 }
 
 /*  If context level > 0 restrict what we will do

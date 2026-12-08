@@ -33,9 +33,6 @@
 #include <stdlib.h> /* calloc() free() */
 #include <string.h> /* memcpy() memset() */
 
-#if defined(_WIN32) && defined(HAVE_STDAFX_H)
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 
 #ifdef HAVE_STDINT_H
 #include <stdint.h> /* uintptr_t */
@@ -50,21 +47,6 @@
 #include "dwarf_tsearch.h"
 #include "dwarf_tied_decls.h"
 
-#ifdef DEBUG_PRIMARY_DBG /*debug dumpsignature */
-void
-_dwarf_dumpsig(const char *msg, Dwarf_Sig8 *sig,int lineno)
-{
-    const char *sigv = 0;
-    unsigned u = 0;
-
-    printf("%s 0x",msg);
-    sigv = &sig->signature[0];
-    for (u = 0; u < 8; u++) {
-        printf("%02x",0xff&sigv[u]);
-    }
-    printf(" line %d\n",lineno);
-}
-#endif
 
 void *
 _dwarf_tied_make_entry(Dwarf_Sig8 *key, Dwarf_CU_Context val)

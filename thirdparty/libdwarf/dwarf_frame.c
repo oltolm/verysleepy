@@ -35,9 +35,6 @@
 #include <stdio.h> /* memset() */
 #include <limits.h> /* MAX/MIN() */
 
-#if defined(_WIN32) && defined(HAVE_STDAFX_H)
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 
 #ifdef HAVE_STDINT_H
 #include <stdint.h> /* uintptr_t */

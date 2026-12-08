@@ -32,9 +32,6 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "config.h"
 #include <stddef.h> /* NULL size_t */
 #include <stdlib.h> /* calloc() free() malloc() */
-#if defined(_WIN32) && defined(HAVE_STDAFX_H)
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 
 #include "dwarf.h"
 #include "libdwarf.h"
@@ -183,15 +180,6 @@ _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
             abbrev_list->abl_implicit_const_count++;
             abbrev_list->abl_implicit_const[i] = implicit_const;
         }
-#if 0  /* Do nothing special for DW_FORM_indirect here. Ignore. */
-        if (attr_form == DW_FORM_indirect) {
-            /*  Do nothing special here. Do not read
-                from the DIE till reading for
-                a specific DIE, which we are not
-                intending here, we do not know
-                where the DIE is. */
-        }
-#endif
     }
     return DW_DLV_OK;
 }

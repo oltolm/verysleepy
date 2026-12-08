@@ -107,29 +107,4 @@ struct Dwarf_Global_s {
     before making an array.
 */
 
-int _dwarf_internal_get_pubnames_like_data(Dwarf_Debug dbg,
-    const char     *secname,
-    Dwarf_Small    *section_data_ptr,
-    Dwarf_Unsigned  section_length,
-    Dwarf_Global ** globals,
-    Dwarf_Chain  *  head_chain,
-    Dwarf_Chain  ** plast_chain,
-    Dwarf_Signed *  return_count,
-    Dwarf_Error *   error,
-    int             context_code,
-    int             global_code,
-    int             length_err_num,
-    int             version_err_num);
-
-void _dwarf_internal_globals_dealloc( Dwarf_Debug dbg,
-    Dwarf_Global *dwgl, Dwarf_Signed count);
-
-#ifdef __sgi  /* __sgi should only be defined for IRIX/MIPS. */
-void _dwarf_fix_up_offset_irix(Dwarf_Debug dbg,
-    Dwarf_Unsigned *varp,
-    char *caller_site_name);
-#define FIX_UP_OFFSET_IRIX_BUG(ldbg,var,name) \
-    _dwarf_fix_up_offset_irix((ldbg),&(var),(name))
-#else  /* ! __sgi */
 #define FIX_UP_OFFSET_IRIX_BUG(ldbg,var,name)
-#endif /* __sgi */

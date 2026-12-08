@@ -494,57 +494,6 @@ dwarf_set_load_preference(
     return _dwarf_global_load_preference;
 }
 
-int
-dwarf_get_mmap_count(Dwarf_Debug dbg,
-    Dwarf_Unsigned *dw_mmap_count,
-    Dwarf_Unsigned *dw_mmap_size,
-    Dwarf_Unsigned *dw_malloc_count,
-    Dwarf_Unsigned *dw_malloc_size)
-{
-    unsigned long  total_entries =
-        dbg->de_debug_sections_total_entries;
-    unsigned  long i = 0;
-    Dwarf_Unsigned mma_count = 0;
-    Dwarf_Unsigned mma_size = 0;
-    Dwarf_Unsigned mal_count = 0;
-    Dwarf_Unsigned mal_size = 0;
-
-    for ( ; i < total_entries; ++i) {
-        struct Dwarf_Section_s *sec =
-            dbg->de_debug_sections[i].ds_secdata;
-
-        if (!sec->dss_size) {
-            continue;
-        }
-        switch(sec->dss_actual_load_type) {
-        case  Dwarf_Alloc_Malloc:
-            mal_count++;
-            mal_size += sec->dss_size;
-            break;
-        case  Dwarf_Alloc_Mmap:
-            mma_count++;
-            mma_size += sec->dss_size;
-            break;
-        case  Dwarf_Alloc_None:
-        default:
-            break;
-        }
-    }
-    if (dw_mmap_count) {
-        *dw_mmap_count = mma_count;
-    }
-    if (dw_mmap_size) {
-        *dw_mmap_size = mma_size;
-    }
-    if (dw_malloc_count) {
-        *dw_malloc_count = mal_count;
-    }
-    if (dw_malloc_size) {
-        *dw_malloc_size = mal_size;
-    }
-    return DW_DLV_OK;
-}
-
 enum Dwarf_Sec_Alloc_Pref
 _dwarf_determine_section_allocation_type(void)
 {

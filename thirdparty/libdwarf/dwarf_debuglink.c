@@ -40,9 +40,6 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.  */
 #endif /* HAVE_STDINT_H */
 
 #if defined _WIN32
-#ifdef HAVE_STDAFX_H
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 #include <direct.h> /* getcwd */
 #elif defined HAVE_UNISTD_H
 #include <unistd.h> /* getcwd */

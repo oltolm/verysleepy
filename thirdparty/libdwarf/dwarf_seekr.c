@@ -36,9 +36,6 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <string.h> /* memset() strlen() */
 
 #ifdef _WIN32
-#ifdef HAVE_STDAFX_H
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 #include <io.h> /* lseek() off_t ssize_t */
 #endif /* _WIN32 */
 

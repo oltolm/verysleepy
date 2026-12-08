@@ -77,23 +77,7 @@
 #define DBG_HAS_SECONDARY(p) (DBG_IS_PRIMARY(p) && \
     (DBG_IS_SECONDARY((p)->de_secondary_dbg)))
 
-/*  For debugging. */
-const char * _dwarf_basename(const char *full);
-
 #undef  DEBUG_PRIMARY_DBG
-#ifdef DEBUG_PRIMARY_DBG
-void
-_dwarf_print_is_primary(const char *msg,Dwarf_Debug p,int line,
-    const char *filepath);
-void
-_dwarf_dump_prim_sec(const char *msg,Dwarf_Debug p, int line,
-    const char *filepath);
-void
-_dwarf_dump_optional_fields(const char *msg,
-    Dwarf_CU_Context context,
-    int line,
-    const char *filepath);
-#endif /* DEBUG_PRIMARY_DBG */
 
 struct Dwarf_Rnglists_Context_s;
 typedef struct Dwarf_Rnglists_Context_s *Dwarf_Rnglists_Context;
@@ -899,9 +883,6 @@ struct Dwarf_Debug_s {
         in various error paths. */
     unsigned char de_harmless_errors_on;
 
-    struct Dwarf_Printf_Callback_Info_s  de_printf_callback;
-    void *   de_printf_callback_null_device_handle;
-
     /*  Used in a tied dbg  to hold global info
         on the tied object (DW_AT_dwo_id).
         And for Type Unit signatures whether tied
@@ -928,7 +909,6 @@ struct Dwarf_Debug_s {
 
 /* New style. takes advantage of dwarfstrings capability.
     This not a public function. */
-void  _dwarf_printf(Dwarf_Debug dbg, const char * data);
 
 typedef struct Dwarf_Chain_s *Dwarf_Chain;
 struct Dwarf_Chain_s {
@@ -966,11 +946,6 @@ int _dwarf_load_section(Dwarf_Debug,
 void _dwarf_dealloc_rnglists_context(Dwarf_Debug dbg);
 void _dwarf_dealloc_loclists_context(Dwarf_Debug dbg);
 
-int _dwarf_get_string_base_attr_value(Dwarf_Debug dbg,
-    Dwarf_CU_Context context,
-    Dwarf_Unsigned *sbase_out,
-    Dwarf_Error *error);
-
 int _dwarf_look_in_local_and_tied_by_index(
     Dwarf_Debug dbg,
     Dwarf_CU_Context context,
@@ -980,7 +955,6 @@ int _dwarf_look_in_local_and_tied_by_index(
 
 Dwarf_Bool _dwarf_file_has_debug_fission_cu_index(Dwarf_Debug dbg);
 Dwarf_Bool _dwarf_file_has_debug_fission_tu_index(Dwarf_Debug dbg);
-Dwarf_Bool _dwarf_file_has_debug_fission_index(Dwarf_Debug dbg);
 
 /* This should only be called on a CU. Never a TU. */
 int _dwarf_get_debugfission_for_offset(Dwarf_Debug dbg,
@@ -1014,7 +988,6 @@ int _dwarf_get_addr_index_itself(int theform,
     Dwarf_CU_Context cu_context,
     Dwarf_Unsigned *val_out,
     Dwarf_Error * error);
-Dwarf_Bool _dwarf_addr_form_is_indexed(int form);
 
 int _dwarf_load_die_containing_section(Dwarf_Debug dbg,
     Dwarf_Bool is_info,
@@ -1044,11 +1017,6 @@ int _dwarf_merge_all_base_attrs_of_cu_die(Dwarf_CU_Context context,
 
 void _dwarf_tied_destroy_free_node(void *node);
 void _dwarf_destroy_group_map(Dwarf_Debug dbg);
-
-int _dwarf_section_get_target_group(Dwarf_Debug dbg,
-    unsigned   obj_section_index,
-    unsigned * groupnumber,
-    Dwarf_Error    * error);
 
 int _dwarf_dwo_groupnumber_given_name(
     const char *name,
@@ -1095,12 +1063,6 @@ int _dwarf_look_in_local_and_tied(Dwarf_Half attr_form,
     Dwarf_Addr *return_addr,
     Dwarf_Error *error);
 
-int _dwarf_get_ranges_base_attr_from_tied(Dwarf_Debug dbg,
-    Dwarf_CU_Context context,
-    Dwarf_Unsigned * ranges_base_out,
-    Dwarf_Unsigned * addr_base_out,
-    Dwarf_Error    * error);
-
 int _dwarf_get_string_from_tied(Dwarf_Debug dbg,
     Dwarf_Unsigned offset,
     char **return_str, Dwarf_Error*error);
@@ -1116,60 +1078,11 @@ int _dwarf_extract_local_debug_str_string_given_offset(
 
 int _dwarf_file_name_is_full_path(Dwarf_Small  *fname);
 
-/* This is libelf access to Elf object. */
-extern int _dwarf_elf_setup(int fd,
-    char *true_path_out_buffer,
-    unsigned ftype,
-    unsigned endian,
-    unsigned offsetsize,
-    size_t filesize,
-    unsigned groupnumber,
-    Dwarf_Handler errhand,
-    Dwarf_Ptr errarg,
-    Dwarf_Debug *dbg,Dwarf_Error *error);
-
-/*  This is non-libelf Elf access */
-extern int
-_dwarf_elf_nlsetup(int fd,
-    char *true_path,
-    unsigned ftype,
-    unsigned endian,
-    unsigned offsetsize,
-    size_t filesize,
-    unsigned groupnumber,
-    Dwarf_Handler errhand,
-    Dwarf_Ptr errarg,
-    Dwarf_Debug *dbg,Dwarf_Error *error);
-
-extern int _dwarf_macho_setup(int fd,
-    char *true_path,
-    unsigned universalnumber,
-    unsigned ftype,
-    unsigned endian,
-    unsigned offsetsize,
-    Dwarf_Unsigned filesize,
-    unsigned groupnumber,
-    Dwarf_Handler errhand,
-    Dwarf_Ptr errarg,
-    Dwarf_Debug *dbg,Dwarf_Error *error);
-
-extern int _dwarf_pe_setup(int fd,
-    char *path,
-    unsigned ftype,
-    unsigned endian,
-    unsigned offsetsize,
-    size_t filesize,
-    unsigned groupnumber,
-    Dwarf_Handler errhand,
-    Dwarf_Ptr errarg,
-    Dwarf_Debug *dbg,Dwarf_Error *error);
-
 void _dwarf_create_address_size_dwarf_error(Dwarf_Debug dbg,
     Dwarf_Error *error,
     Dwarf_Unsigned addrsize,
     int errcode,const char *errname);
 
-extern Dwarf_Bool _dwarf_allow_formudata(unsigned form);
 extern int _dwarf_formudata_internal(Dwarf_Debug dbg,
     Dwarf_Attribute attr,
     unsigned form,
@@ -1179,33 +1092,18 @@ extern int _dwarf_formudata_internal(Dwarf_Debug dbg,
     Dwarf_Unsigned *bytes_read,
     Dwarf_Error *error);
 
-Dwarf_Byte_Ptr _dwarf_calculate_info_section_start_ptr(
-    Dwarf_CU_Context context,
-    Dwarf_Unsigned *section_len_out);
-
 Dwarf_Byte_Ptr _dwarf_calculate_info_section_end_ptr(
     Dwarf_CU_Context context);
 Dwarf_Byte_Ptr _dwarf_calculate_abbrev_section_end_ptr(
     Dwarf_CU_Context context);
 
 void _dwarf_closer(int fd);
-int  _dwarf_readr(int fd, char *buf, Dwarf_Unsigned size,
-    Dwarf_Unsigned *sizeread);
-int  _dwarf_seekr(int fd, Dwarf_Unsigned loc, int seektype,
-    Dwarf_Unsigned *out_loc);
-int  _dwarf_openr(const char *name);
 
 /*   This does free or munmap as appropriate. */
 void _dwarf_malloc_section_free(struct Dwarf_Section_s * sec);
 
 enum Dwarf_Sec_Alloc_Pref
     _dwarf_determine_section_allocation_type(void);
-
-int _dwarf_formblock_internal(Dwarf_Debug dbg,
-    Dwarf_Attribute attr,
-    Dwarf_CU_Context cu_context,
-    Dwarf_Block * return_block,
-    Dwarf_Error * error);
 
 int _dwarf_extract_data16(Dwarf_Debug dbg,
     Dwarf_Small *data,
@@ -1234,11 +1132,6 @@ _dwarf_internal_global_formref_b(Dwarf_Attribute attr,
     Dwarf_Error * error);
 
 int
-_dwarf_has_SECT_fission(Dwarf_CU_Context ctx,
-    unsigned int      SECT_number, /* example: DW_SECT_RNGLISTS */
-    Dwarf_Bool       *hasfissionoffset,
-    Dwarf_Unsigned   *loclistsbase);
-int
 _dwarf_read_str_index_val_itself(Dwarf_Debug dbg,
     unsigned theform, Dwarf_Small *info_ptr,
     Dwarf_Small *section_end,
@@ -1249,13 +1142,3 @@ _dwarf_read_str_index_val_itself(Dwarf_Debug dbg,
 int _dwarf_skip_leb128(char * leb,
     Dwarf_Unsigned * leblen,
     char           * endptr);
-
-/*  Used for DW_AT_ranges to get base address along with
-    dwarf_lowpc() */
-int
-_dwarf_entrypc(Dwarf_Die die,
-    Dwarf_Addr  *return_addr,
-    Dwarf_Error *error);
-
-int _dwarf_get_suppress_debuglink_crc(void);
-void _dwarf_dumpsig(const char *msg, Dwarf_Sig8 *sig, int lineno);

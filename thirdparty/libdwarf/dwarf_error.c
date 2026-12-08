@@ -33,9 +33,6 @@
 #include <stdio.h>  /* stderr fflush() fprintf() */
 #include <stdlib.h> /* calloc() */
 
-#if defined(_WIN32) && defined(HAVE_STDAFX_H)
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 
 #include "dwarf.h"
 #include "libdwarf.h"
@@ -73,31 +70,6 @@
     the function simply returns, whereas it used
     (before July 2021) to abort in that case.
 */
-
-/*  The user provides an explanatory string, the error
-    number itself explains little.
-    This prepends DW_DLE_USER_DECLARED_ERROR to the
-    caller-provided string.
-    New in April, 2020 .  Used by dwarfdump in a few
-    circumstances. */
-void
-dwarf_error_creation(Dwarf_Debug dbg,
-    Dwarf_Error *err,
-    char *errmsg)
-{
-    dwarfstring m;
-
-    if (IS_INVALID_DBG(dbg)) {
-        return;
-    }
-    dwarfstring_constructor(&m);
-    dwarfstring_append(&m,"DW_DLE_USER_DECLARED_ERROR: ");
-    dwarfstring_append(&m,errmsg);
-    _dwarf_error_string(dbg,err,
-        DW_DLE_USER_DECLARED_ERROR,
-        dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
-}
 
 void
 _dwarf_error_destructor(void *m)
@@ -155,14 +127,6 @@ _dwarf_error_string(Dwarf_Debug dbg, Dwarf_Error * error,
             if (!errptr) {
                 errptr = &_dwarf_failsafe_error;
                 errptr->er_static_alloc = DE_STATIC;
-#ifdef DEBUG
-                printf("libdwarf no dbg to dwarf_error_string,"
-                    " fullystatic, "
-                    "using DE_STATIC alloc, addr"
-                    " 0x%lx line %d %s\n",
-                    (unsigned long)errptr,
-                    __LINE__,__FILE__);
-#endif /* DEBUG */
             }
 
         }
@@ -171,11 +135,6 @@ _dwarf_error_string(Dwarf_Debug dbg, Dwarf_Error * error,
         if (msg && errptr->er_static_alloc != DE_STATIC) {
             dwarfstring *em = 0;
 
-#ifdef DEBUG
-            printf("libdwarf ALLOC creating error string"
-                " %s errval %ld errptr 0x%lx \n",
-                msg,(long)errval,(unsigned long)errptr);
-#endif /* DEBUG */
             em = (dwarfstring *)calloc(1,sizeof(dwarfstring));
             if (em) {
                 dwarfstring_constructor(em);

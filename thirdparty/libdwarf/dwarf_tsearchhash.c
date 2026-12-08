@@ -80,10 +80,6 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 static unsigned long primes[] =
 {
-#if 0 /* for testing only */
-5,11, 17,23, 31, 47, 53,
-79,
-#endif /*0*/
 521,
 1009,
 5591,
@@ -207,10 +203,6 @@ dwarf_initialize_search_hash( void **treeptr,
         }
         entry_index = k;
     }
-#ifdef TESTINGHASHTAB
-printf("debugging: initial alloc size estimate %lu\n",size_estimate);
-printf("debugging: initial alloc prime to use %lu\n",prime_to_use);
-#endif
     base->tablesize_ = prime_to_use;
     base->allowed_fill_ = calculate_allowed_fill(allowed_fill_percent,
         prime_to_use);
@@ -234,98 +226,6 @@ printf("debugging: initial alloc prime to use %lu\n",prime_to_use);
     return base;
 }
 
-#ifdef BUILD_TDUMP
-/*  We don't really care whether hashpos or chainpos
-    are 32 or 64 bits. 32 suffices. */
-static void print_entry(struct ts_entry *t,const char *descr,
-    char *(* keyprint)(const void *),
-    unsigned long hashpos,
-    unsigned long chainpos)
-{
-    char *v = 0;
-    if (!t->entryused) {
-        return;
-    }
-    v = keyprint(t->keyptr);
-    printf("[%4lu.%02lu] 0x%08" DW_PR_DUx
-        " <keyptr 0x%08" DW_PR_DUx
-        "> <key %s> %s\n",
-        hashpos,chainpos,
-        (Dwarf_Unsigned)(uintptr_t)t,
-        (Dwarf_Unsigned)(uintptr_t)t->keyptr,
-        v,
-        descr);
-}
-
-/* For debugging */
-static void
-dumptree_inner(const struct hs_base *h,
-    char *(* keyprint)(const void *),
-    const char *descr, int printdetails)
-{
-    unsigned long ix = 0;
-    unsigned long tsize = h->tablesize_;
-    struct ts_entry *p = &h->hashtab_[0];
-    unsigned long hashused = 0;
-    unsigned long maxchainlength = 0;
-    unsigned long chainsgt1 = 0;
-    printf("dumptree head ptr : 0x%08" DW_PR_DUx
-        " size %"    DW_PR_DUu
-        " entries %" DW_PR_DUu
-        " allowed %" DW_PR_DUu " %s\n",
-        (Dwarf_Unsigned)(uintptr_t)h,
-        (Dwarf_Unsigned)h->tablesize_,
-        (Dwarf_Unsigned)h->record_count_,
-        (Dwarf_Unsigned)h->allowed_fill_,
-        descr);
-    for ( ; ix < tsize; ix++,p++) {
-        unsigned long chainlength = 0;
-        struct ts_entry*n = 0;
-        int chainpos = 0;
-        if (p->entryused) {
-            ++hashused;
-            chainlength = 1;
-            if (printdetails) {
-                print_entry(p,"head",keyprint,ix,chainpos);
-            }
-        }
-        chainpos++;
-        for (n = p->next; n ; n = n->next) {
-            chainlength++;
-            if (printdetails) {
-                print_entry(n,"chain",keyprint,ix,chainpos);
-            }
-        }
-        if (chainlength > maxchainlength) {
-            maxchainlength = chainlength;
-        }
-        if (chainlength > 1) {
-            chainsgt1++;
-        }
-    }
-    printf("Hashtable: %lu of %lu hash entries used.\n",
-        hashused,tsize);
-    printf("Hashtable: %lu chains length longer than 1. \n",
-        chainsgt1);
-    printf("Hashtable: %lu is maximum chain length.\n",
-        maxchainlength);
-}
-
-/*  Dumping the tree.
-    */
-void
-dwarf_tdump(const void*headp_in,
-    char *(* keyprint)(const void *),
-    const char *msg)
-{
-    const struct hs_base *head = (const struct hs_base *)headp_in;
-    if (!head) {
-        printf("dumptree null tree ptr : %s\n",msg);
-        return;
-    }
-    dumptree_inner(head,keyprint,msg,1);
-}
-#endif /* BUILD_TDUMP */
 
 static struct ts_entry *
 allocate_ts_entry(const void *key)
@@ -385,9 +285,6 @@ resize_table(struct hs_base *head,
         unsigned long ix = 0;
         unsigned long tsize = head->tablesize_;
         struct ts_entry *p = &head->hashtab_[0];
-#ifdef TESTINGHASHTAB
-printf("debugging: Resize %lu to %lu\n",tsize,prime_to_use);
-#endif
         for ( ; ix < tsize; ix++,p++) {
             int inserted = 0;
             struct ts_entry*n = 0;
@@ -561,63 +458,6 @@ dwarf_tfind(const void *key, void *const *rootp,
     return (void *)(&(r->keyptr));
 }
 
-/*  Unlike the simple binary tree case,
-    a fully-empty hash situation does not null the *rootp
-*/
-void *
-dwarf_tdelete(const void *key, void **rootp,
-    int (*compar)(const void *, const void *))
-{
-    struct hs_base **proot = (struct hs_base **)rootp;
-    struct hs_base *head = *proot;
-    struct ts_entry *found = 0;
-    /* inserted flag won't be set. */
-    int inserted = 0;
-    struct ts_entry * parentp = 0;
-
-    if (!head) {
-        return NULL;
-    }
-
-    found = _tsearch_inner(key,head,compar,want_delete,&inserted,
-        &parentp);
-    if (found) {
-        if (parentp) {
-            /* Delete a chain entry. */
-            head->record_count_--;
-            parentp->next = found->next;
-            /*  We free our storage. It would be up
-                to caller to do a tfind to find
-                a record and delete content if necessary. */
-            free(found);
-            return (void *)&(parentp->keyptr);
-        }
-        /* So found is the head of a chain. */
-        if (found->next) {
-            /*  Delete a chain entry, pull up to hash tab, freeing
-                up the chain entry. */
-            struct ts_entry *pullup = found->next;
-            *found = *pullup;
-            free(pullup);
-            head->record_count_--;
-            return (void *)&(found->keyptr);
-        } else {
-            /*  Delete a main hash table entry.
-                Problem: what the heck to return as a keyptr pointer?
-                Well, we return NULL. As in the standard
-                tsearch, returning NULL does not mean
-                failure! Here it just means 'empty chain somewhere'.
-            */
-            head->record_count_--;
-            found->next = 0;
-            found->keyptr = 0;
-            found->entryused = 0;
-            return NULL;
-        }
-    }
-    return NULL;
-}
-
 static void
 _dwarf_twalk_inner(const struct hs_base *h,
     struct ts_entry *p,
@@ -661,11 +501,6 @@ _dwarf_tdestroy_inner(struct hs_base*h,
     unsigned long ix = 0;
     unsigned long tsize = h->tablesize_;
     struct ts_entry *p = &h->hashtab_[0];
-#ifdef TESTINGHASHTAB
-    printf("debugging: destroyhashtable blocks      %lu\n",tsize);
-    printf("debugging: destroyhashtable recordcount %lu\n",
-        h->record_count_);
-#endif
     for ( ; ix < tsize; ix++,p++) {
         struct ts_entry*n = 0;
         struct ts_entry*prev = 0;

@@ -214,32 +214,6 @@ _dwarf_create_area_len_error(Dwarf_Debug dbg, Dwarf_Error *error,
    for READ_UNALIGNED_CK the error code refers to host endianness.
 */
 
-#ifdef WORDS_BIGENDIAN
-#define READ_UNALIGNED_CK(dbg,dest,desttype, source,\
-    length,error,endptr)                        \
-    do {                                        \
-        desttype _ltmp = 0;                     \
-        Dwarf_Byte_Ptr readend = (source)+(length); \
-        if (readend <  (source)) {              \
-            _dwarf_error_string((dbg), (error), \
-                DW_DLE_READ_BIGENDIAN_ERROR,   \
-                "DW_DLE_READ_BIGENDIAN_ERROR " \
-                "Read would start past the end of section");\
-            return DW_DLV_ERROR;             \
-        }                                    \
-        if (readend > (endptr)) {              \
-            _dwarf_error_string((dbg), (error),\
-                DW_DLE_READ_BIGENDIAN_ERROR, \
-                "DW_DLE_READ_BIGENDIAN_ERROR " \
-                "Read would end past the end of section"); \
-            return DW_DLV_ERROR;             \
-        }                                    \
-        (dbg)->de_copy_word( (((char *)(&_ltmp)) +      \
-            sizeof(_ltmp) - (length)),(source), \
-            (unsigned long)(length)) ;       \
-        (dest) = _ltmp;                      \
-    } while (0)
-#else /* LITTLE ENDIAN */
 #define READ_UNALIGNED_CK(dbg,dest,desttype, source,\
     length,error,endptr)                         \
     do  {                                        \
@@ -263,7 +237,6 @@ _dwarf_create_area_len_error(Dwarf_Debug dbg, Dwarf_Error *error,
             (source), (unsigned long)(length)) ; \
         (dest) = _ltmp;                          \
     } while (0)
-#endif
 
 /*
     READ_AREA LENGTH reads the length (the older way
@@ -493,13 +466,6 @@ int _dwarf_internal_get_die_comp_dir(Dwarf_Die die,
     const char **comp_name_out,
     Dwarf_Error *error);
 
-int _dwarf_what_section_are_we(Dwarf_Debug dbg,
-    Dwarf_Small *our_pointer,
-    const char **      section_name_out,
-    Dwarf_Small    **sec_start_ptr_out,
-    Dwarf_Unsigned *sec_len_out,
-    Dwarf_Small    **sec_end_ptr_out);
-
 /*  wrappers return either DW_DLV_OK or DW_DLV_ERROR.
     Never DW_DLV_NO_ENTRY. */
 int
@@ -508,15 +474,6 @@ _dwarf_read_unaligned_ck_wrapper(Dwarf_Debug dbg,
     Dwarf_Small *readfrom,
     int          readlength,
     Dwarf_Small *end_arange,
-    Dwarf_Error *err);
-int
-_dwarf_read_area_length_ck_wrapper(Dwarf_Debug dbg,
-    Dwarf_Unsigned *out_value,
-    Dwarf_Small **readfrom,
-    int    *  length_size_out,
-    int    *  exten_size_out,
-    Dwarf_Unsigned sectionlength,
-    Dwarf_Small *endsection,
     Dwarf_Error *err);
 int
 _dwarf_leb128_uword_wrapper(Dwarf_Debug dbg,

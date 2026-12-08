@@ -69,9 +69,6 @@
 #include <string.h>  /* memcmp() memcpy() strcmp() */
 #include <stdio.h>  /*  for printf (debugging) */
 
-#if defined(_WIN32) && defined(HAVE_STDAFX_H)
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 
 #include "dwarf.h"
 #include "libdwarf.h"
@@ -90,20 +87,6 @@
 /* zerohashkey used as all-zero-bits for comparison. */
 static const Dwarf_Sig8 zerohashkey;
 
-#if 0 /* dump_bytes */
-static void
-dump_bytes(char * msg,Dwarf_Small * start, long len)
-{
-    Dwarf_Small *end = start + len;
-    Dwarf_Small *cur = start;
-
-    printf("%s %p: ",msg, (void *)start);
-    for (; cur < end; cur++) {
-        printf("%02x ", *cur);
-    }
-    printf("\n");
-}
-#endif /*0*/
 
 /*  Precondition: headerline_offset + N*32 is within
     the section. */
@@ -451,23 +434,6 @@ dwarf_get_xu_index_header(Dwarf_Debug dbg,
     *number_of_CUs     = indexptr->gx_units_in_index;
     *number_of_slots   = indexptr->gx_slots_in_hash;
     *section_name      = indexptr->gx_section_name;
-    return DW_DLV_OK;
-}
-
-int dwarf_get_xu_index_section_type(Dwarf_Xu_Index_Header xuhdr,
-    /*  the function returns a pointer to
-        the immutable string "tu" or "cu" via
-        this arg. Do not free.  */
-    const char **typename,
-    /*  the function returns a pointer to
-        the immutable section name. Do not free.
-        .debug_cu_index or .debug_tu_index */
-    const char **sectionname,
-    Dwarf_Error *error)
-{
-    (void)error;
-    *typename    = &xuhdr->gx_type[0];
-    *sectionname = xuhdr->gx_section_name;
     return DW_DLV_OK;
 }
 

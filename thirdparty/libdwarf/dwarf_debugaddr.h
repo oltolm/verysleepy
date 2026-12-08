@@ -72,11 +72,6 @@ struct Dwarf_Debug_Addr_Table_s {
     Dwarf_Unsigned da_addr_base;
     Dwarf_Half     da_version;
     Dwarf_Small    da_address_size;
-#if 0
-    /*  this is not really handled anywhere by any compiler
-        so we do not remember it. Must be zero. */
-    Dwarf_Small    da_segment_selector_size;
-#endif
 };
 
 #ifdef __cplusplus

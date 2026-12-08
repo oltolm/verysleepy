@@ -34,9 +34,6 @@
 #include <string.h> /* memcmp() memcpy() memset() strcmp() strlen() */
 #include <stdlib.h> /* calloc() free() */
 
-#if defined(_WIN32) && defined(HAVE_STDAFX_H)
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 
 #ifdef HAVE_STDINT_H
 #include <stdint.h> /* uintptr_t */
@@ -60,95 +57,6 @@
 #define MINIMUM_ADDRESS_SIZE 2
 #define MAXIMUM_ADDRESS_SIZE 8
 
-#if 0 /* dump rnglists context */
-#include "dwarf_rnglists.h" /* for debugging declaration */
-static void
-dumprnglists_context(Dwarf_Rnglists_Context *rnglists,
-    Dwarf_Unsigned count)
-{
-    Dwarf_Rnglists_Context prc = 0;
-    Dwarf_Unsigned i = 0;
-    printf("Rnglists_Context count: 0x%lu\n",(unsigned long)count);
-
-    for ( ; i < count; ++i) {
-        prc = rnglists[i];
-        printf("[%3lu] Rnglists_Context rc_index  : %lu\n",
-            (unsigned long)i,
-            (unsigned long)prc->rc_index);
-        printf("      hed offset  : %lu\n",
-            (unsigned long)prc->rc_header_offset);
-        printf("      rc_length : %lu\n",
-            (unsigned long)prc->rc_length);
-        printf("      Version: %u offset size: "
-            "%u address_size: %u \n",
-            prc->rc_version,prc->rc_offset_size,
-            prc->rc_address_size);
-        printf("      offset_entry count : %lu\n",
-            (unsigned long)prc->rc_offset_entry_count);
-        printf("      offsets offset_ : %lu\n",
-            (unsigned long)prc->rc_offsets_off_in_sect);
-    }
-}
-static void
-dumpcu_context_list( Dwarf_CU_Context first)
-{
-    Dwarf_CU_Context ctx = 0;
-    unsigned cc = 0;
-
-    for ( ctx = first; ctx  ; ctx = ctx->cc_next, ++cc) {
-        printf("[%3u] CU_Context rnglists_base     "
-            "      : 0x%lx\n",cc,
-            (unsigned long)ctx->cc_rnglists_base);
-        printf("     rnglists_base_contr_size: 0x%lx\n",
-            (unsigned long)ctx->cc_rnglists_base_contr_size);
-        printf("     rnglists_base_present   : 0x%lx\n",
-            (unsigned long)ctx->cc_rnglists_base_present);
-        printf("     rnglists_header_length_present: %lu\n",
-            (unsigned long)ctx->cc_rnglists_header_length_present);
-        printf("     ranges_base             : 0x%lx\n",
-            (unsigned long)ctx->cc_ranges_base);
-        printf("     ranges_base present     : 0x%lx\n",
-            (unsigned long)ctx->cc_ranges_base_present);
-    }
-}
-static void
-dump_rnglists_data(const char *msg,
-    Dwarf_Debug dbg,Dwarf_CU_Context cucon)
-{
-    printf("Debugging dump_rnglists_data %s\n",msg);
-    if (!dbg->de_debug_rnglists.dss_data) {
-        printf("No de_rnglists section\n");
-    }
-    if (!dbg->de_rnglists_context_count) {
-        printf("No de_rnglists contexts\n");
-    } else {
-        dumprnglists_context(dbg->de_rnglists_context,
-        dbg->de_rnglists_context_count);
-    }
-    if (dbg->de_info_reading.de_cu_context_list) {
-        if (cucon) {
-            dumpcu_context_list(cucon);
-        } else {
-            dumpcu_context_list(
-                dbg->de_info_reading.de_cu_context_list);
-        }
-    } else {
-        printf("No debug_info cu contexts\n");
-    }
-    if (dbg->de_types_reading.de_cu_context_list) {
-        if (cucon) {
-            dumpcu_context_list(cucon);
-        } else {
-            dumpcu_context_list(
-                dbg->de_types_reading.de_cu_context_list);
-        }
-    } else {
-        printf("No debug_types cu contexts\n");
-    }
-    fflush(stdout);
-
-}
-#endif
 
 static void assign_correct_unit_type(Dwarf_CU_Context cu_context);
 static int find_cu_die_base_fields(Dwarf_Debug dbg,
@@ -172,28 +80,6 @@ static int _dwarf_siblingof_internal(Dwarf_Debug dbg,
 
 static struct Dwarf_Sig8_s dwarfsig8zero;
 
-#if 0 /* dump_bytes */
-static void
-dump_bytes(char * msg,Dwarf_Small * start, long len)
-{
-    Dwarf_Small *end = start + len;
-    Dwarf_Small *cur = start;
-
-    printf("%s ",msg);
-    for (; cur < end; cur++) {
-        printf("%02x ", *cur);
-    }
-    printf("\n");
-}
-#endif /*0*/
-
-/*  New October 2011.  Enables client code to know if
-    it is a debug_info or debug_types context. */
-Dwarf_Bool
-dwarf_get_die_infotypes_flag(Dwarf_Die die)
-{
-    return die->di_is_info;
-}
 
 /*
     For a given Dwarf_Debug dbg, this function checks
@@ -250,41 +136,6 @@ _dwarf_find_CU_Context(Dwarf_Debug dbg,
         }
     }
     return NULL;
-}
-
-int
-dwarf_get_debugfission_for_die(Dwarf_Die die,
-    struct Dwarf_Debug_Fission_Per_CU_s *fission_out,
-    Dwarf_Error *error)
-{
-    Dwarf_CU_Context context = 0;
-    Dwarf_Debug dbg = 0;
-    struct Dwarf_Debug_Fission_Per_CU_s * percu = 0;
-
-    CHECK_DIE(die, DW_DLV_ERROR);
-    context = die->di_cu_context;
-    dbg = context->cc_dbg;
-    if (!_dwarf_file_has_debug_fission_index(dbg)) {
-        return DW_DLV_NO_ENTRY;
-    }
-
-    /*  Logic should work for DW4 and DW5. */
-    if (context->cc_unit_type == DW_UT_type||
-        context->cc_unit_type == DW_UT_split_type ) {
-        if (!_dwarf_file_has_debug_fission_tu_index(dbg)) {
-            return DW_DLV_NO_ENTRY;
-        }
-    } else if (context->cc_unit_type == DW_UT_split_compile) {
-        if (!_dwarf_file_has_debug_fission_cu_index(dbg)) {
-            return DW_DLV_NO_ENTRY;
-        }
-    } else { /* Fall through*/ }
-    percu = &context->cc_dwp_offsets;
-    if (!percu->pcu_type) {
-        return DW_DLV_NO_ENTRY;
-    }
-    *fission_out = *percu;
-    return DW_DLV_OK;
 }
 
 static Dwarf_Bool
@@ -1117,48 +968,6 @@ dwarf_next_cu_header_d(Dwarf_Debug dbg,
         next_cu_offset,
         header_cu_type,
         error);
-    return res;
-}
-int
-dwarf_next_cu_header_e(Dwarf_Debug dbg,
-    Dwarf_Bool is_info,
-    Dwarf_Die  * cu_die_out,
-    Dwarf_Unsigned * cu_header_length,
-    Dwarf_Half * version_stamp,
-    Dwarf_Unsigned * abbrev_offset,
-    Dwarf_Half * address_size,
-    Dwarf_Half * offset_size,
-    Dwarf_Half * extension_size,
-    Dwarf_Sig8 * signature,
-    Dwarf_Unsigned * typeoffset,
-    Dwarf_Unsigned * next_cu_offset,
-    Dwarf_Half * header_cu_type,
-    Dwarf_Error * error)
-{
-    Dwarf_Bool has_signature = FALSE;
-    int res = 0;
-
-    res = _dwarf_next_cu_header_internal(dbg,
-        is_info,
-        cu_die_out,
-        cu_header_length,
-        version_stamp,
-        abbrev_offset,
-        address_size,
-        offset_size,
-        extension_size,
-        signature,
-        &has_signature,
-        typeoffset,
-        next_cu_offset,
-        header_cu_type,
-        error);
-    if (! dbg->de_debug_addr_version) {
-        /*  To enable printing raw GNU extension .debug_addr */
-        dbg->de_debug_addr_version = (Dwarf_Half)*version_stamp;
-        dbg->de_debug_addr_offset_size = (Dwarf_Half)*offset_size;
-        dbg->de_debug_addr_address_size = (Dwarf_Half)*address_size;
-    }
     return res;
 }
 
@@ -2190,90 +1999,6 @@ _dwarf_next_cu_header_internal(Dwarf_Debug dbg,
     return DW_DLV_OK;
 }
 
-static int
-_dwarf_ptr_CU_offset(Dwarf_CU_Context cu_context,
-    Dwarf_Byte_Ptr di_ptr,
-    Dwarf_Bool is_info,
-    Dwarf_Off * cu_off)
-{
-    Dwarf_Debug dbg = cu_context->cc_dbg;
-    Dwarf_Small *dataptr = is_info? dbg->de_debug_info.dss_data:
-        dbg->de_debug_types.dss_data;
-    *cu_off = (di_ptr - dataptr);
-    return DW_DLV_OK;
-}
-#if 0 /* print_sib_offset() for debugging */
-/* Just for debug purposes */
-void print_sib_offset(Dwarf_Die sibling)
-{
-    Dwarf_Off sib_off;
-    Dwarf_Error error;
-    dwarf_dieoffset(sibling,&sib_off,&error);
-    fprintf(stderr," SIB OFF = 0x%" DW_PR_XZEROS DW_PR_DUx,sib_off);
-}
-void print_ptr_offset(Dwarf_CU_Context cu_context,
-    Dwarf_Byte_Ptr di_ptr)
-{
-    Dwarf_Off ptr_off;
-    _dwarf_ptr_CU_offset(cu_context,di_ptr,
-        di_ptr->di_is_info,&ptr_off);
-    fprintf(stderr," PTR OFF = 0x%" DW_PR_XZEROS DW_PR_DUx,ptr_off);
-}
-#endif /*0*/
-
-/*  Validate the sibling DIE. This only makes sense to call
-    if the sibling's DIEs have been travsersed and
-    dwarf_child() called on each,
-    so that the last DIE dwarf_child saw was the last.
-    Essentially ensuring that (after such traversal) that we
-    are in the same place a sibling attribute would identify.
-    In case we return DW_DLV_ERROR, the global offset of the last
-    DIE traversed by dwarf_child is returned through *offset
-
-    It is essentially guaranteed that  dbg->de_last_die
-    is a stale DIE pointer of a deallocated DIE when we get here.
-    It must not be used as a DIE pointer here,
-    just as a sort of anonymous pointer that we just check against
-    NULL.
-
-    There is a (subtle?) dependence on the fact that when we
-    call this the last dwarf_child() call would have been for
-    this sibling.
-    Meaning that this works in a depth-first
-    traversal even though there
-    is no stack of 'de_last_die' values.
-
-    The check for dbg->de_last_die just ensures sanity.
-
-    If one is switching between normal debug_frame and eh_frame
-    (traversing them in tandem, let us say) in a single
-    Dwarf_Debug this validator makes no sense.
-    It works if one processes a .debug_frame (entirely) and
-    then an eh_frame (or vice versa) though.
-    Use caution.
-*/
-int
-dwarf_validate_die_sibling(Dwarf_Die sibling,Dwarf_Off *offset)
-{
-    Dwarf_Debug dbg = 0;
-    Dwarf_Error *error = 0;
-    Dwarf_Debug_InfoTypes dis = 0;
-
-    CHECK_DIE(sibling, DW_DLV_ERROR);
-    dbg = sibling->di_cu_context->cc_dbg;
-    dis = sibling->di_is_info?
-        &dbg->de_info_reading: &dbg->de_types_reading;
-    *offset = 0;
-    if (dis->de_last_die && dis->de_last_di_ptr) {
-        if (sibling->di_debug_ptr == dis->de_last_di_ptr) {
-            return DW_DLV_OK;
-        }
-    }
-    /* Calculate global offset used for error reporting */
-    _dwarf_ptr_CU_offset(sibling->di_cu_context,
-        dis->de_last_di_ptr,sibling->di_is_info,offset);
-    return DW_DLV_ERROR;
-}
 
 /*  This function does two slightly different things
     depending on the input flag want_AT_sibling.  If
@@ -2638,23 +2363,6 @@ dwarf_siblingof_b(Dwarf_Debug dbg,
     }
     res = _dwarf_siblingof_internal(dbg,die,
         context, is_info,caller_ret_die,error);
-    return res;
-}
-
-int
-dwarf_siblingof_c(Dwarf_Die die,
-    Dwarf_Die * caller_ret_die, Dwarf_Error * error)
-{
-    int res = 0;
-    Dwarf_Debug dbg = 0;
-    Dwarf_Bool is_info = FALSE;
-
-    CHECK_DIE(die,DW_DLV_ERROR);
-    dbg =  die->di_cu_context->cc_dbg;
-    is_info =  die->di_cu_context->cc_is_info;
-    res = _dwarf_siblingof_internal(dbg,die,
-        die->di_cu_context, is_info,
-        caller_ret_die,error);
     return res;
 }
 
@@ -3301,150 +3009,4 @@ dwarf_offdie_b(Dwarf_Debug dbg,
     }
     *new_die = die;
     return DW_DLV_OK;
-}
-
-/*  New March 2016.
-    Lets one cross check the abbreviations section and
-    the DIE information presented  by dwarfdump -i -G -v. */
-int
-dwarf_die_abbrev_global_offset(Dwarf_Die die,
-    Dwarf_Off       * abbrev_goffset,
-    Dwarf_Unsigned  * abbrev_count,
-    Dwarf_Error*      error)
-{
-    Dwarf_Abbrev_List dal = 0;
-    Dwarf_Debug dbg = 0;
-
-    CHECK_DIE(die, DW_DLV_ERROR);
-    dbg = die->di_cu_context->cc_dbg;
-    dal = die->di_abbrev_list;
-    if (!dal) {
-        _dwarf_error(dbg,error,DW_DLE_DWARF_ABBREV_NULL);
-        return DW_DLV_ERROR;
-    }
-    *abbrev_goffset = dal->abl_goffset;
-    *abbrev_count = dal->abl_abbrev_count;
-    return DW_DLV_OK;
-}
-
-/*  New August 2018.
-    Because some real compressed sections
-    have .zdebug instead
-    of .debug as the leading characters.
-    actual_sec_name_out points to a static
-    string so so not free it. */
-int
-dwarf_get_real_section_name(Dwarf_Debug dbg,
-    const char  *std_section_name,
-    const char **actual_sec_name_out,
-    Dwarf_Small *marked_zcompressed, /* zdebug */
-    Dwarf_Small *marked_zlib_compressed, /* ZLIB string */
-    Dwarf_Small *marked_shf_compressed, /* SHF_COMPRESSED */
-    Dwarf_Unsigned *compressed_length,
-    Dwarf_Unsigned *uncompressed_length,
-    Dwarf_Error *error)
-{
-    unsigned i = 0;
-    char tbuf[100] = {0};
-    size_t std_sec_name_len = 0;
-
-    CHECK_DBG(dbg,error,"dwarf_get_real_section_name()");
-    if (!std_section_name || 0 == std_section_name[0]) {
-        _dwarf_error_string(dbg,error,DW_DLE_SECTION_NAME_BIG,
-            "DW_DLE_SECTION_NAME_BIG: Actually the "
-            "section name is empty, not big.");
-        return DW_DLV_ERROR;
-    }
-    std_sec_name_len = strlen(std_section_name);
-    /*  std_section_name never has the .dwo on the end,
-        so allow for that and allow one (arbitrarily) more. */
-    if ((std_sec_name_len + 5) < sizeof(tbuf)) {
-        _dwarf_safe_strcpy(tbuf,sizeof(tbuf),
-            std_section_name,std_sec_name_len);
-        _dwarf_safe_strcpy(tbuf+std_sec_name_len,
-            sizeof(tbuf)-std_sec_name_len,
-            ".dwo",4);
-    }
-    for (i=0; i < dbg->de_debug_sections_total_entries; i++) {
-        struct Dwarf_dbg_sect_s *sdata = &dbg->de_debug_sections[i];
-        struct Dwarf_Section_s *section = sdata->ds_secdata;
-        const char *std = section->dss_standard_name;
-
-        if (!strcmp(std,std_section_name) ||
-            !strcmp(std,tbuf)) {
-            const char *used = section->dss_name;
-            *actual_sec_name_out = used;
-            if (sdata->ds_have_zdebug) {
-                *marked_zcompressed = TRUE;
-            }
-            if (section->dss_ZLIB_compressed) {
-                *marked_zlib_compressed = TRUE;
-                if (uncompressed_length) {
-                    *uncompressed_length =
-                        section->dss_uncompressed_length;
-                }
-                if (compressed_length) {
-                    *compressed_length =
-                        section->dss_compressed_length;
-                }
-            }
-            if (section->dss_shf_compressed) {
-                *marked_shf_compressed = TRUE;
-                if (uncompressed_length) {
-                    *uncompressed_length =
-                        section->dss_uncompressed_length;
-                }
-                if (compressed_length) {
-                    *compressed_length =
-                        section->dss_compressed_length;
-                }
-            }
-            return DW_DLV_OK;
-        }
-    }
-    return DW_DLV_NO_ENTRY;
-}
-/*  This is useful when printing DIE data.
-    The string pointer returned must not be freed.
-    With non-elf objects it is possible the
-    string returned might be empty or NULL,
-    so callers should be prepared for that kind
-    of return. */
-int
-dwarf_get_die_section_name(Dwarf_Debug dbg,
-    Dwarf_Bool    is_info,
-    const char ** sec_name,
-    Dwarf_Error * error)
-{
-    struct Dwarf_Section_s *sec = 0;
-
-    CHECK_DBG(dbg,error,"dwarf_get_die_section_name()");
-    if (is_info) {
-        sec = &dbg->de_debug_info;
-    } else {
-        sec = &dbg->de_debug_types;
-    }
-    if (sec->dss_size == 0) {
-        /* We don't have such a  section at all. */
-        return DW_DLV_NO_ENTRY;
-    }
-    *sec_name = sec->dss_name;
-    return DW_DLV_OK;
-}
-
-/* This one assumes is_info not known to caller but a DIE is known. */
-int
-dwarf_get_die_section_name_b(Dwarf_Die die,
-    const char ** sec_name,
-    Dwarf_Error * error)
-{
-    Dwarf_CU_Context context = 0;
-    Dwarf_Bool is_info = 0;
-    Dwarf_Debug dbg = 0;
-
-    CHECK_DIE(die, DW_DLV_ERROR);
-    context = die->di_cu_context;
-    dbg = context->cc_dbg;
-    is_info = context->cc_is_info;
-    return dwarf_get_die_section_name(dbg,is_info,sec_name,error);
 }

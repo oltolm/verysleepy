@@ -648,29 +648,6 @@ int dwarfstring_append_printf_i(dwarfstring *data,
     return res;
 }
 
-#if 0 /* Unused trimleadingzeros */
-/*  Counts hex chars. divide by two to get bytes from input
-    integer. */
-static unsigned
-trimleadingzeros(char *ptr,size_t digits,unsigned keepcount)
-{
-    char *cp = ptr;
-    size_t leadzeroscount = 0;
-    size_t trimoff = 0;
-
-    for (; *cp; ++cp) {
-        if (*cp == '0') {
-            leadzeroscount++;
-            continue;
-        }
-    }
-    trimoff = keepcount - digits;
-    if (trimoff&1) {
-        trimoff--;
-    }
-    return trimoff;
-}
-#endif /*0*/
 
 /*  With gcc version 5.4.0 20160609  a version using
     const char *formatp instead of format[next]

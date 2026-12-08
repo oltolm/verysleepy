@@ -42,9 +42,6 @@
 #include <stdlib.h> /* calloc() free() */
 #include <stdio.h> /* debugging */
 
-#if defined(_WIN32) && defined(HAVE_STDAFX_H)
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 
 #include "dwarf.h"
 #include "libdwarf.h"

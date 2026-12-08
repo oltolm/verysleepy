@@ -35,9 +35,6 @@
 #include <string.h> /* memset() strcmp() strncmp() strlen() */
 #include <stdio.h> /* debugging */
 
-#if defined(_WIN32) && defined(HAVE_STDAFX_H)
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 
 #include "dwarf.h"
 #include "libdwarf.h"
@@ -57,9 +54,6 @@
 
 #ifdef HAVE_ZLIB_H
 #include "miniz.h"
-#endif
-#ifdef HAVE_ZSTD_H
-#include "zstd.h"
 #endif
 
 #ifndef ELFCOMPRESS_ZLIB
@@ -94,73 +88,6 @@
 #endif
 
 /*#define DWARF_DEBUG_LOAD */
-#ifdef DWARF_DEBUG_LOAD
-static const char * _dwarf_pref_name(enum Dwarf_Sec_Alloc_Pref pref)
-{
-    switch(pref) {
-    case Dwarf_Alloc_Malloc) {
-        return "Dwarf_Alloc_Malloc";
-    case Dwarf_Alloc_Mmap){
-        return "Dwarf_Alloc_Mmap";
-    case Dwarf_Alloc_None){
-        return "Dwarf_Alloc_None";
-    }
-    return "Unknown. Error";
-}
-
-static void dump_load_data(const char *msg,
-    Dwarf_Section sec,
-    int line,
-    const char *file)
-{
-    printf("Section Load of %s %s line %d file %s\n",
-        sec->dss_name,msg,line,_dwarf_basename(file));
-    printf("  preference      : %s\n",_dwarf_pref_name(
-        sec->dss_load_preference));
-    printf("  data            : %p\n",(void *)sec->dss_data);
-    printf("  Actual load     : %s\n",_dwarf_pref_name(
-        sec->dss_actual_load_type));
-    printf("  secsize         : %lu\n",
-        (unsigned long)sec->dss_size);
-    printf("  did_decompress  : %u\n",sec->dss_did_decompress);
-    printf("  mmap_len        : %lu\n",
-        (unsigned long)sec->dss_computed_mmap_len);
-    printf("  mmap_offset     : %lu\n",
-        (unsigned long)sec->dss_computed_mmap_offset);
-    printf("  mmap_data       : %p\n",
-        (void *)sec->dss_mmap_realarea);
-}
-
-static void
-validate_section_load_data(const char *msg,
-    Dwarf_Section sec,
-    int line,
-    const char *file)
-{
-    enum Dwarf_Sec_Alloc_Pref pref = sec->dss_actual_load_type;
-    Dwarf_Unsigned mmap_len = sec->dss_computed_mmap_len;
-
-    dump_load_data(msg,sec,line,file);
-    switch(pref) {
-    case Dwarf_Alloc_Malloc: {
-    } break;
-    case Dwarf_Alloc_Mmap: {
-        if (!mmap_len) {
-            printf("FAIL load data mmap\n");
-            /* debugging only */
-            exit(1);
-        }
-    } break;
-    case Dwarf_Alloc_None: {
-    } break;
-    default:
-        dump_load_data(msg,sec,line,file);
-        printf("FAIL load data mmap\n");
-        /* debugging only */
-        exit(1);
-    } /* end switch */
-}
-#endif /* DWARF_DEBUG_LOAD  */
 
 /* This static is copied to the dbg on dbg init
    so that the static need not be referenced at
@@ -171,25 +98,6 @@ validate_section_load_data(const char *msg,
 */
 static Dwarf_Small _dwarf_assume_string_in_bounds;
 static Dwarf_Small _dwarf_apply_relocs = 1;
-
-/*  Call this after calling dwarf_init but before doing anything else.
-    It applies to all objects, not just the current object.  */
-int
-dwarf_set_reloc_application(int apply)
-{
-    int oldval = _dwarf_apply_relocs;
-    _dwarf_apply_relocs = (Dwarf_Small)apply;
-    return oldval;
-}
-
-int
-dwarf_set_stringcheck(int newval)
-{
-    int oldval = _dwarf_assume_string_in_bounds;
-
-    _dwarf_assume_string_in_bounds = (Dwarf_Small)newval;
-    return oldval;
-}
 
 /*  Unifies the basic duplicate/empty testing and section
     data setting to one place. */
@@ -252,32 +160,6 @@ add_relx_data_to_secdata( struct Dwarf_Section_s *secdata,
     secdata->dss_is_rela = (char)is_rela;
 }
 
-#if 0 /* dump_bytes */
-static void
-dump_bytes(const char *msg,Dwarf_Small * start, long len)
-{
-    Dwarf_Small *end = start + len;
-    Dwarf_Small *cur = start;
-
-    printf("dump_bytes: %s ",msg);
-    for (; cur < end; cur++) {
-        printf("%02x",*cur);
-    }
-    printf("\n");
-}
-
-static int
-all_sig8_bits_zero(Dwarf_Sig8 *val)
-{
-    unsigned u = 0;
-    for ( ; u < sizeof(*val); ++u) {
-        if (val->signature[u] != 0) {
-            return FALSE;
-        }
-    }
-    return TRUE;
-}
-#endif /*0*/
 
 static int
 is_section_name_known_already(Dwarf_Debug dbg, const char *scn_name)
@@ -764,19 +646,11 @@ _dwarf_setup(Dwarf_Debug dbg, Dwarf_Error * error)
     obj = dbg->de_obj_file;
     endianness = obj->ai_methods->om_get_byte_order(obj->ai_object);
     /* Then adjust any changes we need. */
-#ifdef WORDS_BIGENDIAN
-    dbg->de_big_endian_object = 1;
-    if (endianness == DW_END_little) {
-        dbg->de_big_endian_object = 0;
-        dbg->de_copy_word = _dwarf_memcpy_swap_bytes;
-    }
-#else /* little endian */
     dbg->de_big_endian_object = 0;
     if (endianness == DW_END_big ) {
         dbg->de_big_endian_object = 1;
         dbg->de_copy_word = _dwarf_memcpy_swap_bytes;
     }
-#endif /* !WORDS_BIGENDIAN */
 
     /*  The following de_length_size is Not Too Significant.
         Only used one calculation, and an approximate one
@@ -904,12 +778,6 @@ _dwarf_setup(Dwarf_Debug dbg, Dwarf_Error * error)
 
             res = is_section_name_known_already(dbg,scn_name);
             if (res == DW_DLV_OK) {
-#if 0 /* Removed check for section duplication */
-                /* DUPLICATE */
-                DWARF_DBG_ERROR(dbg, DW_DLE_SECTION_DUPLICATION,
-                    DW_DLV_ERROR);
-                /* Metrowerks does this nonsense */
-#endif
                 continue;
             }
             if (res == DW_DLV_ERROR) {
@@ -1105,10 +973,6 @@ free_all_of_one_debug(Dwarf_Debug dbg)
         dwarf_dealloc_xu_header(dbg->de_tu_hashindex_data);
         dbg->de_tu_hashindex_data = 0;
     }
-    if (dbg->de_printf_callback_null_device_handle) {
-        fclose(dbg->de_printf_callback_null_device_handle);
-        dbg->de_printf_callback_null_device_handle = 0;
-    }
     freecontextlist(dbg,&dbg->de_info_reading);
     freecontextlist(dbg,&dbg->de_types_reading);
     _dwarf_malloc_section_free(&dbg->de_debug_info);
@@ -1145,10 +1009,6 @@ free_all_of_one_debug(Dwarf_Debug dbg)
 
     _dwarf_dealloc_rnglists_context(dbg);
     _dwarf_dealloc_loclists_context(dbg);
-    if (dbg->de_printf_callback.dp_buffer &&
-        !dbg->de_printf_callback.dp_buffer_user_provided ) {
-        free(dbg->de_printf_callback.dp_buffer);
-    }
     _dwarf_destroy_group_map(dbg);
     if (dbg->de_tied_data.td_tied_search) {
         dwarf_tdestroy(dbg->de_tied_data.td_tied_search,
@@ -1319,81 +1179,6 @@ dwarf_object_finish(Dwarf_Debug dbg)
 
 #if defined(HAVE_ZLIB)
 
-#if 0 /* Dropping heuristic check. Not reliable. */
-static int
-check_uncompr_inflation(Dwarf_Debug dbg,
-    Dwarf_Error *error,
-    Dwarf_Unsigned uncompressed_len,
-    Dwarf_Unsigned srclen,
-    Dwarf_Unsigned max_inflated_len,
-    const char *libname)
-{
-    char buf[100];
-
-    buf[0] = 0;
-    if (srclen > 50)  {
-        /*  If srclen not super tiny lets check the following. */
-        if (uncompressed_len < (srclen/2)) {
-            dwarfstring m;
-
-            dwarfstring_constructor_static(&m,buf,sizeof(buf));
-            dwarfstring_append_printf_s(&m,
-            /*  Violates the approximate invariant about
-                compression not actually inflating. */
-                "DW_DLE_ZLIB_UNCOMPRESS_ERROR:"
-                " The %s compressed section  is"
-                "absurdly small. Corrupt dwarf",(char *)libname);
-            _dwarf_error_string(dbg, error,
-                DW_DLE_ZLIB_UNCOMPRESS_ERROR,
-                dwarfstring_string(&m));
-            dwarfstring_destructor(&m);
-            return DW_DLV_ERROR;
-        }
-    }
-    if (max_inflated_len < srclen) {
-        /*  The calculation overflowed or compression
-            inflated the data. */
-        dwarfstring m;
-
-        dwarfstring_constructor_static(&m,buf,sizeof(buf));
-        dwarfstring_append_printf_s(&m,
-            /*  Violates the approximate invariant about
-                compression not actually inflating. */
-            "DW_DLE_ZLIB_UNCOMPRESS_ERROR:"
-            " The %s compressed section  is"
-            " absurdly large so arithmentic overflow."
-            " So corrupt dwarf",(char *)libname);
-        _dwarf_error_string(dbg, error,
-            DW_DLE_ZLIB_UNCOMPRESS_ERROR,
-            dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
-        return DW_DLV_ERROR;
-    }
-    if (uncompressed_len > max_inflated_len) {
-        dwarfstring m;
-
-        dwarfstring_constructor_static(&m,buf,sizeof(buf));
-        /*  This has happened to a specific
-            set of gcc options, though we have no
-            test case with this issue. */
-        dwarfstring_append_printf_s(&m,
-            "DW_DLE_ZLIB_UNCOMPRESS_ERROR"
-            " The %s compressed section ",(char *)libname);
-        dwarfstring_append_printf_u(&m,
-            "(length %u)",srclen);
-        dwarfstring_append_printf_u(&m,
-            " uncompresses to %u bytes which seems"
-            " absurdly large given the input section.",
-            uncompressed_len);
-        _dwarf_error_string(dbg, error,
-            DW_DLE_ZLIB_UNCOMPRESS_ERROR,
-            dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
-        return DW_DLV_ERROR;
-    }
-    return DW_DLV_OK;
-}
-#endif /* 0 */
 
 /*  case 1:
     The input stream is assumed to contain
@@ -1417,13 +1202,6 @@ check_uncompr_inflation(Dwarf_Debug dbg,
 
     */
 
-#if 0 /* Dropping heuristic check. Not reliable. */
-/*  ALLOWED_ZLIB_INFLATION is a heuristic, not necessarily right.
-    The test case klingler2/compresseddebug.amd64 actually
-    inflates about 8 times.  */
-#define ALLOWED_ZLIB_INFLATION 32
-#define ALLOWED_ZSTD_INFLATION 32
-#endif /* 0 */
 
 static int
 do_decompress(Dwarf_Debug dbg,
@@ -1512,44 +1290,6 @@ do_decompress(Dwarf_Debug dbg,
             " The compressed section is not properly formatted");
         return DW_DLV_ERROR;
     }
-#if 0 /* Dropping heuristic check. Not reliable. */
-    /*  The heuristics are unreliable. Turned off now  */
-    if (!zstdcompress) {
-        /*  According to zlib.net zlib essentially never expands
-            the data when compressing.  There is no statement
-            about  any effective limit in the compression factor
-            though we, here, assume  such a limit to check
-            for sanity in the object file.
-            These tests are heuristics.  */
-        int res = 0;
-        Dwarf_Unsigned max_inflated_len =
-            srclen*ALLOWED_ZLIB_INFLATION;
-
-        res = check_uncompr_inflation(dbg,
-            error, uncompressed_len, srclen,max_inflated_len,
-            "zlib");
-        if (res != DW_DLV_OK) {
-            return res;
-        }
-    }
-    if (zstdcompress) {
-        /*  According to zlib.net zlib essentially never expands
-            the data when compressing.  There is no statement
-            about  any effective limit in the compression factor
-            though we, here, assume  such a limit to check
-            for sanity in the object file.
-            These tests are heuristics.  */
-        int res = 0;
-        Dwarf_Unsigned max_inflated_len =
-            srclen*ALLOWED_ZSTD_INFLATION;
-        res = check_uncompr_inflation(dbg,
-            error, uncompressed_len, srclen,max_inflated_len,
-            "zstd");
-        if (res != DW_DLV_OK) {
-            return res;
-        }
-    }
-#endif /* 0 */
     if ((src +srclen) > endsection) {
         _dwarf_error_string(dbg, error,
             DW_DLE_ZLIB_SECTION_SHORT,
@@ -1589,25 +1329,12 @@ do_decompress(Dwarf_Debug dbg,
         }
     }
     if (zstdcompress) {
-#ifdef HAVE_ZSTD
-        size_t zsize =
-            ZSTD_decompress(dest,destlen,src,srclen);
-        if (zsize != destlen) {
-            free(dest);
-            _dwarf_error_string(dbg, error,
-                DW_DLE_ZLIB_DATA_ERROR,
-                "DW_DLE_ZLIB_DATA_ERROR"
-                " The zstd ZSTD_decompress() failed.");
-            return DW_DLV_ERROR;
-        }
-#else
         free(dest);
         _dwarf_error_string(dbg, error,
             DW_DLE_ZLIB_DATA_ERROR,
             "DW_DLE_ZLIB_DATA_ERROR"
             " zstd-compressed sections are not supported.");
         return DW_DLV_ERROR;
-#endif
     }
     /* Z_OK */
     _dwarf_malloc_section_free(section);
@@ -1660,16 +1387,6 @@ _dwarf_load_section(Dwarf_Debug dbg,
         and its like sections have no data but do have a size.
         That is never true of DWARF sections  */
     data_len = section->dss_size;
-#ifdef HAVE_FULL_MMAP
-    if (o->ai_methods->om_load_section_a) {
-        res = o->ai_methods->om_load_section_a(o->ai_object,
-            section->dss_index,
-            &finaltype,
-            &data_ptr, &data_len,
-            &mmap_real_area,&mmap_offset,&mmap_len,
-            &errc);
-    } else
-#endif /* HAVE_FULL_MMAP */
     {
         if (o->ai_methods->om_load_section) {
             res = o->ai_methods->om_load_section(o->ai_object,
@@ -1690,15 +1407,6 @@ _dwarf_load_section(Dwarf_Debug dbg,
     if (res == DW_DLV_ERROR) {
         DWARF_DBG_ERROR(dbg, errc, DW_DLV_ERROR);
     }
-#if 0 /* Not changing error, to disruptive of regression tests. */
-Hold off on this, keep old error for the moment
-    if (res == DW_DLV_ERROR) {
-        _dwarf_error_string(dbg, error,
-            errc," Error in attempting to load section into"
-            " memory, possibly corrupt DWARF.");
-        return res;
-    }
-#endif
     if (res == DW_DLV_NO_ENTRY) {
         /*  Gets this for section->dss_index 0.
             Which by ELF definition is a section index
@@ -1771,313 +1479,4 @@ Hold off on this, keep old error for the moment
         DWARF_DBG_ERROR(dbg, errc, DW_DLV_ERROR);
     }
     return res;
-}
-
-/* This is a hack so clients can verify offsets.
-   Added (without so many sections to report)  April 2005
-   so that debugger can detect broken offsets
-   (which happened in an IRIX  -64 executable larger than 2GB
-    using MIPSpro 7.3.1.3 compilers. A couple .debug_pubnames
-    offsets were wrong.).
-*/
-/*  Now with sections new to DWARF5 */
-int
-dwarf_get_section_max_offsets_d(Dwarf_Debug dbg,
-    Dwarf_Unsigned * debug_info_size,
-    Dwarf_Unsigned * debug_abbrev_size,
-    Dwarf_Unsigned * debug_line_size,
-    Dwarf_Unsigned * debug_loc_size,
-    Dwarf_Unsigned * debug_aranges_size,
-    Dwarf_Unsigned * debug_macinfo_size,
-    Dwarf_Unsigned * debug_pubnames_size,
-    Dwarf_Unsigned * debug_str_size,
-    Dwarf_Unsigned * debug_frame_size,
-    Dwarf_Unsigned * debug_ranges_size,
-    Dwarf_Unsigned * debug_typenames_size,
-    Dwarf_Unsigned * debug_types_size,
-    Dwarf_Unsigned * debug_macro_size,
-    Dwarf_Unsigned * debug_str_offsets_size,
-    Dwarf_Unsigned * debug_sup_size,
-    Dwarf_Unsigned * debug_cu_index_size,
-    Dwarf_Unsigned * debug_tu_index_size,
-    Dwarf_Unsigned * debug_names_size,
-    Dwarf_Unsigned * debug_loclists_size,
-    Dwarf_Unsigned * debug_rnglists_size)
-{
-    if (IS_INVALID_DBG(dbg)) {
-        return DW_DLV_NO_ENTRY;
-    }
-    if (debug_info_size) {
-        *debug_info_size = dbg->de_debug_info.dss_size;
-    }
-    if (debug_abbrev_size) {
-        *debug_abbrev_size = dbg->de_debug_abbrev.dss_size;
-    }
-    if (debug_line_size) {
-        *debug_line_size = dbg->de_debug_line.dss_size;
-    }
-    if (debug_loc_size) {
-        *debug_loc_size = dbg->de_debug_loc.dss_size;
-    }
-    if (debug_aranges_size) {
-        *debug_aranges_size = dbg->de_debug_aranges.dss_size;
-    }
-    if (debug_macinfo_size) {
-        *debug_macinfo_size = dbg->de_debug_macinfo.dss_size;
-    }
-    if (debug_pubnames_size) {
-        *debug_pubnames_size = dbg->de_debug_pubnames.dss_size;
-    }
-    if (debug_str_size) {
-        *debug_str_size = dbg->de_debug_str.dss_size;
-    }
-    if (debug_frame_size) {
-        *debug_frame_size = dbg->de_debug_frame.dss_size;
-    }
-    if (debug_ranges_size) {
-        *debug_ranges_size = dbg->de_debug_ranges.dss_size;
-    }
-    if (debug_typenames_size) {
-        *debug_typenames_size = dbg->de_debug_typenames.dss_size;
-    }
-    if (debug_types_size) {
-        *debug_types_size = dbg->de_debug_types.dss_size;
-    }
-    if (debug_macro_size) {
-        *debug_macro_size = dbg->de_debug_macro.dss_size;
-    }
-    if (debug_str_offsets_size) {
-        *debug_str_offsets_size = dbg->de_debug_str_offsets.dss_size;
-    }
-    if (debug_sup_size) {
-        *debug_sup_size = dbg->de_debug_sup.dss_size;
-    }
-    if (debug_cu_index_size) {
-        *debug_cu_index_size = dbg->de_debug_cu_index.dss_size;
-    }
-    if (debug_tu_index_size) {
-        *debug_tu_index_size = dbg->de_debug_tu_index.dss_size;
-    }
-    if (debug_names_size) {
-        *debug_names_size = dbg->de_debug_names.dss_size;
-    }
-    if (debug_loclists_size) {
-        *debug_loclists_size = dbg->de_debug_loclists.dss_size;
-    }
-    if (debug_rnglists_size) {
-        *debug_rnglists_size = dbg->de_debug_rnglists.dss_size;
-    }
-    return DW_DLV_OK;
-}
-
-const struct Dwarf_Obj_Access_Section_a_s zerodoas;
-/*  Given a section name, get its size and address */
-int
-dwarf_get_section_info_by_name(Dwarf_Debug dbg,
-    const char *section_name,
-    Dwarf_Addr *section_addr,
-    Dwarf_Unsigned *section_size,
-    Dwarf_Error * error)
-{
-    return dwarf_get_section_info_by_name_a(dbg,
-        section_name,
-        section_addr,
-        section_size,
-        0,0,
-        error);
-}
-int
-dwarf_get_section_info_by_name_a(Dwarf_Debug dbg,
-    const char *section_name,
-    Dwarf_Addr *section_addr,
-    Dwarf_Unsigned *section_size,
-    Dwarf_Unsigned *section_flags,
-    Dwarf_Unsigned *section_offset,
-    Dwarf_Error * error)
-{
-    struct Dwarf_Obj_Access_Interface_a_s * obj = 0;
-    Dwarf_Unsigned section_count = 0;
-    Dwarf_Unsigned section_index = 0;
-    struct Dwarf_Obj_Access_Section_a_s doas;
-
-    CHECK_DBG(dbg,error,"dwarf_get_section_info_by_name_a()");
-    if (section_addr) {
-        *section_addr = 0;
-    }
-    if (section_size) {
-        *section_size = 0;
-    }
-    if (section_flags) {
-        *section_flags = 0;
-    }
-    if (section_offset) {
-        *section_offset = 0;
-    }
-    if (!section_name) {
-        _dwarf_error_string(dbg,error,DW_DLE_DBG_NULL,
-            "DW_DLE_DBG_NULL: null section_name pointer "
-            "passed to "
-            "dwarf_get_section_info_by_name_a");
-        return DW_DLV_ERROR;
-    }
-    if (!section_name[0]) {
-        return DW_DLV_NO_ENTRY;
-    }
-    obj = dbg->de_obj_file;
-    if (!obj) {
-        return DW_DLV_NO_ENTRY;
-    }
-    section_count = obj->ai_methods->
-        om_get_section_count(obj->ai_object);
-
-    /*  We can skip index 0 when considering ELF files, but not other
-        object types. */
-    for (section_index = 0; section_index < section_count;
-        ++section_index) {
-        int errnum = 0;
-        int res = 0;
-
-        doas = zerodoas;
-        res = obj->ai_methods->
-            om_get_section_info(obj->ai_object,
-            section_index, &doas, &errnum);
-        if (res == DW_DLV_ERROR) {
-            DWARF_DBG_ERROR(dbg, errnum, DW_DLV_ERROR);
-        }
-        if (res == DW_DLV_NO_ENTRY) {
-            /* This should be impossible */
-            continue;
-        }
-        if (!strcmp(section_name,doas.as_name)) {
-            if (section_addr) {
-                *section_addr = doas.as_addr;
-            }
-            if (section_size) {
-                *section_size = doas.as_size;
-            }
-            if (section_flags) {
-                *section_flags = doas.as_flags;
-            }
-            if (section_offset) {
-                *section_offset = doas.as_offset;
-            }
-            return DW_DLV_OK;
-        }
-    }
-    return DW_DLV_NO_ENTRY;
-}
-
-/*  Given a section index, get its size and address */
-int
-dwarf_get_section_info_by_index(Dwarf_Debug dbg,
-    int section_index,
-    const char **section_name,
-    Dwarf_Addr *section_addr,
-    Dwarf_Unsigned *section_size,
-    Dwarf_Error * error)
-{
-    return dwarf_get_section_info_by_index_a(dbg,
-        section_index,
-        section_name,
-        section_addr,
-        section_size,
-        0,0,
-        error);
-}
-int
-dwarf_get_section_info_by_index_a(Dwarf_Debug dbg,
-    int section_index,
-    const char **section_name,
-    Dwarf_Addr *section_addr,
-    Dwarf_Unsigned *section_size,
-    Dwarf_Unsigned *section_flags,
-    Dwarf_Unsigned *section_offset,
-    Dwarf_Error * error)
-{
-    Dwarf_Unsigned sectioncount = 0;
-    CHECK_DBG(dbg,error,"dwarf_get_section_info_by_index_a()");
-
-    sectioncount = dwarf_get_section_count(dbg);
-
-    if (section_addr) {
-        *section_addr = 0;
-    }
-    if (section_size) {
-        *section_size = 0;
-    }
-    if (section_name) {
-        *section_name = 0;
-    }
-    if (section_flags) {
-        *section_flags = 0;
-    }
-    if (section_offset) {
-        *section_offset = 0;
-    }
-    if (section_index < 0) {
-        return DW_DLV_NO_ENTRY;
-    }
-    /* Check if we have a valid section index */
-    if ((Dwarf_Unsigned)section_index < sectioncount){
-        int res = 0;
-        int err = 0;
-        struct Dwarf_Obj_Access_Section_a_s doas;
-        struct Dwarf_Obj_Access_Interface_a_s * obj =
-            dbg->de_obj_file;
-        if (NULL == obj) {
-            return DW_DLV_NO_ENTRY;
-        }
-        res = obj->ai_methods->om_get_section_info(obj->ai_object,
-            section_index, &doas, &err);
-        if (res == DW_DLV_ERROR){
-            DWARF_DBG_ERROR(dbg, err, DW_DLV_ERROR);
-        }
-
-        if (section_addr) {
-            *section_addr = doas.as_addr;
-        }
-        if (section_size) {
-            *section_size = doas.as_size;
-        }
-        if (section_name) {
-            *section_name = doas.as_name;
-        }
-        if (section_flags) {
-            *section_flags = doas.as_flags;
-        }
-        if (section_offset) {
-            *section_offset = doas.as_offset;
-        }
-        return DW_DLV_OK;
-    }
-    return DW_DLV_NO_ENTRY;
-}
-
-/*  Get section count */
-Dwarf_Unsigned
-dwarf_get_section_count(Dwarf_Debug dbg)
-{
-    struct Dwarf_Obj_Access_Interface_a_s * obj = 0;
-
-    if (IS_INVALID_DBG(dbg)) {
-        return 0;
-    }
-    obj = dbg->de_obj_file;
-    if (!obj) {
-        /*  -1  */
-        return 0;
-    }
-    return obj->ai_methods->om_get_section_count(obj->ai_object);
-}
-
-Dwarf_Cmdline_Options dwarf_cmdline_options = {
-    FALSE /* Use quiet mode by default. */
-};
-
-/*  Lets libdwarf reflect a command line option, so we can get details
-    of some errors printed using libdwarf-internal information. */
-void
-dwarf_record_cmdline_options(Dwarf_Cmdline_Options options)
-{
-    dwarf_cmdline_options = options;
 }

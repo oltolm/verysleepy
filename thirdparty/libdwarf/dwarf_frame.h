@@ -137,49 +137,6 @@ struct Dwarf_Frame_Instr_Head_s {
     Dwarf_Unsigned     fh_array_count;
 };
 
-#if 0 /* delete Dwarf_Reg_Rule_s */
-/*
-    struct Dwarf_Reg_Rule_s denotes the rule for a register in
-    a row of the frame table.
-    In other words, it is one element of the table.
-*/
-struct Dwarf_Reg_Rule_s {
-    /*  Is a flag indicating whether the rule includes the offset
-        field, ie whether the ru_soffset field is valid or not.
-        Applies only if DW_EXPR_OFFSET or DW_EXPR_VAL_OFFSET.
-        It is important, since reg+offset (offset of 0)
-        is different from
-        just 'register' since the former means 'read memory at address
-        given by the sum of register contents plus offset to get the
-        value'. whereas the latter
-        means 'the value is in the register'.
-    */
-    Dwarf_Sbyte ru_is_offset;
-
-    /*  This has to do with evaluating register
-        instructions, not with printing frame instruction.
-        DW_EXPR_OFFSET         0 ( DWARF2)
-        DW_EXPR_VAL_OFFSET     1 (dwarf2/3)
-        DW_EXPR_EXPRESSION     2 (dwarf2/3)
-        DW_EXPR_VAL_EXPRESSION 3 (dwarf2/3)
-        DW_EXPR_ARGS_SIZE  4     (GNU)
-    */
-    Dwarf_Sbyte ru_value_type;
-
-    /*  Register involved in this rule, real or non-real-register.
-        ru_value_type is DW_EXPR_OFFSET or DW_EXPR_VAL_OFFSET.
-    */
-    Dwarf_Unsigned ru_register;
-
-    /*  Offset to add to register, if indicated by ru_is_offset.
-        ru_value_type is DW_EXPR_OFFSET */
-    Dwarf_Signed ru_offset;
-    Dwarf_Unsigned ru_args_size; /* DW_CFA_GNU_args_size */
-    /*  If ru_value_type is DW_EXPR_EXPRESSION
-        or DW_EXPR_VAL_EXPRESSION this is filled in. */
-    Dwarf_Block    ru_block;
-};
-#endif /* obsolete */
 /*
     Dwarf_Frame_s contains a row of the frame table.
     It is a wrapper of the public Frame Table
@@ -372,62 +329,12 @@ struct Dwarf_Fde_s {
     Dwarf_Bool     fd_fde_owns_cie;
 };
 
-int
-_dwarf_validate_register_numbers(Dwarf_Debug dbg,Dwarf_Error *error);
-
-int
-_dwarf_frame_address_offsets(Dwarf_Debug dbg, Dwarf_Addr ** addrlist,
-    Dwarf_Off ** offsetlist,
-    Dwarf_Signed * returncount,
-    Dwarf_Error * err);
-
-int
-_dwarf_get_fde_list_internal(Dwarf_Debug dbg,
-    Dwarf_Cie ** cie_data,
-    Dwarf_Signed * cie_element_count,
-    Dwarf_Fde ** fde_data,
-    Dwarf_Signed * fde_element_count,
-    Dwarf_Small * section_ptr,
-    Dwarf_Unsigned section_index,
-    Dwarf_Unsigned section_length,
-    Dwarf_Unsigned cie_id_value,
-    int use_gnu_cie_calc,  /* If non-zero,
-    this is gcc eh_frame. */
-    Dwarf_Error * error);
-
 struct Dwarf_Allreg_Args_s {
     void                    *aa_user_data;
     Dwarf_Debug              aa_dbg;
     dwarf_iterate_fde_callback_function_type aa_callback;
     Dwarf_Frame              aa_frameregtable; /* pointer */
-#if 0
-    struct Dwarf_Reg_Rule_s *aa_localregtab;
-    struct Dwarf_Reg_Rule_s *aa_cfa_reg;
-    Dwarf_Regtable3         *aa_regtab3;
-#endif
 };
-
-enum Dwarf_augmentation_type
-_dwarf_get_augmentation_type(Dwarf_Debug dbg,
-    Dwarf_Small *augmentation_string,
-    int is_gcc_eh_frame);
-int _dwarf_fde_section_offset(Dwarf_Debug /*dbg*/,
-    Dwarf_Fde         /*in_fde*/,
-    Dwarf_Off *       /*fde_off*/,
-    Dwarf_Off *       /*cie_off*/,
-    Dwarf_Error *     /*err*/);
-int _dwarf_cie_section_offset(Dwarf_Debug /*dbg*/,
-    Dwarf_Cie     /*in_cie*/,
-    Dwarf_Off *   /*cie_off */,
-    Dwarf_Error * /*err*/);
-
-int _dwarf_get_return_address_reg(Dwarf_Small *frame_ptr,
-    int version,
-    Dwarf_Debug dbg,
-    Dwarf_Byte_Ptr section_end,
-    unsigned long *size,
-    Dwarf_Unsigned *return_address_register,
-    Dwarf_Error *error);
 
 /*  Temporary recording of crucial cie/fde prefix data.
     Vastly simplifies some argument lists.  */
@@ -457,76 +364,7 @@ struct cie_fde_prefix_s {
     Dwarf_Unsigned cf_section_length;
 };
 
-int _dwarf_read_cie_fde_prefix(Dwarf_Debug dbg,
-    Dwarf_Small *frame_ptr_in,
-    Dwarf_Small *section_ptr_in,
-    Dwarf_Unsigned section_index_in,
-    Dwarf_Unsigned section_length_in,
-    struct cie_fde_prefix_s *prefix_out,
-    Dwarf_Error *error);
-
-int _dwarf_create_fde_from_after_start(Dwarf_Debug dbg,
-    struct cie_fde_prefix_s *  prefix,
-    Dwarf_Small *section_pointer,
-    Dwarf_Unsigned section_length,
-    Dwarf_Small *frame_ptr,
-    Dwarf_Small *section_ptr_end,
-    int use_gnu_cie_calc,
-    Dwarf_Cie  cie_ptr_in,
-    Dwarf_Half address_size_in,
-    Dwarf_Fde *fde_ptr_out,
-    Dwarf_Error *error);
-
-int _dwarf_create_cie_from_after_start(Dwarf_Debug dbg,
-    struct cie_fde_prefix_s *prefix,
-    Dwarf_Small* section_pointer,
-    Dwarf_Small* frame_ptr,
-    Dwarf_Small *section_ptr_end,
-    Dwarf_Unsigned cie_count,
-    int use_gnu_cie_calc,
-    Dwarf_Cie *cie_ptr_out,
-        Dwarf_Error *error);
-int
-_dwarf_exec_frame_instr(Dwarf_Bool make_instr,
-    Dwarf_Bool search_pc,
-    Dwarf_Addr search_pc_val,
-    Dwarf_Addr initial_loc,
-    Dwarf_Small * start_instr_ptr,
-    Dwarf_Small * final_instr_ptr,
-    Dwarf_Frame table,
-    Dwarf_Cie cie,
-    Dwarf_Debug dbg,
-    Dwarf_Unsigned reg_num_of_cfa,
-    Dwarf_Bool * has_more_rows,
-    Dwarf_Addr * subsequent_pc,
-    Dwarf_Frame_Instr_Head *ret_frame_instr_head,
-    Dwarf_Unsigned * returned_frame_instr_count,
-    struct Dwarf_Allreg_Args_s *iterator_data,
-    Dwarf_Error *error);
-#if 0
-void _dwarf_rule_copy(Dwarf_Debug dbg,
-    Dwarf_Frame      fde_frame_table,
-    Dwarf_Regtable3 *reg_table,
-    Dwarf_Unsigned   reg_rule_count,
-    Dwarf_Addr      *row_pc_out);
-#endif
-void _dwarf_init_reg_rules_dw3(struct Dwarf_Regtable_Entry3_s *base,
-    Dwarf_Unsigned first, Dwarf_Unsigned last,
-    Dwarf_Unsigned initial_value);
-int _dwarf_initialize_frame_table(Dwarf_Debug dbg,
-    struct Dwarf_Frame_s *fde_frame_table,
-    Dwarf_Unsigned table_real_data_size,
-    struct Dwarf_Regtable3_s *regtab_in,
-    Dwarf_Error * error);
 void _dwarf_empty_frame_table(struct Dwarf_Frame_s *fde_frame);
-int _dwarf_get_fde_info_for_a_pc_row(Dwarf_Fde fde,
-    Dwarf_Addr pc_requested,
-    Dwarf_Frame table,
-    Dwarf_Unsigned cfa_reg_col_num,
-    Dwarf_Bool * has_more_rows,
-    Dwarf_Addr * subsequent_pc,
-    struct Dwarf_Allreg_Args_s *iterator_data,
-    Dwarf_Error * error);
 
 /*  Simply assumes error is a Dwarf_Error * in its context */
 #define FDE_NULL_CHECKS_AND_SET_DBG(fde,dbg )          \

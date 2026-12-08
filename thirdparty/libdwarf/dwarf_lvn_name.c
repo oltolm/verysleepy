@@ -34,9 +34,6 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <stddef.h> /* NULL size_t */
 #include <stdio.h> /* debugging printf */
 
-#if defined(_WIN32) && defined(HAVE_STDAFX_H)
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 
 #include "dwarf.h"
 #include "libdwarf.h"
@@ -120,67 +117,4 @@ dwarf_lvn_name_direct(Dwarf_Unsigned dw_lv_lang,
         return DW_DLV_OK;
     }
     return DW_DLV_NO_ENTRY;
-}
-
-/*  Never returns DW_DLV_ERROR
-    On success returns a language version name
-    such as "C++11" and a language version scheme
-*/
-int
-dwarf_lvn_name(Dwarf_Die dw_die,
-    const char **dw_ret_name,
-    const char **dw_ret_version_scheme)
-{
-    Dwarf_CU_Context cucon = 0;
-
-    if (!dw_die || !dw_die->di_cu_context) {
-        return DW_DLV_NO_ENTRY;
-    }
-    cucon = dw_die->di_cu_context;
-    if (!cucon->cc_have_language_version) {
-
-        return DW_DLV_NO_ENTRY;
-    }
-    if (!cucon->cc_language_version_name) {
-        return DW_DLV_NO_ENTRY;
-    }
-    if (dw_ret_name) {
-        *dw_ret_name = cucon->cc_language_version_name;
-    }
-    if (dw_ret_version_scheme) {
-        *dw_ret_version_scheme = cucon->cc_language_version_scheme;
-    }
-    return DW_DLV_OK;
-}
-
-int
-dwarf_lvn_table_entry(Dwarf_Unsigned dw_lvn_index,
-    Dwarf_Unsigned *dw_lvn_language_name,
-    Dwarf_Unsigned *dw_lvn_language_version,
-    const char     **dw_lvn_language_version_scheme,
-    const char     **dw_lvn_language_version_name)
-{
-    Dwarf_LVN lvn = 0;
-    if (dw_lvn_index >= lvn_indexmax) {
-        return DW_DLV_NO_ENTRY;
-    }
-    lvn = &_dwarf_lvn_data[dw_lvn_index];
-    if (dw_lvn_language_name) {
-        *dw_lvn_language_name  = lvn->lvn_lang;
-    }
-    if (dw_lvn_language_version) {
-        *dw_lvn_language_version  = lvn->lvn_version;
-    }
-    if (dw_lvn_language_version_name) {
-        *dw_lvn_language_version_name  = lvn->lvn_version_name;
-    }
-    if (dw_lvn_language_version_scheme) {
-        int lowerbound = 0;
-        const char *verscheme = 0;
-        dwarf_language_version_data(lvn->lvn_lang,
-            &lowerbound,
-            &verscheme);
-        *dw_lvn_language_version_scheme = verscheme;
-    }
-    return DW_DLV_OK;
 }

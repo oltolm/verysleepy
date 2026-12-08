@@ -36,9 +36,6 @@
 #include <string.h> /* memset() strlen() */
 #include <stdio.h> /*  for debugging */
 
-#if defined(_WIN32) && defined(HAVE_STDAFX_H)
-#include "stdafx.h"
-#endif /* HAVE_STDAFX_H */
 
 #include "dwarf.h"
 #include "libdwarf.h"
@@ -66,237 +63,7 @@
     source-length.  */
 typedef void (*endian_funcp_type)(void *, const void *,unsigned long);
 
-const char *
-dwarf_package_version(void)
-{
-    return PACKAGE_VERSION;
-}
 
-const char *
-_dwarf_basename(const char *full)
-{
-    const char *cp = full;
-    unsigned slashat = 0;
-    unsigned charnum = 0;
-
-    if (!cp) {
-        return "null-filepath";
-    }
-    for ( ; *cp; ++cp,++charnum) {
-        if (*cp == '/') {
-            slashat=charnum;
-        }
-    }
-    if (slashat) {
-        ++slashat; /* skip showing /(slash)  */
-    }
-    return (full+slashat);
-}
-#ifdef DEBUG_PRIMARY_DBG
-/*  These functions are helpers in printing data while
-    debugging problems.
-    In normal use these are not compiled or used.
-    Created November 2024. */
-void
-_dwarf_print_is_primary(const char *msg,
-    Dwarf_Debug p,
-    int line,
-    const char *filepath)
-{
-    const char *basen = 0;
-    basen = _dwarf_basename(filepath);
-    if (DBG_IS_SECONDARY(p)) {
-        printf("%s SECONDARY dbg 0x%lx line %d %s\n",msg,
-            (unsigned long)p,
-            line,
-            basen);
-        fflush(stdout);
-        return;
-    }
-    if (DBG_IS_PRIMARY(p)) {
-        printf("%s PRIMARY dbg 0x%lx line %d %s\n",msg,
-            (unsigned long)p,
-            line,
-            basen);
-        fflush(stdout);
-        return;
-    }
-    printf("%s Error in primary/secondary. %s. "
-        "Unknown dbg 0x%lx line %d %s\n",
-        msg,p?"":"null dbg passed in",
-        (unsigned long)p,line,basen);
-    fflush(stdout);
-}
-void
-_dwarf_dump_prim_sec(const char *msg,Dwarf_Debug p, int line,
-    const char *filepath)
-{
-    const char *basen = 0;
-    basen = _dwarf_basename(filepath);
-    printf("%s Print Primary/Secondary data from line %d %s",
-        msg,line,basen);
-    _dwarf_print_is_primary(msg,p,line,filepath);
-    printf("  dbg.............: 0x%lx\n",
-        (unsigned long)p);
-    printf("  de_dbg..........: 0x%lx\n",
-        (unsigned long)p->de_dbg);
-    printf("  de_primary_dbg..: 0x%lx\n",
-        (unsigned long)p->de_primary_dbg);
-    printf("  de_secondary_dbg: 0x%lx\n",
-        (unsigned long)p->de_secondary_dbg);
-    printf("  de_errors_dbg ..: 0x%lx\n",
-        (unsigned long)p->de_errors_dbg);
-    printf("  td_tied_object..: 0x%lx\n",
-        (unsigned long)p->de_tied_data.td_tied_object);
-    fflush(stdout);
-}
-void
-_dwarf_dump_optional_fields(const char *msg,
-    Dwarf_CU_Context context,
-    int line,
-    const char *filepath)
-{
-    const char *basen = 0;
-    Dwarf_Debug dbg = 0;
-
-    basen = _dwarf_basename(filepath);
-    printf("%s Optional Fields line %d %s\n",
-        msg,line,basen);
-    if (!context) {
-        printf(" ERROR: context not passed in \n");
-        fflush(stdout);
-        return;
-    }
-    dbg = context->cc_dbg;
-    _dwarf_print_is_primary("  For Inheritance and more",
-        dbg,line,filepath);
-    printf("  cc_signature_present.......: %d \n",
-        context->cc_signature_present);
-    _dwarf_dumpsig("   signature", &context->cc_signature,line);
-    printf("  cc_low_pc_present..........: %d 0x%lx\n",
-        context->cc_low_pc_present,
-        (unsigned long)context->cc_low_pc);
-    printf("  cc_base_address_present....: %d 0x%lx\n",
-        context->cc_base_address_present,
-        (unsigned long)context->cc_base_address);
-    printf("  cc_dwo_name_present........: %d %s\n",
-        context->cc_dwo_name_present,
-        context->cc_dwo_name?context->cc_dwo_name:
-        "no-dwo-name-");
-    /* useful? */
-    printf("  cc_at_strx_present.........: %d\n",
-        context->cc_at_strx_present);
-    /* useful? */
-    printf("  cc_cu_die_offset_present...: %d \n",
-        context->cc_cu_die_offset_present);
-    printf("  cc_addr_base_offset_present: %d 0x%lx\n",
-        context->cc_addr_base_offset_present,
-        (unsigned long)context->cc_addr_base_offset);
-    printf("  cc_line_base_present.......: %d 0x%lx\n",
-        context->cc_line_base_present,
-        (unsigned long)context->cc_line_base);
-    printf("  cc_loclists_base_present...: %d 0x%lx\n",
-        context->cc_loclists_base_present,
-        (unsigned long)context->cc_loclists_base);
-    /* useful? */
-    printf("  cc_loclists_header_length_present: %d\n",
-        context->cc_loclists_header_length_present);
-    printf("  cc_str_offsets_array_offset_present: %d 0x%lx\n",
-        context->cc_str_offsets_array_offset_present,
-        (unsigned long)context->cc_str_offsets_array_offset);
-    /* useful? */
-    printf("  cc_str_offsets_tab_present.: %d \n",
-        context->cc_str_offsets_tab_present);
-    printf("  cc_macro_base_present......: %d 0x%lx\n",
-        context->cc_macro_base_present,
-        (unsigned long)context->cc_macro_base_present);
-    /* useful? */
-    printf("  cc_macro_header_length_present: %d\n",
-        context->cc_macro_header_length_present);
-    printf("  cc_ranges_base_present.....: %d 0x%lx\n",
-        context->cc_ranges_base_present,
-        (unsigned long)context->cc_ranges_base);
-    printf("  cc_rnglists_base_present...: %d 0x%lx\n",
-        context->cc_rnglists_base_present,
-        (unsigned long)context->cc_rnglists_base);
-    /* useful? */
-    printf("  cc_rnglists_header_length_present: %d\n",
-        context->cc_rnglists_header_length_present);
-    fflush(stdout);
-}
-
-#endif /* DEBUG_PRIMARY_DBG */
-
-#if 0 /* dump_bytes */
-static void
-dump_bytes(char * msg,Dwarf_Small * start, long len)
-{
-    Dwarf_Small *end = start + len;
-    Dwarf_Small *cur = start;
-
-    printf("%s ",msg);
-    for (; cur < end; cur++) {
-        printf("%02x ", *cur);
-    }
-    printf("\n");
-}
-#endif /*0*/
-#if 0 /* dump_ab_list */
-static void
-dump_ab_list(const char *prefix,const char *msg,
-    unsigned long hash_num,
-    Dwarf_Abbrev_List entry_base, int line)
-{
-    Dwarf_Abbrev_List listent = 0;
-    Dwarf_Abbrev_List nextlistent = 0;
-    printf("%s  abb dump %s hashnum %lu line %d\n",prefix,msg,
-        hash_num,line);
-
-    listent = entry_base;
-    for ( ; listent; listent = nextlistent) {
-        printf("%s ptr %p code %lu ",
-            prefix,
-            (void *)listent,
-            (unsigned long)listent->abl_code);
-        printf(" tag %u  has child %u \n",
-            listent->abl_tag,listent->abl_has_child);
-        printf("%s abbrev count %lu impl-ct %lu \n",
-            prefix,
-            (unsigned long)listent->abl_abbrev_count,
-            (unsigned long)listent->abl_implicit_const_count);
-        nextlistent = listent->abl_next;
-        printf("%s  next %p \n",prefix,(void *)nextlistent);
-    }
-}
-static void dump_hash_table(char *msg,
-    Dwarf_Hash_Table tab, int line)
-{
-    static char buf[200];
-    unsigned long i = 0;
-    printf("debugging: hash tab: %s ptr %p line %d\n",
-        msg,(void *)tab,line);
-    printf("  entryct: %lu  abbrevct: %lu highestused: %lu\n",
-        tab->tb_table_entry_count,
-        tab->tb_total_abbrev_count,
-        tab->tb_highest_used_entry);
-
-    for (i = 0; i < tab->tb_table_entry_count; ++i) {
-        sprintf(buf,sizeof(buf),
-            "Tab entry %lu:",i); /* Only for debug */
-        dump_ab_list("    ",buf,i,tab->tb_entries[i],__LINE__);
-    }
-    printf("   ---end hash tab---\n");
-}
-#endif
-
-endian_funcp_type
-dwarf_get_endian_copy_function(Dwarf_Debug dbg)
-{
-    if (dbg) {
-        return dbg->de_copy_word;
-    }
-    return 0;
-}
 
 Dwarf_Bool
 _dwarf_file_has_debug_fission_cu_index(Dwarf_Debug dbg)
@@ -317,19 +84,6 @@ _dwarf_file_has_debug_fission_tu_index(Dwarf_Debug dbg)
     }
     if (dbg->de_tu_hashindex_data ) {
         return TRUE;
-    }
-    return FALSE;
-}
-
-Dwarf_Bool
-_dwarf_file_has_debug_fission_index(Dwarf_Debug dbg)
-{
-    if (IS_INVALID_DBG(dbg)) {
-        return FALSE;
-    }
-    if (dbg->de_cu_hashindex_data ||
-        dbg->de_tu_hashindex_data) {
-        return 1;
     }
     return FALSE;
 }
@@ -903,9 +657,6 @@ _dwarf_get_abbrev_for_code(Dwarf_CU_Context context,
         hash_table_base->tb_table_entry_count =
             HT_DEFAULT_TABLE_SIZE;
         hash_table_base->tb_total_abbrev_count= 0;
-#ifdef TESTINGHASHTAB
-printf("debugging: initial size %u\n",HT_DEFAULT_TABLE_SIZE);
-#endif
         hash_table_base->tb_entries =
             (Dwarf_Abbrev_List *)
             calloc(hash_table_base->tb_table_entry_count,
@@ -936,10 +687,6 @@ printf("debugging: initial size %u\n",HT_DEFAULT_TABLE_SIZE);
             is normally very quick. */
         newht->tb_table_entry_count =
             hash_table_base->tb_table_entry_count * HT_MULTIPLE;
-#ifdef TESTINGHASHTAB
-        printf("debugging: Resize size to %lu\n",
-            (unsigned long)newht->tb_table_entry_count);
-#endif
         newht->tb_total_abbrev_count = 0;
         newht->tb_entries =
             (Dwarf_Abbrev_List *)
@@ -1379,9 +1126,6 @@ void
 _dwarf_free_abbrev_hash_table_contents(Dwarf_Hash_Table hash_table,
     Dwarf_Bool keep_abbrev_list)
 {
-#ifdef TESTINGHASHTAB
-    Dwarf_Unsigned max_refs = 0;
-#endif
     /*  A Hash Table is an array with tb_table_entry_count
         struct Dwarf_Hash_Table_Entry_s entries in the array. */
     unsigned long hashnum = 0;
@@ -1401,19 +1145,11 @@ _dwarf_free_abbrev_hash_table_contents(Dwarf_Hash_Table hash_table,
             Dwarf_Abbrev_List nextabbrev = 0;
             Dwarf_Abbrev_List abbrev =
                 hash_table->tb_entries[hashnum];
-#ifdef TESTINGHASHTAB
-            unsigned listcount = 0;
-#endif
 
             if (!abbrev) {
                 continue;
             }
             for (; abbrev; abbrev = nextabbrev) {
-#ifdef TESTINGHASHTAB
-                if (abbrev->abl_reference_count > max_refs) {
-                    max_refs = abbrev->abl_reference_count;
-                }
-#endif
                 free(abbrev->abl_attr);
                 abbrev->abl_attr = 0;
                 free(abbrev->abl_form);
@@ -1425,19 +1161,9 @@ _dwarf_free_abbrev_hash_table_contents(Dwarf_Hash_Table hash_table,
                 /*  dealloc single list entry */
                 free(abbrev);
                 abbrev = 0;
-#ifdef TESTINGHASHTAB
-                ++listcount;
-#endif
             }
-#ifdef TESTINGHASHTAB
-printf("debugging: hashnum %lu listcount %u\n",hashnum,listcount);
-#endif
         }
     }
-#ifdef TESTINGHASHTAB
-printf("debugging: max ref count of any abbrev %lu, \n",
-(unsigned long)max_refs);
-#endif
     /* Frees all the pointers at once: an array. */
     free(hash_table->tb_entries);
     hash_table->tb_entries = 0;
@@ -1468,168 +1194,6 @@ _dwarf_get_address_size(Dwarf_Debug dbg, Dwarf_Die die)
     return addrsize;
 }
 
-struct  Dwarf_Printf_Callback_Info_s
-dwarf_register_printf_callback( Dwarf_Debug dbg,
-    struct  Dwarf_Printf_Callback_Info_s * newvalues)
-{
-    struct  Dwarf_Printf_Callback_Info_s oldval =
-        dbg->de_printf_callback;
-
-    if (!newvalues) {
-        return oldval;
-    }
-    if ( newvalues->dp_buffer_user_provided) {
-        if ( oldval.dp_buffer_user_provided) {
-            /* User continues to control the buffer. */
-            dbg->de_printf_callback = *newvalues;
-        }else {
-            /*  Switch from our control of buffer to user
-                control.  */
-            free(oldval.dp_buffer);
-            oldval.dp_buffer = 0;
-            dbg->de_printf_callback = *newvalues;
-        }
-    } else if (oldval.dp_buffer_user_provided){
-        /* Switch from user control to our control */
-        dbg->de_printf_callback = *newvalues;
-        dbg->de_printf_callback.dp_buffer_len = 0;
-        dbg->de_printf_callback.dp_buffer= 0;
-    } else {
-        /* User does not control the buffer. */
-        dbg->de_printf_callback = *newvalues;
-        dbg->de_printf_callback.dp_buffer_len =
-            oldval.dp_buffer_len;
-        dbg->de_printf_callback.dp_buffer =
-            oldval.dp_buffer;
-    }
-    return oldval;
-}
-
-/* No varargs required */
-void
-_dwarf_printf(Dwarf_Debug dbg,
-    const char * data)
-{
-    struct Dwarf_Printf_Callback_Info_s *bufdata =
-        &dbg->de_printf_callback;
-
-    dwarf_printf_callback_function_type func = bufdata->dp_fptr;
-    if (!func) {
-        return;
-    }
-    func(bufdata->dp_user_pointer,data);
-    return;
-}
-
-static int
-inthissection(struct Dwarf_Section_s *sec,Dwarf_Small *ptr)
-{
-    if (!sec->dss_data) {
-        return FALSE;
-    }
-    if (ptr < sec->dss_data ) {
-        return FALSE;
-    }
-    if (ptr >= (sec->dss_data + sec->dss_size) ) {
-        return FALSE;
-    }
-    return TRUE;
-}
-
-#define FINDSEC(m_s,m_p,n,st,l,e)    \
-do {                                 \
-    if (inthissection((m_s),(m_p))) { \
-        *(n) = (m_s)->dss_name;      \
-        *(st)= (m_s)->dss_data;      \
-        *(l) = (m_s)->dss_size;      \
-        *(e) = (m_s)->dss_data + (m_s)->dss_size; \
-        return DW_DLV_OK;            \
-    }                                \
-} while (0)
-
-/* So we can know a section end even when we do not
-    have the section info apriori  It's only
-    needed for a subset of sections. */
-int
-_dwarf_what_section_are_we(Dwarf_Debug dbg,
-    Dwarf_Small    *  our_pointer,
-    const char     ** section_name_out,
-    Dwarf_Small    ** sec_start_ptr_out,
-    Dwarf_Unsigned *  sec_len_out,
-    Dwarf_Small    ** sec_end_ptr_out)
-{
-    FINDSEC(&dbg->de_debug_info,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_loc,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_loclists,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_rnglists,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_addr,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_line,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_aranges,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_macro,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_ranges,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_str_offsets,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_addr,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_pubtypes,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_gdbindex,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_abbrev,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_cu_index,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_tu_index,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_line_str,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_types,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_sup,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_frame,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_debug_frame_eh_gnu,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_gnu_debuglink,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    FINDSEC(&dbg->de_note_gnu_buildid,
-        our_pointer, section_name_out,
-        sec_start_ptr_out, sec_len_out, sec_end_ptr_out);
-    return DW_DLV_NO_ENTRY;
-}
-
 /*  New late April 2020.
     All the crucial macros will surely
     need  to use wrapper code to ensure we do not leak
@@ -1650,34 +1214,6 @@ _dwarf_read_unaligned_ck_wrapper(Dwarf_Debug dbg,
     return DW_DLV_OK;
 }
 
-int
-_dwarf_read_area_length_ck_wrapper(Dwarf_Debug dbg,
-    Dwarf_Unsigned *out_value,
-    Dwarf_Small   **readfrom,
-    int            *length_size_out,
-    int            *exten_size_out,
-    Dwarf_Unsigned  sectionlength,
-    Dwarf_Small    *endsection,
-    Dwarf_Error    *error)
-{
-    Dwarf_Small *ptr = *readfrom;
-    Dwarf_Unsigned length = 0;
-    int length_size = 0;
-    int exten_size = 0;
-
-    /*  This verifies the lenght itself can be read,
-        callers must verify the length is appropriate. */
-    READ_AREA_LENGTH_CK(dbg,length,Dwarf_Unsigned,
-        ptr,length_size,exten_size,
-        error,
-        sectionlength,endsection);
-    /*  It is up to callers to check the length etc. */
-    *readfrom = ptr;
-    *out_value = length;
-    *length_size_out = length_size;
-    *exten_size_out = exten_size;
-    return DW_DLV_OK;
-}
 /*  New March 2020 */
 /*  We need to increment startptr for the caller
     in these wrappers so the caller passes in

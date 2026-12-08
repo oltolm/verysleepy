@@ -223,21 +223,6 @@ struct Dwarf_Loc_Head_c_s {
     Dwarf_Small    * ll_end_data_area;
 };
 
-int _dwarf_fill_in_locdesc_op_c(Dwarf_Debug dbg,
-    Dwarf_Unsigned locdesc_index,
-    Dwarf_Loc_Head_c loc_head,
-    Dwarf_Block_c * loc_block,
-    Dwarf_Half address_size,
-    Dwarf_Half offset_size,
-    Dwarf_Half version_stamp,
-    Dwarf_Addr lowpc,
-    Dwarf_Addr highpc,
-    Dwarf_Half lle_op,
-    Dwarf_Error * error);
-
-int _dwarf_loc_block_sanity_check(Dwarf_Debug dbg,
-    Dwarf_Block_c *loc_block,Dwarf_Error*error);
-
 int _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
     Dwarf_Bool temporary,
     Dwarf_Unsigned contextnum,
@@ -250,39 +235,6 @@ int _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
     Dwarf_Error *error);
 
 void _dwarf_loclists_head_destructor(void *l);
-
-int _dwarf_loclists_fill_in_lle_head(Dwarf_Debug dbg,
-    Dwarf_Attribute attr,
-    Dwarf_Half theform,
-    Dwarf_Unsigned attr_val,
-    Dwarf_Loc_Head_c llhead,
-    Dwarf_Error *error);
-
-int _dwarf_loclists_expression_build(Dwarf_Debug dbg,
-    Dwarf_Attribute attr,
-    Dwarf_Loc_Head_c* llhead,
-    Dwarf_Error *error);
-
-int _dwarf_read_loc_expr_op(Dwarf_Debug dbg,
-    Dwarf_Block_c * loc_block,
-    /* Caller: Start numbering at 0. */
-    Dwarf_Signed opnumber,
-
-    /* 2 for DWARF 2 etc. */
-    Dwarf_Half version_stamp,
-    Dwarf_Half offset_size, /* 4 or 8 */
-    Dwarf_Half address_size, /* 2,4, 8  */
-    Dwarf_Signed startoffset_in, /* offset in block,
-        not section offset */
-    Dwarf_Small *section_end,
-
-    /* nextoffset_out so caller knows next entry startoffset */
-    Dwarf_Unsigned *nextoffset_out,
-
-    /*  The values picked up. */
-    Dwarf_Loc_Expr_Op curr_loc,
-    Dwarf_Error * error);
-void _dwarf_free_loclists_head_content(Dwarf_Loc_Head_c head);
 
 #ifdef __cplusplus
 }

@@ -180,10 +180,6 @@ read_sword_de(Dwarf_Small **lp,
     These can be ignored unless one is printing.
     And are ignored if NULL passed as the pointer.
 
-    err_count_out may be NULL, in which case we
-    make no attempt to count checking-type errors.
-    Checking-type errors do not stop us, we just report them.
-
     See dw-linetableheader.txt for the ordering of text fields
     across the various dwarf versions. The code
     follows this ordering closely.
@@ -201,8 +197,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
     Dwarf_Line_Context  line_context,
     Dwarf_Small ** bogus_bytes_ptr,
     Dwarf_Unsigned *bogus_bytes,
-    Dwarf_Error * err,
-    int *err_count_out)
+    Dwarf_Error * err)
 {
     Dwarf_Small *line_ptr = data_start;
     Dwarf_Small *starting_line_ptr = data_start;
@@ -384,12 +379,6 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
 
         int operand_ck_fail = TRUE;
         if (line_context->lc_std_op_count > tab_count) {
-            _dwarf_print_header_issue(dbg,
-                "Too many standard operands in linetable header: ",
-                data_start,
-                line_context->lc_std_op_count,
-                0,0,0,
-                err_count_out);
             check_count = tab_count;
         }
         if ((line_context->lc_opcode_length_table + check_count) >=
@@ -412,13 +401,6 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                 line_context->lc_opcode_length_table,
                 check_count,&entrynum,&tabv,&linetabv);
             if (mismatch) {
-                if (err_count_out) {
-                    _dwarf_print_header_issue(dbg,
-                        "standard-operands did not match, checked",
-                        data_start,
-                        check_count,
-                        entrynum,tabv,linetabv,err_count_out);
-                }
                 if (check_count >
                     sizeof(dwarf_arm_standard_opcode_operand_count)) {
                     check_count =
@@ -430,26 +412,8 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                     sizeof(dwarf_arm_standard_opcode_operand_count),
                     line_context->lc_opcode_length_table,
                     check_count,&entrynum,&tabv,&linetabv);
-                if (!mismatch && err_count_out) {
-                    _dwarf_print_header_issue(dbg,
-                        "arm (incorrect) operands in use: ",
-                        data_start,
-                        check_count,
-                        entrynum,tabv,linetabv,err_count_out);
-                }
             }
             if (!mismatch) {
-                if (version == 2) {
-                    if (line_context->lc_std_op_count ==
-                        STANDARD_OPERAND_COUNT_DWARF3) {
-                        _dwarf_print_header_issue(dbg,
-                            "standard DWARF3 operands matched,"
-                            " but is DWARF2 linetable: count",
-                            data_start,
-                            check_count,
-                            0,0,0, err_count_out);
-                    }
-                }
                 operand_ck_fail = FALSE;
             }
         }
@@ -1367,8 +1331,7 @@ read_line_table_program(Dwarf_Debug dbg,
     Dwarf_Bool dolines,
     Dwarf_Bool is_single_table,
     Dwarf_Bool is_actuals_table,
-    Dwarf_Error *error,
-    int *err_count_out)
+    Dwarf_Error *error)
 {
     Dwarf_Unsigned i = 0;
     Dwarf_File_Entry cur_file_entry = 0;
@@ -1412,7 +1375,6 @@ read_line_table_program(Dwarf_Debug dbg,
     Dwarf_Bool is_addr_set = FALSE;
 
     (void)orig_line_ptr;
-    (void)err_count_out;
     /*  Initialize the one state machine variable that depends on the
         prefix.  */
     _dwarf_set_line_table_regs_default_values(&regs,
@@ -1424,18 +1386,6 @@ read_line_table_program(Dwarf_Debug dbg,
         int type = 0;
         Dwarf_Small opcode = 0;
 
-#ifdef PRINTING_DETAILS
-        {
-        dwarfstring m9a;
-        dwarfstring_constructor(&m9a);
-        dwarfstring_append_printf_u(&m9a,
-            " [0x%06" DW_PR_DSx "] ",
-            /*  ptrdiff_t generated but not named */
-            (line_ptr - section_start));
-        _dwarf_printf(dbg,dwarfstring_string(&m9a));
-        dwarfstring_destructor(&m9a);
-        }
-#endif /* PRINTING_DETAILS */
         opcode = *(Dwarf_Small *) line_ptr;
         line_ptr++;
         /* 'type' is the output */
@@ -1446,20 +1396,6 @@ read_line_table_program(Dwarf_Debug dbg,
         if (type == LOP_DISCARD) {
             int oc = 0;
             int opcnt = line_context->lc_opcode_length_table[opcode];
-#ifdef PRINTING_DETAILS
-            {
-            dwarfstring m9b;
-            dwarfstring_constructor(&m9b);
-            dwarfstring_append_printf_i(&m9b,
-                "*** DWARF CHECK: DISCARD standard opcode %d ",
-                opcode);
-            dwarfstring_append_printf_i(&m9b,
-                "with %d operands: not understood.", opcnt);
-            _dwarf_printf(dbg,dwarfstring_string(&m9b));
-            *err_count_out += 1;
-            dwarfstring_destructor(&m9b);
-            }
-#endif /* PRINTING_DETAILS */
             for (oc = 0; oc < opcnt; oc++) {
                 int ocres = 0;
                 /*  Read and discard operands we don't
@@ -1481,33 +1417,13 @@ read_line_table_program(Dwarf_Debug dbg,
                     return DW_DLV_ERROR;
                 }
 
-#ifdef PRINTING_DETAILS
-                {
-                dwarfstring m9e;
-                dwarfstring_constructor(&m9e);
-                dwarfstring_append_printf_u(&m9e,
-                    " %" DW_PR_DUu,
-                    utmp2);
-                dwarfstring_append_printf_u(&m9e,
-                    " (0x%" DW_PR_XZEROS DW_PR_DUx ")",
-                    utmp2);
-                _dwarf_printf(dbg,dwarfstring_string(&m9e));
-                dwarfstring_destructor(&m9e);
-                }
-#endif /* PRINTING_DETAILS */
             }
-#ifdef PRINTING_DETAILS
-            _dwarf_printf(dbg,"***\n");
-#endif /* PRINTING_DETAILS */
         } else if (type == LOP_SPECIAL) {
             /*  This op code is a special op in the object, no matter
                 that it might fall into the standard op range in this
                 compile. That is, these are special opcodes between
                 opcode_base and MAX_LINE_OP_CODE.  (including
                 opcode_base and MAX_LINE_OP_CODE) */
-#ifdef PRINTING_DETAILS
-            unsigned origop = opcode;
-#endif /* PRINTING_DETAILS */
             Dwarf_Unsigned operation_advance = 0;
 
             opcode = opcode - line_context->lc_opcode_base;
@@ -1553,24 +1469,6 @@ read_line_table_program(Dwarf_Debug dbg,
                 }
                 return DW_DLV_ERROR;
             }
-#ifdef PRINTING_DETAILS
-            {
-            dwarfstring ma;
-            dwarfstring mb;
-
-            dwarfstring_constructor(&ma);
-            dwarfstring_constructor(&mb);
-            dwarfstring_append_printf_u(&mb,"Specialop %3u", origop);
-            _dwarf_printf(dbg,dwarfstring_string(&ma));
-            dwarfstring_destructor(&ma);
-            print_line_detail(dbg,dwarfstring_string(&mb),
-                (int)opcode,(unsigned)(line_count+1),
-                &regs,is_single_table,
-                is_actuals_table);
-            dwarfstring_destructor(&mb);
-            dwarfstring_destructor(&ma);
-            }
-#endif /* PRINTING_DETAILS */
 
             if (dolines) {
                 curr_line =
@@ -1636,22 +1534,11 @@ read_line_table_program(Dwarf_Debug dbg,
             regs.lr_prologue_end = FALSE;
             regs.lr_epilogue_begin = FALSE;
             regs.lr_discriminator = 0;
-#ifdef PRINTING_DETAILS
-#endif /* PRINTING_DETAILS */
         } else if (type == LOP_STANDARD) {
-#ifdef PRINTING_DETAILS
-            dwarfstring mb;
-#endif /* PRINTING_DETAILS */
 
             switch (opcode) {
             case DW_LNS_copy:{
 
-#ifdef PRINTING_DETAILS
-                print_line_detail(dbg,"DW_LNS_copy",
-                    opcode,(unsigned int)line_count+1,
-                    &regs,is_single_table,
-                    is_actuals_table);
-#endif /* PRINTING_DETAILS */
                 if (dolines) {
                     curr_line = (Dwarf_Line) _dwarf_get_alloc(dbg,
                         DW_DLA_LINE, 1);
@@ -1733,17 +1620,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     return DW_DLV_ERROR;
                 }
 
-#ifdef PRINTING_DETAILS
-                dwarfstring_constructor(&mb);
-                dwarfstring_append_printf_i(&mb,
-                    "DW_LNS_advance_pc val %" DW_PR_DSd,
-                    utmp2);
-                dwarfstring_append_printf_u(&mb,
-                    " 0x%" DW_PR_XZEROS DW_PR_DUx "\n",
-                    utmp2);
-                _dwarf_printf(dbg,dwarfstring_string(&mb));
-                dwarfstring_destructor(&mb);
-#endif /* PRINTING_DETAILS */
                 leb128_num = utmp2;
                 regs.lr_address = regs.lr_address +
                     line_context->lc_minimum_instruction_length *
@@ -1766,17 +1642,6 @@ read_line_table_program(Dwarf_Debug dbg,
                 }
                 advance_line = (Dwarf_Signed) stmp;
 
-#ifdef PRINTING_DETAILS
-                dwarfstring_constructor(&mb);
-                dwarfstring_append_printf_i(&mb,
-                    "DW_LNS_advance_line val %" DW_PR_DSd,
-                    advance_line);
-                dwarfstring_append_printf_u(&mb,
-                    " 0x%" DW_PR_XZEROS DW_PR_DSx "\n",
-                    advance_line);
-                _dwarf_printf(dbg,dwarfstring_string(&mb));
-                dwarfstring_destructor(&mb);
-#endif /* PRINTING_DETAILS */
                 regs.lr_line = regs.lr_line + advance_line;
                 if ((Dwarf_Signed)regs.lr_line < 0) {
                     dwarfstring m;
@@ -1838,14 +1703,6 @@ read_line_table_program(Dwarf_Debug dbg,
                 }
 
                 regs.lr_file = utmp2;
-#ifdef PRINTING_DETAILS
-                dwarfstring_constructor(&mb);
-                dwarfstring_append_printf_i(&mb,
-                    "DW_LNS_set_file  %ld\n",
-                    regs.lr_file);
-                _dwarf_printf(dbg,dwarfstring_string(&mb));
-                dwarfstring_destructor(&mb);
-#endif /* PRINTING_DETAILS */
                 }
                 break;
             case DW_LNS_set_column:{
@@ -1881,33 +1738,14 @@ read_line_table_program(Dwarf_Debug dbg,
                 }
 
                 regs.lr_column = utmp2;
-#ifdef PRINTING_DETAILS
-                dwarfstring_constructor(&mb);
-
-                dwarfstring_append_printf_i(&mb,
-                    "DW_LNS_set_column val %" DW_PR_DSd ,
-                    regs.lr_column);
-                dwarfstring_append_printf_u(&mb,
-                    " 0x%" DW_PR_XZEROS DW_PR_DSx "\n",
-                    regs.lr_column);
-                _dwarf_printf(dbg,dwarfstring_string(&mb));
-                dwarfstring_destructor(&mb);
-#endif /* PRINTING_DETAILS */
                 }
                 break;
             case DW_LNS_negate_stmt:{
                 regs.lr_is_stmt = !regs.lr_is_stmt;
-#ifdef PRINTING_DETAILS
-                _dwarf_printf(dbg, "DW_LNS_negate_stmt\n");
-#endif /* PRINTING_DETAILS */
                 }
                 break;
             case DW_LNS_set_basic_block:{
                 regs.lr_basic_block = TRUE;
-#ifdef PRINTING_DETAILS
-                _dwarf_printf(dbg,
-                    "DW_LNS_set_basic_block\n");
-#endif /* PRINTING_DETAILS */
                 }
                 break;
 
@@ -1931,15 +1769,6 @@ read_line_table_program(Dwarf_Debug dbg,
                         (regs.lr_op_index +operation_advance)%
                         line_context->lc_maximum_ops_per_instruction;
                 }
-#ifdef PRINTING_DETAILS
-                dwarfstring_constructor(&mb);
-                dwarfstring_append_printf_u(&mb,
-                    "DW_LNS_const_add_pc new address 0x%"
-                    DW_PR_XZEROS DW_PR_DSx "\n",
-                    regs.lr_address);
-                _dwarf_printf(dbg,dwarfstring_string(&mb));
-                dwarfstring_destructor(&mb);
-#endif /* PRINTING_DETAILS */
                 }
                 break;
             case DW_LNS_fixed_advance_pc:{
@@ -1997,22 +1826,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     }
                 }
                 regs.lr_op_index = 0;
-#ifdef PRINTING_DETAILS
-                dwarfstring_constructor(&mb);
-                dwarfstring_append_printf_i(&mb,
-                    "DW_LNS_fixed_advance_pc val %"
-                    DW_PR_DSd, fixed_advance_pc);
-                dwarfstring_append_printf_u(&mb,
-                    " 0x%" DW_PR_XZEROS DW_PR_DSx,
-                    fixed_advance_pc);
-                dwarfstring_append_printf_u(&mb,
-                    " new address 0x%"
-                    DW_PR_XZEROS DW_PR_DSx "\n",
-                    regs.lr_address);
-                _dwarf_printf(dbg,
-                    dwarfstring_string(&mb));
-                dwarfstring_destructor(&mb);
-#endif /* PRINTING_DETAILS */
                 }
                 break;
 
@@ -2024,10 +1837,6 @@ read_line_table_program(Dwarf_Debug dbg,
                 /* New in DWARF3 */
             case DW_LNS_set_epilogue_begin:{
                 regs.lr_epilogue_begin = TRUE;
-#ifdef PRINTING_DETAILS
-                _dwarf_printf(dbg,
-                    "DW_LNS_set_prologue_end set true.\n");
-#endif /* PRINTING_DETAILS */
                 }
                 break;
 
@@ -2049,15 +1858,6 @@ read_line_table_program(Dwarf_Debug dbg,
 
                 regs.lr_isa = (Dwarf_Half)utmp2;
 
-#ifdef PRINTING_DETAILS
-                dwarfstring_constructor(&mb);
-                dwarfstring_append_printf_u(&mb,
-                    "DW_LNS_set_isa new value 0x%"
-                    DW_PR_XZEROS DW_PR_DUx ".\n",
-                    utmp2);
-                _dwarf_printf(dbg,dwarfstring_string(&mb));
-                dwarfstring_destructor(&mb);
-#endif /* PRINTING_DETAILS */
                 if (regs.lr_isa != utmp2) {
                     /*  The value of the isa did
                         not fit in our
@@ -2130,38 +1930,7 @@ read_line_table_program(Dwarf_Debug dbg,
                         regs.lr_address =
                             logicals[regs.lr_line - 1]->li_address;
                         regs.lr_op_index = 0;
-#ifdef PRINTING_DETAILS /* block 1 print */
-                        dwarfstring_constructor(&mb);
-                        dwarfstring_append_printf_i(&mb,
-                            "DW_LNS_set_address_from"
-                            "_logical "
-                            "%" DW_PR_DSd,
-                            stmp);
-                        dwarfstring_append_printf_u(&mb,
-                            " 0x%" DW_PR_XZEROS DW_PR_DSx,
-                            stmp);
-                        dwarfstring_append_printf_u(&mb,
-                            "  newaddr="
-                            " 0x%" DW_PR_XZEROS DW_PR_DUx ".\n",
-                            regs.lr_address);
-                        _dwarf_printf(dbg,
-                            dwarfstring_string(&mb));
-                        dwarfstring_destructor(&mb);
-#endif /* PRINTING_DETAILS */
                     } else {
-#ifdef PRINTING_DETAILS /* block 2 print */
-                        dwarfstring_constructor(&mb);
-                        dwarfstring_append_printf_i(&mb,
-                            "DW_LNS_set_address_from_logical line"
-                            " is %" DW_PR_DSd ,
-                            regs.lr_line);
-                        dwarfstring_append_printf_u(&mb,
-                            " 0x%" DW_PR_XZEROS DW_PR_DSx ".\n",
-                            regs.lr_line);
-                        _dwarf_printf(dbg,
-                            dwarfstring_string(&mb));
-                        dwarfstring_destructor(&mb);
-#endif /* PRINTING_DETAILS */
                     }
                 } else {
                     /*  DW_LNS_set_subprogram,
@@ -2181,19 +1950,6 @@ read_line_table_program(Dwarf_Debug dbg,
                         return DW_DLV_ERROR;
                     }
                     regs.lr_subprogram = utmp2;
-#ifdef PRINTING_DETAILS /* block 3 print */
-                    dwarfstring_constructor(&mb);
-                    dwarfstring_append_printf_i(&mb,
-                        "DW_LNS_set_subprogram "
-                        "%" DW_PR_DSd,
-                        utmp2);
-                    dwarfstring_append_printf_u(&mb,
-                        " 0x%" DW_PR_XZEROS DW_PR_DSx "\n",
-                        utmp2);
-                    _dwarf_printf(dbg,
-                        dwarfstring_string(&mb));
-                    dwarfstring_destructor(&mb);
-#endif /* PRINTING_DETAILS */
                 }
                 break;
                 /* Experimental two-level line tables */
@@ -2225,30 +1981,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     return DW_DLV_ERROR;
                 }
 
-#ifdef PRINTING_DETAILS
-                dwarfstring_constructor(&mb);
-                dwarfstring_append_printf_i(&mb,
-                    "DW_LNS_inlined_call "
-                    "%" DW_PR_DSd ,stmp);
-                dwarfstring_append_printf_u(&mb,
-                    " (0x%" DW_PR_XZEROS DW_PR_DSx "),",
-                    stmp);
-                dwarfstring_append_printf_i(&mb,
-                    "%" DW_PR_DSd,
-                    regs.lr_subprogram);
-                dwarfstring_append_printf_u(&mb,
-                    " (0x%" DW_PR_XZEROS DW_PR_DSx ")",
-                    regs.lr_subprogram);
-                dwarfstring_append_printf_i(&mb,
-                    "  callcontext=" "%" DW_PR_DSd ,
-                    regs.lr_call_context);
-                dwarfstring_append_printf_u(&mb,
-                    " (0x%" DW_PR_XZEROS DW_PR_DSx ")\n",
-                    regs.lr_call_context);
-                _dwarf_printf(dbg,
-                    dwarfstring_string(&mb));
-                dwarfstring_destructor(&mb);
-#endif /* PRINTING_DETAILS */
                 }
                 break;
 
@@ -2283,35 +2015,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     regs.lr_subprogram =
                         logical_line->
                             li_l_data.li_subprogram;
-#ifdef PRINTING_DETAILS
-                    {
-                    dwarfstring pcon;
-                    dwarfstring_constructor(&pcon);
-                    dwarfstring_append_printf_u(&pcon,
-                        "DW_LNS_pop_context set"
-                        " from logical "
-                        "%" DW_PR_DUu ,logical_num);
-                    dwarfstring_append_printf_u(&pcon,
-                        " (0x%" DW_PR_XZEROS DW_PR_DUx ")\n",
-                        logical_num);
-                    _dwarf_printf(dbg,
-                        dwarfstring_string(&pcon));
-                    dwarfstring_destructor(&pcon);
-                    }
-                } else {
-                    dwarfstring pcon;
-                    dwarfstring_constructor(&pcon);
-                    dwarfstring_append_printf_u(&pcon,
-                        "DW_LNS_pop_context does nothing, logical"
-                        "%" DW_PR_DUu ,
-                        logical_num);
-                    dwarfstring_append_printf_u(&pcon,
-                        " (0x%" DW_PR_XZEROS DW_PR_DUx ")\n",
-                        logical_num);
-                    _dwarf_printf(dbg,
-                        dwarfstring_string(&pcon));
-                    dwarfstring_destructor(&pcon);
-#endif /* PRINTING_DETAILS */
                 }
                 }
                 break;
@@ -2406,13 +2109,6 @@ read_line_table_program(Dwarf_Debug dbg,
                         return DW_DLV_ERROR;
                     }
 
-#ifdef PRINTING_DETAILS
-                    print_line_detail(dbg,
-                        "DW_LNE_end_sequence extended",
-                        (int)ext_opcode,
-                        (unsigned int)line_count+1,&regs,
-                        is_single_table, is_actuals_table);
-#endif /* PRINTING_DETAILS */
                     curr_line->li_address = regs.lr_address;
                     curr_line->li_l_data.li_file =
                         (Dwarf_Signed) regs.lr_file;
@@ -2482,18 +2178,6 @@ read_line_table_program(Dwarf_Debug dbg,
 
                 /* Mark a line record as being DW_LNS_set_address */
                 is_addr_set = TRUE;
-#ifdef PRINTING_DETAILS
-                {
-                dwarfstring sadd;
-                dwarfstring_constructor(&sadd);
-                dwarfstring_append_printf_u(&sadd,
-                    "DW_LNE_set_address address 0x%"
-                    DW_PR_XZEROS DW_PR_DUx "\n",
-                    regs.lr_address);
-                _dwarf_printf(dbg,dwarfstring_string(&sadd));
-                dwarfstring_destructor(&sadd);
-                }
-#endif /* PRINTING_DETAILS */
                 if (doaddrs) {
                     /* SGI IRIX rqs processing only. */
                     curr_line = (Dwarf_Line) _dwarf_get_alloc(dbg,
@@ -2510,11 +2194,6 @@ read_line_table_program(Dwarf_Debug dbg,
                         = is_addr_set;
                     is_addr_set = FALSE;
                     curr_line->li_address = regs.lr_address;
-#ifdef __sgi /* SGI IRIX ONLY */
-                    /*  ptrdiff_t is generated but not named */
-                    curr_line->li_offset =
-                        line_ptr - dbg->de_debug_line.dss_data;
-#endif /* __sgi */
                     line_count++;
                     chain_line = (Dwarf_Chain)
                         _dwarf_get_alloc(dbg, DW_DLA_CHAIN, 1);
@@ -2634,39 +2313,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     cur_file_entry->fi_dir_index_present = TRUE;
                     cur_file_entry->fi_time_last_mod_present = TRUE;
                     cur_file_entry->fi_file_length_present = TRUE;
-#ifdef PRINTING_DETAILS
-                    {
-                    dwarfstring m9c;
-                    dwarfstring_constructor(&m9c);
-                    dwarfstring_append_printf_s(&m9c,
-                        "DW_LNE_define_file %s \n",
-                        (char *)cur_file_entry->fi_file_name);
-                    dwarfstring_append_printf_i(&m9c,
-                        "    dir index %d\n",
-                        (int) cur_file_entry->fi_dir_index);
-
-                    {
-                        time_t tt3 = (time_t) cur_file_entry->
-                            fi_time_last_mod;
-
-                        /* ctime supplies newline */
-                        dwarfstring_append_printf_u(&m9c,
-                            "    last time 0x%x ",
-                            (Dwarf_Unsigned)tt3);
-                        dwarfstring_append_printf_s(&m9c,
-                            "%s",
-                            ctime(&tt3));
-                    }
-                    dwarfstring_append_printf_i(&m9c,
-                        "    file length %ld ",
-                        cur_file_entry->fi_file_length);
-                    dwarfstring_append_printf_u(&m9c,
-                        "0x%lx\n",
-                        cur_file_entry->fi_file_length);
-                    _dwarf_printf(dbg,dwarfstring_string(&m9c));
-                    dwarfstring_destructor(&m9c);
-                    }
-#endif /* PRINTING_DETAILS */
                 }
                 break;
             case DW_LNE_set_discriminator:{
@@ -2686,18 +2332,6 @@ read_line_table_program(Dwarf_Debug dbg,
                 }
                 regs.lr_discriminator = utmp2;
 
-#ifdef PRINTING_DETAILS
-                {
-                dwarfstring mk;
-                dwarfstring_constructor(&mk);
-                dwarfstring_append_printf_u(&mk,
-                    "DW_LNE_set_discriminator 0x%"
-                    DW_PR_XZEROS DW_PR_DUx "\n",
-                    utmp2);
-                _dwarf_printf(dbg,dwarfstring_string(&mk));
-                dwarfstring_destructor(&mk);
-                }
-#endif /* PRINTING_DETAILS */
                 }
                 break;
             default:{
@@ -2749,67 +2383,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     return DW_DLV_ERROR;
                 }
 
-#ifdef PRINTING_DETAILS
-                {
-                dwarfstring m9d;
-                dwarfstring_constructor(&m9d);
-                dwarfstring_append_printf_u(&m9d,
-                    "DW_LNE extended op 0x%x ",
-                    ext_opcode);
-                dwarfstring_append_printf_u(&m9d,
-                    "Bytecount: %" DW_PR_DUu ,
-                    (Dwarf_Unsigned)instr_length);
-                if (remaining_bytes > 0) {
-                    /*  If remaining bytes > distance to end
-                        we will have an error. */
-                    dwarfstring_append(&m9d," linedata: 0x");
-                    while (remaining_bytes > 0) {
-                        dwarfstring_append_printf_u(&m9d,
-                            "%02x",
-                            (unsigned char)(*(line_ptr)));
-                        line_ptr++;
-#if 0
-                        /*  A test above (see space_left above)
-                            proves we will not run off the end here.
-                            The following test is too late anyway,
-                            we might have read off the end just
-                            before line_ptr incremented! */
-                        if (line_ptr >= line_ptr_end) {
-                            dwarfstring g;
-                            /*  ptrdiff_t generated but not named */
-                            Dwarf_Unsigned localoff =
-                                (line_ptr >= section_start)?
-                                (line_ptr - section_start):0xfffffff;
-
-                            dwarfstring_constructor(&g);
-                            dwarfstring_append_printf_u(&g,
-                                "DW_DLE_LINE_TABLE_BAD reading "
-                                "DW_LNE extended op remaining bytes "
-                                "we are "
-                                "off this line table at section "
-                                "offset 0x%x .",
-                                localoff);
-                            _dwarf_error_string(dbg, error,
-                                DW_DLE_LINE_TABLE_BAD,
-                                dwarfstring_string(&g));
-                            dwarfstring_destructor(&g);
-                            dwarfstring_destructor(&m9d);
-                            if (curr_line) {
-                                dwarf_dealloc(dbg,curr_line,
-                                    DW_DLA_LINE);
-                            }
-                            _dwarf_free_chain_entries(dbg,
-                                head_chain,line_count);
-                            return DW_DLV_ERROR;
-                        }
-#endif
-                        remaining_bytes--;
-                    }
-                }
-                _dwarf_printf(dbg,dwarfstring_string(&m9d));
-                dwarfstring_destructor(&m9d);
-                }
-#else /* ! PRINTING_DETAILS */
                 line_ptr += remaining_bytes;
                 if (line_ptr > line_ptr_end) {
                     dwarfstring g;
@@ -2837,8 +2410,6 @@ read_line_table_program(Dwarf_Debug dbg,
                         line_count);
                     return DW_DLV_ERROR;
                 }
-#endif /* PRINTING_DETAILS */
-                _dwarf_printf(dbg,"\n");
                 }
                 break;
             } /* End switch. */
@@ -2884,40 +2455,5 @@ read_line_table_program(Dwarf_Debug dbg,
         line_context->lc_linebuf_actuals = block_line;
         line_context->lc_linecount_actuals = line_count;
     }
-#ifdef PRINTING_DETAILS
-    {
-    dwarfstring mc;
-    dwarfstring_constructor(&mc);
-    if (is_single_table) {
-        if (!line_count) {
-            dwarfstring_append_printf_u(&mc,
-                " Line table is present (offset 0x%"
-                DW_PR_XZEROS DW_PR_DUx
-                ") but no lines present\n",
-                line_context->lc_section_offset);
-        }
-    } else if (is_actuals_table) {
-        if (!line_count) {
-            dwarfstring_append_printf_u(&mc,
-                " Line table present (offset 0x%"
-                DW_PR_XZEROS DW_PR_DUx
-                ") but no actuals lines present\n",
-                line_context->lc_section_offset);
-        }
-    } else {
-        if (!line_count) {
-            dwarfstring_append_printf_u(&mc,
-                " Line table present (offset 0x%"
-                DW_PR_XZEROS DW_PR_DUx
-                ") but no logicals lines present\n",
-                line_context->lc_section_offset);
-        }
-    }
-    if (dwarfstring_strlen(&mc)) {
-        _dwarf_printf(dbg,dwarfstring_string(&mc));
-    }
-    dwarfstring_destructor(&mc);
-    }
-#endif /* PRINTING_DETAILS */
     return DW_DLV_OK;
 }

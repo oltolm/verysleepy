@@ -58,9 +58,6 @@
 int
 dwarf_finish(Dwarf_Debug dbg)
 {
-#ifdef LIBDWARF_MALLOC
-    _libdwarf_finish();
-#endif
     if (IS_INVALID_DBG(dbg)) {
         return DW_DLV_OK;
     }

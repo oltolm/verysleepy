@@ -36,15 +36,6 @@ struct DGI_Entry_s {
     char           *  ge_string;
     Dwarf_Unsigned    ge_debug_info_offset;
     char              ge_flag_byte;
-#if 0
-    /*  Following is DW_GNUIVIS  bit 7 of flag byte
-        shifted right 7. */
-    char              ge_flag_global_static;
-    /*  Following is DW_GNUIKIND bits 4,5,6 of flag byte
-        shifted right 4.
-        Bits 0-3 are reserved and should de zero.  */
-    char              ge_flag_type;
-#endif
 };
 /*
     each block data on disk looks like:
