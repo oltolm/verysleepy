@@ -43,6 +43,47 @@ static void test_arena_pool(void)
     arena_release(&a);
 }
 
+static Scratch fiber_scratch;
+static void *main_fiber;
+
+static void WINAPI scratch_fiber(void *param)
+{
+    (void)param;
+    SCRATCH(s);
+    if (scratch_begin(NULL, 0, &s) == OK)
+        fiber_scratch = s;
+    SwitchToFiber(main_fiber);
+}
+
+static void test_scratch(void)
+{
+    SCRATCH(s);
+    check(scratch_begin(NULL, 0, &s) == OK && s.arena, STR(L"scratch begins"));
+    int *kept = ARENA_NEW(s.arena, int, 4);
+    size_t after = arena_mark(s.arena);
+    {
+        SCRATCH(other);
+        check(scratch_begin(&s.arena, 1, &other) == OK && other.arena && other.arena != s.arena,
+              STR(L"scratch avoids the arena a result is kept in"));
+        SCRATCH(same);
+        check(scratch_begin(NULL, 0, &same) == OK && same.arena == s.arena && same.mark == after,
+              STR(L"scratch with no conflict nests in the first arena"));
+        (void)ARENA_NEW(same.arena, int, 1000);
+        Arena *both[] = { s.arena, other.arena };
+        SCRATCH(none);
+        check(scratch_begin(both, 2, &none) == ERR_FULL && !none.arena, STR(L"scratch refuses when both conflict"));
+    }
+    check(kept && arena_mark(s.arena) == after, STR(L"an inner scratch gives back only its own"));
+
+    main_fiber = ConvertThreadToFiber(NULL);
+    void *fiber = CreateFiber(0, scratch_fiber, NULL);
+    SwitchToFiber(fiber);
+    check(main_fiber && fiber && fiber_scratch.arena && fiber_scratch.arena != s.arena,
+          STR(L"each fiber has its own scratch"));
+    DeleteFiber(fiber);
+    ConvertFiberToThread();
+}
+
 static void test_buf(void)
 {
     BUF(b, 32);
@@ -263,6 +304,7 @@ int main(void)
 {
     out_init();
     test_arena_pool();
+    test_scratch();
     test_buf();
     test_str();
     test_containers();

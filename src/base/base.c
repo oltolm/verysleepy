@@ -48,6 +48,72 @@ void arena_reset(Arena *a, size_t mark)
         a->used = mark;
 }
 
+// The running fiber's scratch arenas; the first holds this.
+typedef struct { Arena arenas[2]; } ScratchSet;
+#define SCRATCH_RESERVE ((size_t)256 << 20)
+
+static INIT_ONCE scratch_once = INIT_ONCE_STATIC_INIT;
+static DWORD scratch_slot = FLS_OUT_OF_INDEXES;
+
+static void WINAPI scratch_release(void *p)
+{
+    ScratchSet *set = p;
+    if (!set)
+        return;
+    Arena first = set->arenas[0];
+    arena_release(&set->arenas[1]);
+    arena_release(&first);
+}
+
+static BOOL CALLBACK scratch_alloc_slot(INIT_ONCE *once, void *param, void **context)
+{
+    (void)once, (void)param, (void)context;
+    scratch_slot = FlsAlloc(scratch_release);
+    return scratch_slot != FLS_OUT_OF_INDEXES;
+}
+
+Err scratch_begin(Arena *const *conflicts, int count, Scratch *out)
+{
+    *out = (Scratch){ 0 };
+    if (!InitOnceExecuteOnce(&scratch_once, scratch_alloc_slot, NULL, NULL))
+        return ERR_FULL;
+    ScratchSet *set = FlsGetValue(scratch_slot);
+    if (!set) {
+        Arena first;
+        if (arena_init(&first, SCRATCH_RESERVE) != OK)
+            return ERR_FULL;
+        set = ARENA_NEW(&first, ScratchSet, 1);   // the first push of a fresh arena fits
+        set->arenas[0] = first;
+        if (arena_init(&set->arenas[1], SCRATCH_RESERVE) != OK || !FlsSetValue(scratch_slot, set)) {
+            scratch_release(set);
+            return ERR_FULL;
+        }
+    }
+    for (int i = 0; i < COUNTOF(set->arenas); i++) {
+        Arena *a = &set->arenas[i];
+        bool taken = false;
+        for (int j = 0; j < count; j++)
+            taken |= conflicts[j] == a;
+        if (!taken) {
+            *out = (Scratch){ a, arena_mark(a) };
+            return OK;
+        }
+    }
+    return ERR_FULL;
+}
+
+void scratch_end(Scratch *s)
+{
+    if (s->arena)
+        arena_reset(s->arena, s->mark);
+}
+
+void scratch_shutdown(void)
+{
+    if (scratch_slot != FLS_OUT_OF_INDEXES)
+        FlsFree(scratch_slot);
+}
+
 void pool_init(Pool *p, Arena *a, size_t size)
 {
     size = size < sizeof(void *) ? sizeof(void *) : size;
