@@ -49,14 +49,16 @@ struct Place {
 };
 
 /// What a pointer may point into, by key: a pointer field's storage, or an
-/// arena's memory (`arena.base`). As shown; where it may have moved or been
-/// rewound since, with the note that says so; and the marks taken on its
-/// arena since it was taken, which a rewind to leaves it be.
+/// arena's memory (`arena.base`). As shown; the arena a field's storage is
+/// in, as its mark names it; where it may have moved or been rewound since,
+/// with the note that says so; and the marks taken on its arena since it was
+/// taken, which a rewind to leaves it be.
 struct Borrow {
         Borrow() = default;
         Borrow(std::string shown) : shown(std::move(shown)) {}
 
         std::string shown;
+        std::string arena;
         SourceLocation moved;
         std::string note;
         bool rewound = false;
@@ -69,23 +71,31 @@ using Borrows = std::map<std::string, Borrow>;
 using Fields = std::map<std::string, Borrows>;
 
 /// What each slot may point into: a local pointer, or a pointer field of a
-/// local struct, by its place's key.
-using State = std::map<std::string, Borrows>;
+/// local struct, by its place's key; and what pointers must point to, by
+/// their place's key: a container's arena handle, as its init set it.
+struct State : std::map<std::string, Borrows> {
+        std::map<std::string, Place> points;
+};
 
 /// What a call does, in its parameters' terms (`@i`) or globals': storage it
 /// may move (`k.*`: all of k's), arenas it may rewind (`arena|mark`, no mark
-/// all of it), and what its result or what it writes through a parameter
-/// may point into (`path|key`, the path a field's in a struct, or none).
+/// all of it), what its result or what it writes through a parameter may
+/// point into (`path|key|arena`, the path a field's in a struct, or none, and
+/// the arena a field's storage is in), what it writes, and what pointers it
+/// leaves pointing where (`pointer|place`).
 struct Effects {
         std::set<std::string> moves;
         std::set<std::string> rewinds;
         std::set<std::string> returns;
         std::map<unsigned, std::set<std::string>> out;
+        std::set<std::string> sets;
+        std::set<std::string> aliases;
 
         bool operator==(const Effects &o) const
         {
                 return moves == o.moves && rewinds == o.rewinds &&
-                       returns == o.returns && out == o.out;
+                       returns == o.returns && out == o.out && sets == o.sets &&
+                       aliases == o.aliases;
         }
 
         bool operator!=(const Effects &o) const { return !(*this == o); }
@@ -165,6 +175,35 @@ bool holdsStorage(QualType t)
         return false;
 }
 
+/// The arena a field's storage is in, the field of `base` its mark names:
+/// what an arena handle there points to, or an arena held there by value.
+std::string arenaOf(const FieldDecl *f, const std::string &base)
+{
+        for (const auto *a : f->specific_attrs<AnnotateAttr>()) {
+                StringRef name = a->getAnnotation();
+
+                if (!name.consume_front("region.in.")) {
+                        continue;
+                }
+
+                for (const FieldDecl *g : f->getParent()->fields()) {
+                        if (g->getName() != name) {
+                                continue;
+                        }
+
+                        if (g->getType()->isPointerType()) {
+                                return "*(" + base + "." + name.str() + ")";
+                        }
+
+                        if (g->getType()->isRecordType()) {
+                                return base + "." + name.str();
+                        }
+                }
+        }
+
+        return "";
+}
+
 /// The paths of a struct's pointer fields, in structs it holds by value too.
 void pointerFields(QualType t, const std::string &prefix, std::vector<std::string> &out,
                    int depth = 0)
@@ -185,6 +224,15 @@ void pointerFields(QualType t, const std::string &prefix, std::vector<std::strin
                         pointerFields(f->getType(), path, out, depth + 1);
                 }
         }
+}
+
+/// A pointer, or a struct holding one: what a must-point fact can be about.
+bool holdsPointer(QualType t)
+{
+        std::vector<std::string> paths;
+
+        pointerFields(t, "", paths);
+        return t->isPointerType() || !paths.empty();
 }
 
 /// In the parameters' or globals' terms, not a local's.
@@ -276,6 +324,14 @@ class Flow {
                         }
                 }
 
+                if (const std::optional<State> &exit = in[cfg->getExit().getBlockID()]) {
+                        for (const auto &[pointer, place] : exit->points) {
+                                if (rooted(pointer) && rooted(place.key)) {
+                                        effects.aliases.insert(pointer + "|" + place.key);
+                                }
+                        }
+                }
+
                 return effects;
         }
 
@@ -291,6 +347,7 @@ class Flow {
         std::set<const VarDecl *> assigned; // after their initializer
         std::map<std::string, const VarDecl *> vars; // by key
         std::set<const Expr *> compared; // pointer reads only compared or tested
+        const State *now = nullptr; // where follow is
         bool last = false;
         Effects effects;
 
@@ -363,6 +420,18 @@ class Flow {
                 }
 
                 bool changed = false;
+
+                // What a pointer must point to on every way here.
+                for (auto it = into->points.begin(); it != into->points.end();) {
+                        auto there = from.points.find(it->first);
+
+                        if (there == from.points.end() || there->second.key != it->second.key) {
+                                it = into->points.erase(it);
+                                changed = true;
+                        } else {
+                                ++it;
+                        }
+                }
 
                 for (const auto &[slot, borrows] : from) {
                         Borrows &mine = (*into)[slot];
@@ -547,10 +616,18 @@ class Flow {
                 return o.key.empty() ? Place{} : pointeeOf(o);
         }
 
-        /// What the pointer at a place points to: what it was initialized
-        /// with points to, if it is never assigned.
+        /// What the pointer at a place points to: what it must, here, or
+        /// what it was initialized with points to, if it is never assigned.
         Place pointeeOf(const Place &o)
         {
+                if (now) {
+                        auto at = now->points.find(o.key);
+
+                        if (at != now->points.end()) {
+                                return at->second;
+                        }
+                }
+
                 if (const Expr *init = initOf(o.key)) {
                         Place alias = pointeePlace(init);
 
@@ -576,16 +653,21 @@ class Flow {
                                 break;
                         }
 
-                        if (const Expr *init = initOf(key.substr(at + 2, close - at - 2))) {
-                                Place alias = pointeePlace(init);
+                        std::string inner = key.substr(at + 2, close - at - 2);
+                        Place alias;
 
-                                if (!alias.key.empty()) {
-                                        if (at == 0 && close == key.size() - 1) {
-                                                p.shown = alias.shown;
-                                        }
+                        if (now && now->points.count(inner)) {
+                                alias = now->points.at(inner);
+                        } else if (const Expr *init = initOf(inner)) {
+                                alias = pointeePlace(init);
+                        }
 
-                                        key.replace(at, close - at + 1, alias.key);
+                        if (!alias.key.empty()) {
+                                if (at == 0 && close == key.size() - 1) {
+                                        p.shown = alias.shown;
                                 }
+
+                                key.replace(at, close - at + 1, alias.key);
                         }
 
                         if (at == 0) {
@@ -633,7 +715,16 @@ class Flow {
                 Borrows out;
 
                 if (!slotted(p.key) || p.key.find('.') != std::string::npos) {
-                        out[p.key] = {p.shown};
+                        const auto *m = dyn_cast<MemberExpr>(e->IgnoreParens());
+                        const auto *f = m ? dyn_cast<FieldDecl>(m->getMemberDecl()) : nullptr;
+                        Borrow own(p.shown);
+
+                        if (f) {
+                                own.arena = arenaOf(f, p.key.substr(0, p.key.size() -
+                                                                           f->getName().size() - 1));
+                        }
+
+                        out[p.key] = own;
                 }
 
                 if (auto at = s.find(p.key); at != s.end()) {
@@ -846,11 +937,17 @@ class Flow {
                 std::vector<Place> args = argumentsOf(call);
 
                 for (const std::string &entry : fx->returns) {
-                        auto [path, key] = StringRef(entry).split('|');
+                        auto [path, rest] = StringRef(entry).split('|');
+                        auto [key, arena] = rest.split('|');
                         Place p = substituted(key.str(), args);
+                        Borrow b(p.shown);
+
+                        if (!arena.empty()) {
+                                b.arena = substituted(arena.str(), args).key;
+                        }
 
                         if (!p.key.empty()) {
-                                out[path.str()][p.key] = {p.shown};
+                                out[path.str()][p.key] = b;
                         }
                 }
 
@@ -957,8 +1054,12 @@ class Flow {
         {
                 for (auto &[slot, borrows] : s) {
                         for (auto &[k, b] : borrows) {
-                                if (StringRef(k).starts_with(arena.key + ".") &&
-                                    b.moved.isInvalid() &&
+                                bool in = StringRef(normalized({k, ""}).key)
+                                                  .starts_with(arena.key + ".") ||
+                                          (!b.arena.empty() &&
+                                           normalized({b.arena, ""}).key == arena.key);
+
+                                if (in && b.moved.isInvalid() &&
                                     (mark.empty() || !b.marks.count(mark))) {
                                         b.moved = at;
                                         b.rewound = true;
@@ -981,7 +1082,10 @@ class Flow {
         {
                 for (auto &[slot, borrows] : s) {
                         for (auto &[k, b] : borrows) {
-                                if (StringRef(k).starts_with(arena.key + ".")) {
+                                if (StringRef(normalized({k, ""}).key)
+                                            .starts_with(arena.key + ".") ||
+                                    (!b.arena.empty() &&
+                                     normalized({b.arena, ""}).key == arena.key)) {
                                         b.marks.insert(mark);
                                 }
                         }
@@ -1104,6 +1208,8 @@ class Flow {
 
         void follow(const CFGBlock &block, State &s)
         {
+                now = &s;
+
                 for (const CFGElement &element : block) {
                         if (auto stmt = element.getAs<CFGStmt>()) {
                                 step(stmt->getStmt(), s);
@@ -1179,8 +1285,12 @@ class Flow {
 
                         for (const auto &[path, b] : given) {
                                 for (const auto &[key, one] : b) {
+                                        std::string arena = normalized({one.arena, ""}).key;
+
                                         if (rooted(key)) {
-                                                effects.returns.insert(path + "|" + key);
+                                                effects.returns.insert(
+                                                        path + "|" + key + "|" +
+                                                        (rooted(arena) ? arena : ""));
                                         }
                                 }
                         }
@@ -1232,6 +1342,52 @@ class Flow {
                         rewind(args[rw->second.first], mark, call->getExprLoc(), "here", s);
                 }
 
+                // What it writes, and what it leaves pointers pointing to; a
+                // call not known may write what any argument points to, and
+                // any call a global.
+                std::vector<std::string> written;
+
+                if (fx) {
+                        for (const std::string &key : fx->sets) {
+                                written.push_back(substituted(key, args).key);
+                        }
+                } else {
+                        for (unsigned i = 0; i < args.size(); i++) {
+                                QualType t = call->getArg(i)->IgnoreParenImpCasts()->getType();
+
+                                if (t->isPointerType() && holdsPointer(t->getPointeeType())) {
+                                        written.push_back(args[i].key);
+                                }
+                        }
+                }
+
+                for (const std::string &key : written) {
+                        if (!key.empty()) {
+                                forget(key, s);
+
+                                if (last && key.find('@') != std::string::npos && rooted(key)) {
+                                        effects.sets.insert(key);
+                                }
+                        }
+                }
+
+                for (auto it = s.points.begin(); it != s.points.end();) {
+                        bool global = it->first.find("g:") != std::string::npos ||
+                                      it->second.key.find("*(g:") != std::string::npos;
+
+                        it = global ? s.points.erase(it) : std::next(it);
+                }
+
+                for (const std::string &entry : fx ? fx->aliases : std::set<std::string>()) {
+                        auto [pointer, place] = StringRef(entry).split('|');
+                        Place from = substituted(pointer.str(), args);
+                        Place to = substituted(place.str(), args);
+
+                        if (!from.key.empty() && !to.key.empty()) {
+                                s.points[from.key] = to;
+                        }
+                }
+
                 // f(&v): v is what f writes there, if it is known.
                 for (unsigned j = 0; j < call->getNumArgs(); j++) {
                         const auto *uo =
@@ -1254,11 +1410,18 @@ class Flow {
                         if (fx) {
                                 if (auto at = fx->out.find(j); at != fx->out.end()) {
                                         for (const std::string &entry : at->second) {
-                                                auto [path, key] = StringRef(entry).split('|');
+                                                auto [path, rest] = StringRef(entry).split('|');
+                                                auto [key, arena] = rest.split('|');
                                                 Place q = substituted(key.str(), args);
+                                                Borrow b(q.shown);
+
+                                                if (!arena.empty()) {
+                                                        b.arena = substituted(arena.str(), args)
+                                                                          .key;
+                                                }
 
                                                 if (!q.key.empty()) {
-                                                        given[path.str()][q.key] = {q.shown};
+                                                        given[path.str()][q.key] = b;
                                                 }
                                         }
                                 }
@@ -1279,9 +1442,106 @@ class Flow {
                 }
         }
 
-        /// A slot, or a local struct's, given a value.
+        /// What pointers must point to, no more where `key` is written: at
+        /// it or in it, or through a pointer there.
+        static void forget(const std::string &key, State &s)
+        {
+                auto through = [&](const std::string &k) {
+                        return k.find("*(" + key + ")") != std::string::npos ||
+                               k.find("*(" + key + ".") != std::string::npos;
+                };
+
+                for (auto it = s.points.begin(); it != s.points.end();) {
+                        bool gone = under(it->first, key) || through(it->first) ||
+                                    through(it->second.key);
+
+                        it = gone ? s.points.erase(it) : std::next(it);
+                }
+        }
+
+        /// What the pointers in a struct value must point to, by field path.
+        void pointsIn(const Expr *e, const std::string &path,
+                      std::map<std::string, Place> &out)
+        {
+                e = e ? e->IgnoreParens() : nullptr;
+
+                if (const auto *cast = e ? dyn_cast<ImplicitCastExpr>(e) : nullptr;
+                    cast && isa<CompoundLiteralExpr>(cast->getSubExpr()->IgnoreParens())) {
+                        e = cast->getSubExpr()->IgnoreParens();
+                }
+
+                if (const auto *lit = e ? dyn_cast<CompoundLiteralExpr>(e) : nullptr) {
+                        e = lit->getInitializer();
+                }
+
+                if (const auto *cast = e ? dyn_cast<ImplicitCastExpr>(e) : nullptr;
+                    cast && cast->getCastKind() == CK_LValueToRValue) {
+                        Place from = objectPlace(cast->getSubExpr());
+
+                        for (const auto &[k, place] : now->points) {
+                                if (!from.key.empty() && under(k, from.key) && k != from.key) {
+                                        out[path + k.substr(from.key.size())] = place;
+                                }
+                        }
+
+                        return;
+                }
+
+                const auto *list = e ? dyn_cast<InitListExpr>(e) : nullptr;
+                const RecordDecl *r =
+                        list ? list->getType().getCanonicalType()->getAsRecordDecl() : nullptr;
+
+                if (!r) {
+                        return;
+                }
+
+                for (const FieldDecl *f : r->fields()) {
+                        if (f->getFieldIndex() >= list->getNumInits()) {
+                                break;
+                        }
+
+                        const Expr *init = list->getInit(f->getFieldIndex());
+                        std::string at = path + "." + f->getNameAsString();
+
+                        if (f->getType()->isPointerType()) {
+                                if (Place to = pointeePlace(init); !to.key.empty()) {
+                                        out[at] = to;
+                                }
+                        } else {
+                                pointsIn(init, at, out);
+                        }
+                }
+        }
+
+        /// A place given a value: what pointers there must point to, and a
+        /// slot's, or a local struct's, what they may point into.
         void assignTo(const Place &p, QualType t, const Expr *value, State &s)
         {
+                if (p.key.empty()) {
+                        return;
+                }
+
+                std::map<std::string, Place> points;
+
+                if (t->isPointerType()) {
+                        if (Place to = value ? pointeePlace(value) : Place{}; !to.key.empty()) {
+                                points[""] = to;
+                        }
+                } else if (t->isRecordType()) {
+                        pointsIn(value, "", points);
+                }
+
+                forget(p.key, s);
+
+                for (auto &[path, to] : points) {
+                        s.points[p.key + path] = std::move(to);
+                }
+
+                if (last && p.key.find('@') != std::string::npos && rooted(p.key) &&
+                    holdsPointer(t)) {
+                        effects.sets.insert(p.key);
+                }
+
                 if (!slotted(p.key)) {
                         return;
                 }
@@ -1335,9 +1595,12 @@ class Flow {
 
                         for (const auto &[rel, b] : given) {
                                 for (const auto &[key, one] : b) {
+                                        std::string arena = normalized({one.arena, ""}).key;
+
                                         if (rooted(key)) {
-                                                effects.out[index].insert(path + rel + "|" +
-                                                                          key);
+                                                effects.out[index].insert(
+                                                        path + rel + "|" + key + "|" +
+                                                        (rooted(arena) ? arena : ""));
                                         }
                                 }
                         }
@@ -1405,8 +1668,10 @@ void StaleCheck::onEndOfTranslationUnit()
 
         // Other files' functions, as the last run wrote them: `M name key`
         // storage it may move, `W name arena mark` an arena it may rewind,
-        // `R name path|key` what its result may point into, `O name index
-        // path|key` what it writes through a parameter may.
+        // `R name path|key|arena` what its result may point into, `O name
+        // index path|key|arena` what it writes through a parameter may, `S
+        // name key` what it writes, `A name pointer place` where it leaves a
+        // pointer pointing.
         std::map<std::string, Effects> learned;
         std::error_code ec;
 
@@ -1436,6 +1701,11 @@ void StaleCheck::onEndOfTranslationUnit()
                                 learned[c[1].str()].moves.insert(c[2].str());
                         } else if (c[0] == "W" && c.size() == 4) {
                                 learned[c[1].str()].rewinds.insert(c[2].str() + "|" +
+                                                                   c[3].str());
+                        } else if (c[0] == "S" && c.size() == 3) {
+                                learned[c[1].str()].sets.insert(c[2].str());
+                        } else if (c[0] == "A" && c.size() == 4) {
+                                learned[c[1].str()].aliases.insert(c[2].str() + "|" +
                                                                    c[3].str());
                         } else if (c[0] == "R" && c.size() == 3) {
                                 learned[c[1].str()].returns.insert(c[2].str());
@@ -1501,6 +1771,17 @@ void StaleCheck::onEndOfTranslationUnit()
 
                         for (const std::string &entry : e.returns) {
                                 lines.push_back("R\t" + name + "\t" + entry + "\n");
+                        }
+
+                        for (const std::string &key : e.sets) {
+                                lines.push_back("S\t" + name + "\t" + key + "\n");
+                        }
+
+                        for (const std::string &entry : e.aliases) {
+                                auto [pointer, place] = StringRef(entry).split('|');
+
+                                lines.push_back("A\t" + name + "\t" + pointer.str() + "\t" +
+                                                place.str() + "\n");
                         }
 
                         for (const auto &[index, entries] : e.out) {

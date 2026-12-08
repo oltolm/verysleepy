@@ -286,6 +286,40 @@ if(BUILD_TESTING)
     set_tests_properties(rewind_string PROPERTIES
         PASS_REGULAR_EXPRESSION "rewind_wrong.c:96:[0-9]+: warning: 's.chars'.*rewind_wrong.c:105:[0-9]+: warning: 's.chars'")
 
+    # A container's storage, in the arena its arena handle must point to.
+    set(REGION_TIDY_ARENA_LIST
+        "--config={CheckOptions: [{key: regions-stale.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}, {key: RewindFunctions, value: 'arena_reset:0:1;arena_release:0'}, {key: MarkFunctions, value: 'arena_mark:0'}]}"
+        "${REGION_TIDY_TEST_ROOT}/arena_list_wrong.c" -- -std=gnu11)
+
+    add_test(NAME rewind_list
+        COMMAND region-tidy "--checks=-*,regions-stale" ${REGION_TIDY_ARENA_LIST})
+    set_tests_properties(rewind_list PROPERTIES
+        PASS_REGULAR_EXPRESSION "arena_list_wrong.c:33:[0-9]+: warning: 'p' may point into '\\*a'.*arena_list_wrong.c:44:[0-9]+: warning: 'p'.*arena_list_wrong.c:52:[0-9]+: warning: 'p' may point into '\\*xs->arena'"
+        FAIL_REGULAR_EXPRESSION "arena_list_wrong.c:(74|85|93|109):")
+
+    add_test(NAME rewind_table_init
+        COMMAND region-tidy "--checks=-*,regions-stale" ${REGION_TIDY_ARENA_LIST})
+    set_tests_properties(rewind_table_init PROPERTIES
+        PASS_REGULAR_EXPRESSION "arena_list_wrong.c:62:[0-9]+: warning: 'p' may point into '\\*a'")
+
+    set(REGION_TIDY_ALIAS_DIR "${CMAKE_CURRENT_BINARY_DIR}/alias-given")
+    set(REGION_TIDY_ALIAS
+        "--config={CheckOptions: [{key: regions-stale.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}, {key: RewindFunctions, value: 'arena_reset:0:1'}, {key: regions-stale.GivenDirectory, value: '${REGION_TIDY_ALIAS_DIR}'}]}")
+
+    add_test(NAME alias_learn
+        COMMAND region-tidy "--checks=-*,regions-stale" ${REGION_TIDY_ALIAS}
+                "${REGION_TIDY_TEST_ROOT}/alias/table.c" -- -std=c11)
+    set_tests_properties(alias_learn PROPERTIES
+        FIXTURES_SETUP alias_given
+        FAIL_REGULAR_EXPRESSION "warning:")
+
+    add_test(NAME alias_given
+        COMMAND region-tidy "--checks=-*,regions-stale" ${REGION_TIDY_ALIAS}
+                "${REGION_TIDY_TEST_ROOT}/alias/use.c" -- -std=c11)
+    set_tests_properties(alias_given PROPERTIES
+        FIXTURES_REQUIRED alias_given
+        PASS_REGULAR_EXPRESSION "alias/use.c:10:[0-9]+: warning: 'p' may point into '\\*a'")
+
     # What other files' functions do: learned in one run, used in the next.
     set(REGION_TIDY_STALE_DIR "${CMAKE_CURRENT_BINARY_DIR}/stale-given")
 
