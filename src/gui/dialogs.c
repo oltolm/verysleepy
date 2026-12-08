@@ -1,4 +1,9 @@
 // Popup windows: About and messages.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#include "clay.h"
+#pragma GCC diagnostic pop
 #include "dialogs.h"
 #include "theme.h"
 #include "menu.h"
@@ -13,6 +18,18 @@ static Link dialogs = { &dialogs, &dialogs };
 #ifndef LM_GETIDEALSIZE
 #define LM_GETIDEALSIZE LM_GETIDEALHEIGHT
 #endif
+
+static void clay_error(Clay_ErrorData e)
+{
+    out_printf("clay (popup): %.*s", (int)e.errorText.length, e.errorText.chars);
+}
+
+// An element's box, in the popup's client coordinates.
+static RECT box_of(Clay_ElementId id)
+{
+    Clay_BoundingBox b = Clay_GetElementData(id).boundingBox;
+    return (RECT){ (LONG)b.x, (LONG)b.y, (LONG)(b.x + b.width), (LONG)(b.y + b.height) };
+}
 
 void popup(int kind, Str title, Str heading, Str body)
 {
@@ -51,6 +68,25 @@ void popup(int kind, Str title, Str heading, Str body)
             DestroyWindow(dlg);
         log_line(STR(L"could not create the popup"));
         return;
+    }
+    // The popups' Clay context, made for the first; one popup is open at a time. Without a current
+    // context, the element count set is the default for the next context.
+    static Clay_Context *clay;
+    if (!clay) {
+        Clay_Context *was = Clay_GetCurrentContext();
+        Clay_SetCurrentContext(NULL);
+        Clay_SetMaxElementCount(16);
+        uint32_t need = Clay_MinMemorySize();
+        void *mem = VirtualAlloc(NULL, need, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (mem)
+            clay = Clay_Initialize(Clay_CreateArenaWithCapacityAndMemory(need, mem), (Clay_Dimensions){ 0, 0 },
+                                   (Clay_ErrorHandler){ clay_error, NULL });
+        Clay_SetCurrentContext(was);
+        if (!clay) {
+            DestroyWindow(dlg);
+            log_line(STR(L"could not lay the popup out"));
+            return;
+        }
     }
     EnableWindow(owner, FALSE);
     g_dialog = dlg;
@@ -98,7 +134,7 @@ void popup(int kind, Str title, Str heading, Str body)
 
         int margin = MulDiv(16, ddpi, 96), gap = MulDiv(12, ddpi, 96), isz = MulDiv(32, ddpi, 96);
         bool has_icon = about || kind == POPUP_ERROR;
-        int tx = margin + (has_icon ? isz + gap : 0), tw = MulDiv(about ? 380 : 420, ddpi, 96);
+        int tw = MulDiv(about ? 380 : 420, ddpi, 96);
         if (about) {
             HICON ni = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, isz, isz, LR_DEFAULTCOLOR);
             SendMessageW(icon, STM_SETICON, (WPARAM)ni, 0);
@@ -110,7 +146,7 @@ void popup(int kind, Str title, Str heading, Str body)
         }
 
         // Heights from the fonts: the heading and the text wrapped to tw.
-        int y = margin, hh = 0, th = 0;
+        int hh = 0, th = 0;
         WindowDC wd DEFER(defer_release_dc) = { dlg, GetDC(dlg) };
         if (wd.dc && font && bold) {
             Selected sel DEFER(defer_deselect) = { wd.dc, SelectObject(wd.dc, bold) };
@@ -127,19 +163,43 @@ void popup(int kind, Str title, Str heading, Str body)
             if (SendMessageW(label, LM_GETIDEALSIZE, tw, (LPARAM)&sz))   // MinGW lacks the second name
                 th = sz.cy;
         }
-        SetWindowPos(icon, NULL, margin, margin, isz, isz, SWP_NOZORDER | SWP_NOACTIVATE);
-        if (about) {
-            SetWindowPos(head, NULL, tx, y, tw, hh, SWP_NOZORDER | SWP_NOACTIVATE);
-            y += hh + gap;
-        }
-        SetWindowPos(label, NULL, tx, y, tw, th, SWP_NOZORDER | SWP_NOACTIVATE);
-        y += th + gap * 3 / 2;
-        if (!about && has_icon && y < margin + isz + gap)
-            y = margin + isz + gap;
+        // The icon beside the heading and the text, OK under them at the right; the popup fits them.
         int bw = MulDiv(80, ddpi, 96), bh = MulDiv(26, ddpi, 96);
-        int cw = tx + tw + margin;
-        SetWindowPos(ok, NULL, cw - margin - bw, y, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
-        RECT wr = { 0, 0, cw, y + bh + margin };
+        Clay_Context *was = Clay_GetCurrentContext();
+        Clay_SetCurrentContext(clay);
+        Clay_SetLayoutDimensions((Clay_Dimensions){ 100000, 100000 });
+        Clay_BeginLayout();
+        Clay_Sizing icon_size = { CLAY_SIZING_FIXED((float)isz), CLAY_SIZING_FIXED((float)isz) };
+        Clay_Sizing head_size = { CLAY_SIZING_FIXED((float)tw), CLAY_SIZING_FIXED((float)hh) };
+        Clay_Sizing text_size = { CLAY_SIZING_FIXED((float)tw), CLAY_SIZING_FIXED((float)th) };
+        Clay_Sizing ok_size = { CLAY_SIZING_FIXED((float)bw), CLAY_SIZING_FIXED((float)bh) };
+        CLAY({ .id = CLAY_ID("popup"), .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                                                   .padding = CLAY_PADDING_ALL((uint16_t)margin),
+                                                   .childGap = (uint16_t)(gap * 3 / 2) } }) {
+            CLAY({ .layout = { .childGap = (uint16_t)gap } }) {
+                if (has_icon)
+                    CLAY({ .id = CLAY_ID("icon"), .layout = { .sizing = icon_size } }) {}
+                CLAY({ .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = (uint16_t)gap } }) {
+                    if (about)
+                        CLAY({ .id = CLAY_ID("heading"), .layout = { .sizing = head_size } }) {}
+                    CLAY({ .id = CLAY_ID("text"), .layout = { .sizing = text_size } }) {}
+                }
+            }
+            CLAY({ .layout = { .sizing = { .width = CLAY_SIZING_GROW(0) }, .childAlignment = { .x = CLAY_ALIGN_X_RIGHT } } }) {
+                CLAY({ .id = CLAY_ID("ok"), .layout = { .sizing = ok_size } }) {}
+            }
+        }
+        Clay_EndLayout();
+        RECT client = box_of(CLAY_ID("popup")), ri = box_of(CLAY_ID("icon")), rh = box_of(CLAY_ID("heading")),
+             rt = box_of(CLAY_ID("text")), rk = box_of(CLAY_ID("ok"));
+        Clay_SetCurrentContext(was);
+        if (has_icon)
+            SetWindowPos(icon, NULL, ri.left, ri.top, ri.right - ri.left, ri.bottom - ri.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (about)
+            SetWindowPos(head, NULL, rh.left, rh.top, rh.right - rh.left, rh.bottom - rh.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(label, NULL, rt.left, rt.top, rt.right - rt.left, rt.bottom - rt.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(ok, NULL, rk.left, rk.top, rk.right - rk.left, rk.bottom - rk.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        RECT wr = { 0, 0, client.right - client.left, client.bottom - client.top };
         AdjustWindowRectExForDpi(&wr, style, FALSE, 0, ddpi);
         RECT cur;
         GetWindowRect(dlg, &cur);
