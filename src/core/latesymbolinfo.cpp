@@ -28,7 +28,8 @@ http://www.gnu.org/copyleft/gpl.html
 #include <wrl/client.h>
 #include "../utils/except.h"
 #include "latesymbolinfo.h"
-#include "profilergui.h"
+#include "../profiler/prefs.h"
+#include "../utils/log.h"
 
 #ifndef _MSC_VER
 #define __in
@@ -64,22 +65,22 @@ LateSymbolInfo::~LateSymbolInfo()
 	unloadMinidump();
 }
 
-// Send debugger output to the wxWidgets current logging facility.
+// Send debugger output to the core log.
 // The UI implements a logging facility in the form of a log panel.
 struct DebugOutputCallbacksWide : public IDebugOutputCallbacksWide
 {
-	HRESULT STDMETHODCALLTYPE QueryInterface(__in REFIID WXUNUSED(InterfaceId),
-											 __out PVOID *WXUNUSED(Interface)) noexcept override
+	HRESULT STDMETHODCALLTYPE QueryInterface(__in REFIID /*InterfaceId*/,
+											 __out PVOID * /*Interface*/) noexcept override
 	{
 		return E_NOINTERFACE;
 	}
 	ULONG STDMETHODCALLTYPE AddRef() noexcept override { return 1; }
 	ULONG STDMETHODCALLTYPE Release() noexcept override { return 0; }
 
-	HRESULT STDMETHODCALLTYPE Output(__in ULONG WXUNUSED(Mask), __in PCWSTR Text) noexcept override
+	HRESULT STDMETHODCALLTYPE Output(__in ULONG /*Mask*/, __in PCWSTR Text) noexcept override
 	{
 		//OutputDebugStringW(Text);
-		wxLogMessage(L"%s", Text);
+		core_log(CORE_LOG_INFO, L"%ls", Text);
 		return S_OK;
 	}
 };
@@ -140,7 +141,7 @@ void LateSymbolInfo::unloadMinidump()
 
 	if (!file_to_delete.empty())
 	{
-		wxRemoveFile(file_to_delete);
+		DeleteFileW(file_to_delete.c_str());
 		file_to_delete.clear();
 	}
 }

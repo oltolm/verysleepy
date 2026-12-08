@@ -26,10 +26,10 @@ http://www.gnu.org/copyleft/gpl.html
 #include "persistentlistctrl.h"
 #include "threadlist.h"
 #include "../profiler/symbolinfo.h"
-#include "../utils/osutils.h"
 #include <algorithm>
 #include <memory>
 #include <wx/msgdlg.h>
+#include <wx/progdlg.h>
 #include "../utils/except.h"
 
 BEGIN_EVENT_TABLE(ProcessList, wxListCtrl)
@@ -43,6 +43,8 @@ ProcessList::ProcessList(wxWindow *parent, ThreadList *threadList_)
 				 wxLC_REPORT | wxLC_SINGLE_SEL),
 	  timer(this, PROCESS_LIST_TIMER)
 {
+	if (sleepy_picker_new(&picker) != SLEEPY_OK)
+		throw SleepyException(wstr(sleepy_last_error()));
 	threadList = threadList_;
 	firstUpdate = true;
 	selected_process_id = 0;
@@ -73,28 +75,43 @@ ProcessList::ProcessList(wxWindow *parent, ThreadList *threadList_)
 	timer.Start(1000); // 1 second interval
 }
 
-void ProcessList::reloadSymbols(bool download)
+ProcessList::~ProcessList()
+{
+	sleepy_picker_free(picker);
+}
+
+// The symbol engine's messages go to the log; the dialog only shows that it is working.
+static bool downloadProgress(void *ctx, SleepyStr, int done, int)
+{
+	if (done >= 0 && ctx)
+		static_cast<wxProgressDialog *>(ctx)->Pulse();
+	return true;
+}
+
+void ProcessList::reloadSymbols(bool download, wxProgressDialog *progress)
 {
 	// Drop the thread list's reference before the old SymbolInfo goes away. Loading
 	// symbols pumps the message loop through the progress dialog, so the thread list
-	// timer can fire partway through and sample the target with this pointer.
-	threadList->updateThreads(NULL, NULL);
+	// update can fire partway through and sample the target with this pointer.
+	threadList->updateThreads(NULL, 0, NULL);
 
-	syminfo = std::make_unique<SymbolInfo>();
+	syminfo.reset();
 
 	//------------------------------------------------------------------------
 	//load up the debug info for it
 	//------------------------------------------------------------------------
 	try
 	{
-		const ProcessInfo *process_info = getSelectedProcessInfo();
-		if (!process_info)
+		unsigned pid = getSelectedProcessId();
+		if (!pid)
 			throw SleepyException(L"No process selected");
 
-		if (process_info->getID())
-		{
-			syminfo->loadSymbols(process_info->getID(), download);
-		}
+		wxBusyCursor busy;
+		// The download fills the symbol cache, which the load below then finds.
+		if (download && sleepy_download_symbols(pid, downloadProgress, progress) != SLEEPY_OK)
+			throw SleepyException(wstr(sleepy_last_error()));
+		syminfo = std::make_unique<SymbolInfo>();
+		syminfo->loadSymbols(pid, false);
 	}
 	catch (SleepyException &e)
 	{
@@ -107,57 +124,42 @@ void ProcessList::reloadSymbols(bool download)
 
 void ProcessList::OnSelected(wxListEvent& event)
 {
-	auto *process = (ProcessInfo *)GetItemData(event.GetIndex());
-	DWORD process_id = process ? process->getID() : 0;
+	auto *process = (SleepyProcess *)GetItemData(event.GetIndex());
+	unsigned process_id = process ? process->pid : 0;
 	if (this->selected_process_id != process_id)
 	{
 		this->selected_process_id = process_id;
+		if (sleepy_picker_select(picker, process_id) != SLEEPY_OK)
+			wxLogError("%ls\n", sleepy_last_error().chars);
 
 		// Also refreshes the thread list.
 		reloadSymbols(false);
 	}
 }
 
-DWORD ProcessList::getSelectedProcessId()
+unsigned ProcessList::getSelectedProcessId()
 {
-	auto pi = getSelectedProcessInfo();
-	return pi == nullptr ? 0 : pi->getID();
+	auto process = getSelectedProcess();
+	return process == nullptr ? 0 : process->pid;
 }
 
-const ProcessInfo *ProcessList::getSelectedProcessInfo()
+const SleepyProcess *ProcessList::getSelectedProcess()
 {
 	if (GetFirstSelected() != wxNOT_FOUND)
 	{
-		return (ProcessInfo *)GetItemData(GetFirstSelected());
+		return (SleepyProcess *)GetItemData(GetFirstSelected());
 	}
 	else
 		return NULL;
 }
 
-std::unique_ptr<SymbolInfo> ProcessList::takeSymbolInfo()
-{
-	return std::move(syminfo);
-}
-
-static __int64 getDiff(FILETIME before, FILETIME after)
-{
-	__int64 i0 = ((__int64)(before.dwHighDateTime) << 32) + before.dwLowDateTime;
-	__int64 i1 = ((__int64)( after.dwHighDateTime) << 32) +  after.dwLowDateTime;
-	return i1 - i0;
-}
-
-static __int64 getTotal(FILETIME time)
-{
-	return ((__int64)(time.dwHighDateTime) << 32) + time.dwLowDateTime;
-}
-
 void ProcessList::updateThreadList()
 {
-	if (syminfo && getSelectedProcessInfo())
+	if (syminfo && getSelectedProcess())
 	{
-		threadList->updateThreads(getSelectedProcessInfo(), syminfo.get());
+		threadList->updateThreads(picker, getSelectedProcess()->pid, syminfo.get());
 	} else {
-		threadList->updateThreads(NULL, NULL);
+		threadList->updateThreads(NULL, 0, NULL);
 	}
 }
 
@@ -179,36 +181,38 @@ void ProcessList::OnTimer(wxTimerEvent& WXUNUSED(event))
 	updateTimes();
 
 	fillList();
+
+	threadList->refresh();
 }
 
 static int ProcessComparator(wxIntPtr item1, wxIntPtr item2, wxIntPtr data)
 {
 	auto sort_column = ((wxListView *)data)->GetSortIndicator();
 	bool ascending = ((wxListView *)data)->IsAscendingSortIndicator();
-	auto a = (ProcessInfo *)item1;
-	auto b = (ProcessInfo *)item2;
+	auto a = (SleepyProcess *)item1;
+	auto b = (SleepyProcess *)item2;
 	if (!ascending)
 		std::swap(a, b);
 
 	switch (sort_column)
 	{
 	case ProcessList::COL_NAME:
-		return _wcsicmp(a->getName().c_str(), b->getName().c_str());
+		return _wcsicmp(a->name.chars, b->name.chars);
 	case ProcessList::COL_TYPE: {
-		if (a->getIs64Bits() == b->getIs64Bits())
-			return a->cpuUsage < b->cpuUsage ? -1 : a->cpuUsage > b->cpuUsage ? 1 : 0;
-		return a->getIs64Bits() < b->getIs64Bits()	 ? -1
-			   : a->getIs64Bits() > b->getIs64Bits() ? 1
-													 : 0;
+		if (a->is_64bit == b->is_64bit)
+			return a->cpu_percent < b->cpu_percent ? -1 : a->cpu_percent > b->cpu_percent ? 1 : 0;
+		return a->is_64bit < b->is_64bit   ? -1
+			   : a->is_64bit > b->is_64bit ? 1
+										   : 0;
 	}
 	case ProcessList::COL_CPUUSAGE:
-		return a->cpuUsage < b->cpuUsage ? -1 : a->cpuUsage > b->cpuUsage ? 1 : 0;
+		return a->cpu_percent < b->cpu_percent ? -1 : a->cpu_percent > b->cpu_percent ? 1 : 0;
 	case ProcessList::COL_TOTALCPU:
-		return a->totalCpuTimeMs < b->totalCpuTimeMs   ? -1
-			   : a->totalCpuTimeMs > b->totalCpuTimeMs ? 1
-													   : 0;
+		return a->cpu_total_ms < b->cpu_total_ms   ? -1
+			   : a->cpu_total_ms > b->cpu_total_ms ? 1
+												   : 0;
 	case ProcessList::COL_PID:
-		return a->getID() < b->getID() ? -1 : a->getID() > b->getID() ? 1 : 0;
+		return a->pid < b->pid ? -1 : a->pid > b->pid ? 1 : 0;
 	case ProcessList::NUM_COLUMNS:
 		break;
 	}
@@ -236,28 +240,26 @@ void ProcessList::fillList()
 	Freeze();
 	for (int i = 0; i < GetItemCount(); ++i)
 	{
-		ProcessInfo *process = (ProcessInfo *)GetItemData(i);
+		SleepyProcess *process = (SleepyProcess *)GetItemData(i);
 
-		this->SetItem(i, COL_NAME, process->getName());
+		this->SetItem(i, COL_NAME, wstr(process->name));
 
 		wxString str;
-		if (process->cpuUsage >= 0)
-			str = wxString::Format("%i%%", process->cpuUsage);
+		if (process->cpu_percent >= 0)
+			str = wxString::Format("%i%%", process->cpu_percent);
 		else
 			str = "-";
 		this->SetItem(i, COL_CPUUSAGE, str);
 
-		if (process->totalCpuTimeMs >= 0)
-			str = wxString::Format("%0.1f s", (double)(process->totalCpuTimeMs) / 1000);
+		if (process->cpu_total_ms >= 0)
+			str = wxString::Format("%0.1f s", (double)(process->cpu_total_ms) / 1000);
 		else
 			str = "-";
 		this->SetItem(i, COL_TOTALCPU, str);
 
-		str = wxString::Format("%li", process->getID());
+		str = wxString::Format("%u", process->pid);
 		this->SetItem(i, COL_PID, str);
-		bool is64Bit = false;
-		Is64BitProcess(process->getID(), is64Bit);
-		if (is64Bit)
+		if (process->is_64bit)
 		{
 			SetItem(i,COL_TYPE,"64-bit");
 		}
@@ -271,27 +273,31 @@ void ProcessList::fillList()
 
 void ProcessList::updateProcesses()
 {
-	const ProcessInfo *selectedProcess = this->getSelectedProcessInfo();
+	const SleepyProcess *selectedProcess = this->getSelectedProcess();
 	DeleteAllItems();
 
 	processes.clear();
-	threadList->updateThreads(NULL, NULL);
+	threadList->updateThreads(NULL, 0, NULL);
 
 	// The thread list is now empty, so re-selecting the same process must
 	// repopulate it rather than be skipped as an unchanged selection.
 	selected_process_id = 0;
+	(void)sleepy_picker_select(picker, 0);
 
-	this->processes = ProcessInfo::enumProcesses();
+	SleepyProcesses list;
+	if (sleepy_picker_refresh(picker) != SLEEPY_OK || sleepy_picker_processes(picker, &list) != SLEEPY_OK)
+	{
+		wxLogError("%ls\n", sleepy_last_error().chars);
+		return;
+	}
+	this->processes.assign(list.items, list.items + list.count);
 	for(int i=0; i<(int)processes.size(); ++i)
 	{
 		this->InsertItem(i, "");
 		SetItemPtrData(i, (wxUIntPtr)&processes[i]);
 	}
 
-	lastTime = wxGetLocalTimeMillis();
-
 	// We need to wait a bit before we can get any useful CPU usage data to sort on.
-	updateTimes();
 	Sleep(200);
 	updateTimes();
 
@@ -307,8 +313,8 @@ void ProcessList::updateProcesses()
 		{
 			for (int i = 0; i < GetItemCount(); ++i)
 			{
-				auto *process = (ProcessInfo *)GetItemData(i);
-				if (process->getName() == prevProcess)
+				auto *process = (SleepyProcess *)GetItemData(i);
+				if (wstr(process->name) == prevProcess)
 				{
 					this->SetFocus();
 					this->EnsureVisible(i);
@@ -322,40 +328,17 @@ void ProcessList::updateProcesses()
 
 void ProcessList::updateTimes()
 {
-	wxLongLong now = wxGetLocalTimeMillis();
-	int sampleTimeDiff = (now - lastTime).ToLong();
-	lastTime = now;
-
-	for (int i = 0; i < GetItemCount(); ++i)
+	SleepyProcesses list;
+	if (sleepy_picker_update(picker) != SLEEPY_OK || sleepy_picker_processes(picker, &list) != SLEEPY_OK)
 	{
-		ProcessInfo *process = (ProcessInfo *)GetItemData(i);
-		process->cpuUsage = -1;
-		process->totalCpuTimeMs = -1;
+		wxLogError("%ls\n", sleepy_last_error().chars);
+		return;
+	}
 
-		__int64 coreCount = 0;
-
-		DWORD pid = process->getID();
-		handle_ptr process_handle(OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid));
-		if (!process_handle)
-			continue;
-
-		FILETIME CreationTime, ExitTime, KernelTime, UserTime;
-		BOOL result =
-			GetProcessTimes(process_handle.get(), &CreationTime, &ExitTime, &KernelTime, &UserTime);
-		if (!result)
-			continue;
-
-		coreCount = GetCoresForProcess(process_handle.get());
-
-		__int64 kernel_diff = getDiff(process->prevKernelTime, KernelTime);
-		__int64 user_diff = getDiff(process->prevUserTime, UserTime);
-		process->prevKernelTime = KernelTime;
-		process->prevUserTime = UserTime;
-
-		if (sampleTimeDiff > 0 && coreCount > 0)
-			process->cpuUsage =
-				(((kernel_diff + user_diff) / 10000) * 100 / sampleTimeDiff) / coreCount;
-
-		process->totalCpuTimeMs = (getTotal(KernelTime) + getTotal(UserTime)) / 10000;
+	// The rows keep their places; only the times change.
+	for (int i = 0; i < list.count && i < (int)processes.size(); ++i)
+	{
+		processes[i].cpu_percent = list.items[i].cpu_percent;
+		processes[i].cpu_total_ms = list.items[i].cpu_total_ms;
 	}
 }

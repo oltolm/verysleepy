@@ -15,9 +15,7 @@
 // --module: FUNCTION appears in the capture, always under MODULE.
 // --only:  the named threads are exactly the ones with samples.
 // --timeout: how long sleepy may run before it and its target are killed (default 60).
-#include <wx/init.h>
-#include <wx/wfstream.h>
-#include <wx/zipstrm.h>
+#include <miniz.h>
 #include <windows.h>
 #include <shellapi.h>
 #include <cstdio>
@@ -77,8 +75,6 @@ static int fail(const char *message)
 
 int main()
 {
-	wxInitializer wxinit;
-
 	int argc;
 	wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 
@@ -234,19 +230,25 @@ int main()
 	// Read the capture.
 	std::map<std::string, std::string> entries;
 	{
-		wxFFileInputStream file(out);
-		if (!file.IsOk())
+		FILE *file = _wfopen(out.c_str(), L"rb");
+		if (!file)
 			return fail("no capture written");
-		wxZipInputStream zip(file);
-		while (wxZipEntry *entry = zip.GetNextEntry())
+		mz_zip_archive zip = {};
+		if (!mz_zip_reader_init_cfile(&zip, file, 0, 0))
+			return fail("capture is not a zip file");
+		for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip); ++i)
 		{
-			std::string data;
-			char buf[4096];
-			while (zip.Read(buf, sizeof(buf)).LastRead() > 0)
-				data.append(buf, zip.LastRead());
-			entries[entry->GetName().ToStdString()] = data;
-			delete entry;
+			mz_zip_archive_file_stat stat;
+			size_t size;
+			void *data;
+			if (!mz_zip_reader_file_stat(&zip, i, &stat) ||
+				!(data = mz_zip_reader_extract_to_heap(&zip, i, &size, 0)))
+				return fail("could not read a capture entry");
+			entries[stat.m_filename] = std::string((const char *)data, size);
+			mz_free(data);
 		}
+		mz_zip_reader_end(&zip);
+		fclose(file);
 	}
 	for (const char *name : {"Stats.txt", "Symbols.txt", "Callstacks.txt", "Threads.txt"})
 		if (!entries.count(name))

@@ -24,6 +24,7 @@ http://www.gnu.org/copyleft/gpl.html
 #include "CallstackView.h"
 #include "contextmenu.h"
 #include "mainwin.h"
+#include "profilergui.h"
 #include "../utils/container.h"
 #include <wx/menu.h>
 #include <wx/clipbrd.h>
@@ -113,20 +114,21 @@ private:
 	wxMenu* mMenu;
 };
 
-void FunctionMenu(wxListView *list, Database *database, const Database::Symbol *sym,
-				  const std::vector<Database::Address> &selection)
+void FunctionMenu(wxListView *list, unsigned long long address,
+				  const std::vector<unsigned long long> &selection)
 {
-	if (!sym || selection.empty())
+	SleepyFunction sym;
+	if (selection.empty() || sleepy_capture_function(theMainWin->getCapture(), address, &sym) != SLEEPY_OK)
 		return;
 
 	FunctionMenuWindow funcWindow(list);
 	wxMenu menu; // PopupMenu does not take ownership
-	Database::Address addr = sym->address;
+	unsigned long long addr = sym.function_address;
 
-	// Focused symbol properties
-	wxString procname       = sym->procname;
-	wxString sourcefilename = database->getFileName  (sym->sourcefile);
-	wxString modulename     = database->getModuleName(sym->module    );
+	// Focused symbol properties, copied: a reload replaces the capture's strings
+	wxString procname       = wstr(sym.name);
+	wxString sourcefilename = wstr(sym.source_file);
+	wxString modulename     = wstr(sym.module);
 
 	menu.Append(ID_COPY, "&Copy");
 	menu.AppendSeparator();
@@ -139,11 +141,11 @@ void FunctionMenu(wxListView *list, Database *database, const Database::Symbol *
 		menu.AppendCheckItem(ID_COLLAPSE_FUNC,
 			"Collapse child calls",
 			"Present all CPU time in functions called by this function as if inside this function")
-			->Check(IsOsFunction(procname));
+			->Check(sleepy_is_os_function(sleepyStr(procname.ToStdWstring())));
 		menu.AppendCheckItem(ID_COLLAPSE_MOD,
 			wxString::Format("Collapse all %s calls", modUpper),
 			"Present all CPU time in functions called by functions in this module as if inside functions in this module")
-			->Check(IsOsModule(modUpper));
+			->Check(sleepy_is_os_module(sleepyStr(modUpper.ToStdWstring())));
 		menu.AppendCheckItem(ID_SET_ROOT,
 			wxString::Format("Set root to %s", procname),
 			"Ignore all CPU samples except for functions called by this function");
@@ -162,7 +164,7 @@ void FunctionMenu(wxListView *list, Database *database, const Database::Symbol *
 		menu.AppendSeparator();
 	}
 
-	wxString highlightTarget = selection.size()==1 ? sym->procname : L"selected";
+	wxString highlightTarget = selection.size()==1 ? procname : L"selected";
 	if (set_get(theMainWin->getViewState()->highlighted, addr))
 		menu.AppendCheckItem(ID_UNHIGHLIGHT, wxString::Format("Unhighlight %s", highlightTarget));
 	else
@@ -191,24 +193,17 @@ void FunctionMenu(wxListView *list, Database *database, const Database::Symbol *
 	}
 
 	case ID_COLLAPSE_FUNC:
-		if (IsOsFunction(procname))
-			RemoveOsFunction(procname);
-		else
-			AddOsFunction(procname);
-		theMainWin->refresh();
+		theMainWin->setOsFunction(procname.ToStdWstring(),
+								  !sleepy_is_os_function(sleepyStr(procname.ToStdWstring())));
 		break;
 
 	case ID_COLLAPSE_MOD:
-		if (IsOsModule(modulename))
-			RemoveOsModule(modulename);
-		else
-			AddOsModule(modulename);
-		theMainWin->refresh();
+		theMainWin->setOsModule(modulename.ToStdWstring(),
+								!sleepy_is_os_module(sleepyStr(modulename.ToStdWstring())));
 		break;
 
 	case ID_SET_ROOT:
-		database->setRoot(sym);
-		theMainWin->refresh();
+		theMainWin->setRoot(addr);
 		break;
 
 	case ID_FILTER_FUNC:

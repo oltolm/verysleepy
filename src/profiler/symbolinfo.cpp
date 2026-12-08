@@ -22,7 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 #include "symbolinfo.h"
-#include "../wxProfilerGUI/profilergui.h"
+#include "prefs.h"
 
 #include "../utils/osutils.h"
 #include <utility>
@@ -30,10 +30,10 @@ http://www.gnu.org/copyleft/gpl.html
 #include <psapi.h>
 #include "../utils/dbginterface.h"
 #include <algorithm>
+#include <cassert>
 #include <shlwapi.h>
-#include <wx/file.h>
-#include <wx/filename.h>
 #include "../utils/except.h"
+#include "../utils/log.h"
 #include "appinfo.h"
 
 SymLogFn *g_symLog = NULL;
@@ -52,7 +52,7 @@ BOOL CALLBACK EnumModules(
 
 SymbolInfo::SymbolInfo() {}
 
-BOOL CALLBACK symCallback(HANDLE WXUNUSED(hProcess), ULONG ActionCode, ULONG64 CallbackData, ULONG64 WXUNUSED(UserContext))
+BOOL CALLBACK symCallback(HANDLE, ULONG ActionCode, ULONG64 CallbackData, ULONG64)
 {
 	switch(ActionCode)
 	{
@@ -153,8 +153,6 @@ void SymbolInfo::loadSymbols(DWORD process_id, bool download)
 	assert(!process_handle);
 
 	process_handle.reset(OpenProcess(PROCESS_ALL_ACCESS, FALSE, process_id));
-
-	wxBusyCursor busy;
 
 	is64BitProcess = Is64BitProcess(process_handle.get());
 
@@ -366,10 +364,12 @@ const std::wstring SymbolInfo::getProcForAddr(PROFILER_ADDR addr,
 
 	if(!result)
 	{
+		wchar_t buf[32];
 		if(is64BitProcess)
-			return wxString::Format(L"[%016llX]", addr).wc_string();
+			swprintf(buf, _countof(buf), L"[%016llX]", addr);
 		else
-			return wxString::Format(L"[%08X]", (unsigned __int32)(addr)).wc_string();
+			swprintf(buf, _countof(buf), L"[%08X]", (unsigned __int32)(addr));
+		return buf;
 	}
 
 	//------------------------------------------------------------------------
@@ -420,28 +420,35 @@ std::wstring SymbolInfo::saveMinidump()
 {
 	if (!Is64BitProcess(process_handle.get()))
 	{
-		wxLogWarning(
+		core_log(CORE_LOG_WARNING,
 			L"Warning: minidumps of 32-bit processes saved by 64-bit processes will most likely not be saved correctly.\n"
-			L"Use the 32-bit version of " _T(APPNAME) L" to profile 32-bit processes if a minidump needs to be included."
+			L"Use the 32-bit version of " APPNAME L" to profile 32-bit processes if a minidump needs to be included."
 		);
 	}
 
-	wxFile f;
-	std::wstring dumppath = wxFileName::CreateTempFileName(wxEmptyString, &f).wc_string();
+	wchar_t tempDir[MAX_PATH + 1];
+	wchar_t tempFile[MAX_PATH];
+	wenforce(GetTempPathW(_countof(tempDir), tempDir) &&
+				 GetTempFileNameW(tempDir, L"slp", 0, tempFile),
+			 "GetTempFileName");
+	std::wstring dumppath = tempFile;
+	HANDLE f = CreateFileW(dumppath.c_str(), GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+						   FILE_ATTRIBUTE_NORMAL, NULL);
 	try
 	{
+		wenforce(f != INVALID_HANDLE_VALUE, "CreateFile");
 		wenforce(dbgHelp->Loaded && dbgHelp->MiniDumpWriteDump(
 									   process_handle.get(), GetProcessId(process_handle.get()),
-									   (HANDLE)_get_osfhandle(f.fd()), MiniDumpNormal, NULL, NULL,
-									   NULL),
+									   f, MiniDumpNormal, NULL, NULL, NULL),
 				 "MiniDumpWriteDump");
 	}
 	catch (...)
 	{
-		f.Close();
-		wxRemoveFile(dumppath);
+		if (f != INVALID_HANDLE_VALUE)
+			CloseHandle(f);
+		DeleteFileW(dumppath.c_str());
 		throw;
 	}
-	f.Close();
+	CloseHandle(f);
 	return dumppath;
 }

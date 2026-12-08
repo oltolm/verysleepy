@@ -21,7 +21,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 #include "dbginterface.h"
-#include <wx/log.h>
+#include "log.h"
+#include <cwctype>
 
 DbgHelp dbgHelpDrMingw;
 DbgHelp dbgHelpWine;
@@ -55,11 +56,26 @@ static bool dbgHelpTryLoad(LPCWSTR name, DbgHelp* dest)
 	return true;
 }
 
-static void dbgHelpLoad(LPCWSTR name, DbgHelp* dest, const wxString& description)
+static void dbgHelpLoad(LPCWSTR name, DbgHelp* dest, const wchar_t *description)
 {
 	if (!dbgHelpTryLoad(name, dest))
-		wxLogWarning("Could not load %s: %s\n%s will be unavailable.", name, wxSysErrorMsg(),
-					 description);
+	{
+		wchar_t *msg = nullptr;
+		FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+						   FORMAT_MESSAGE_IGNORE_INSERTS,
+					   NULL, GetLastError(), 0, (LPWSTR)&msg, 0, NULL);
+		if (msg)
+		{
+			// Drop the line end and the capital.
+			size_t len = wcslen(msg);
+			while (len > 0 && (msg[len - 1] == L'\r' || msg[len - 1] == L'\n'))
+				msg[--len] = 0;
+			msg[0] = towlower(msg[0]);
+		}
+		core_log(CORE_LOG_WARNING, L"Could not load %ls: %ls\n%ls will be unavailable.", name,
+				 msg ? msg : L"", description);
+		LocalFree(msg);
+	}
 }
 
 bool dbgHelpInit(bool useWine)
@@ -67,7 +83,7 @@ bool dbgHelpInit(bool useWine)
 	// Called again when Wine is chosen after startup; what is loaded stays loaded.
 	// Import the DrMingw dbghelp.dll
 	if (!dbgHelpDrMingw.Loaded)
-		dbgHelpLoad(L"dbghelpdr.dll", &dbgHelpDrMingw, "Dr. MinGW debug information");
+		dbgHelpLoad(L"dbghelpdr.dll", &dbgHelpDrMingw, L"Dr. MinGW debug information");
 
 	// The Wine builds are only shipped when running under Wine, so do not go looking
 	// for them otherwise: the load always fails and only produces warnings.
@@ -75,11 +91,11 @@ bool dbgHelpInit(bool useWine)
 	{
 		// Import the Wine dbghelp.dll
 		if (!dbgHelpWine.Loaded)
-			dbgHelpLoad(L"dbghelpw.dll", &dbgHelpWine, "Wine debug information");
+			dbgHelpLoad(L"dbghelpw.dll", &dbgHelpWine, L"Wine debug information");
 
 		// Import the Wine Wow64 dbghelp.dll
 		if (!dbgHelpWineWow64.Loaded)
-			dbgHelpLoad(L"dbghelpw_wow64.dll", &dbgHelpWineWow64, "WoW64 Wine debug information");
+			dbgHelpLoad(L"dbghelpw_wow64.dll", &dbgHelpWineWow64, L"WoW64 Wine debug information");
 	}
 
 	return true;

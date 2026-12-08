@@ -34,9 +34,9 @@ http://www.gnu.org/copyleft/gpl.html
 #include <wx/wfstream.h>
 #include <wx/listctrl.h>
 #include "contextmenu.h"
-#include "database.h"
 #include "mainwin.h"
 #include "persistentlistctrl.h"
+#include "profilergui.h"
 #include "../utils/container.h"
 #include "../utils/stringutils.h"
 #include "palette.h"
@@ -48,8 +48,8 @@ EVT_LIST_ITEM_SELECTED(LIST_CTRL, CallstackView::OnSelected)
 EVT_CONTEXT_MENU(CallstackView::OnContextMenu)
 END_EVENT_TABLE()
 
-CallstackView::CallstackView(wxWindow *parent,Database *_database)
-:	wxWindow(parent,wxID_ANY), database(_database), callstackActive(0), currSymbol(NULL)
+CallstackView::CallstackView(wxWindow *parent)
+:	wxWindow(parent,wxID_ANY), currFunction(0), callstackActive(0), callstackCount(0)
 {
 	listCtrl = new wxListView(this, LIST_CTRL, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_SINGLE_SEL);
 	setupColumn(COL_NAME,			170,	_T("Name"));
@@ -78,9 +78,9 @@ CallstackView::CallstackView(wxWindow *parent,Database *_database)
 void CallstackView::OnSelected(wxListEvent& event)
 {
 	long itemSelected = event.GetIndex();
-	if (callstackActive < callstacks.size() && (size_t)itemSelected < callstacks[callstackActive]->symbols.size())
+	if (callstackActive < callstackCount && (size_t)itemSelected < frameAddresses.size())
 	{
-		theMainWin->focusSymbol(callstacks[callstackActive]->addresses[itemSelected]);
+		theMainWin->focusSymbol(frameAddresses[itemSelected]);
 	}
 }
 
@@ -98,53 +98,30 @@ void CallstackView::setupColumn(ColumnType index, int width, const wxString &nam
 	listCtrl->InsertColumn(index, itemCol);
 }
 
-void CallstackView::showCallStack(const Database::Symbol *symbol)
+void CallstackView::showCallStack(std::optional<unsigned long long> address)
 {
-	if (!symbol)
+	SleepyFunction function;
+	if (!address || sleepy_capture_function(theMainWin->getCapture(), *address, &function) != SLEEPY_OK)
 	{
 		reset();
 		return;
 	}
 
-	// No early return for an unchanged symbol: the root or thread filter may have changed.
-	currSymbol = symbol;
-
-	const Database::CallStack *pCallStackSelected;
-	if(callstackActive < callstacks.size()) {
-		pCallStackSelected = callstacks[callstackActive];
-	} else {
-		pCallStackSelected = NULL;
-	}
-
-	callstacks = database->getCallstacksContaining(symbol);
-	std::vector<std::pair<const Database::CallStack *, double>> callstackCosts(callstacks.size());
-	for (size_t i = 0; i < callstackCosts.size(); ++i)
-	{
-		callstackCosts[i].first = callstacks[i];
-		callstackCosts[i].second = database->getFilteredSampleCount(callstacks[i]->samples);
-	}
-
-	std::sort(callstackCosts.begin(), callstackCosts.end(), [](std::pair<const Database::CallStack *, double> const& a, std::pair<const Database::CallStack *, double> const& b) {
-		return a.second > b.second;
-	});
-
-	callstackActive = 0;
-
-	for(size_t i=0;i<callstacks.size();i++)  {
-		callstacks[i] = callstackCosts[i].first;
-		if(callstacks[i] == pCallStackSelected) {
-			callstackActive = i;
-		}
-	}
-	updateList();
+	// No early return for an unchanged function: the root or thread filter may have changed.
+	currAddress = address;
+	currFunction = function.function_address;
+	updateList(true);
 }
 
 void CallstackView::reset()
 {
-	callstacks.clear();
+	callstackCount = 0;
 	callstackActive = 0;
+	activeFrames.clear();
+	frameAddresses.clear();
+	frameFunctions.clear();
 	callstackStats.clear();
-	currSymbol = NULL;
+	currAddress.reset();
 	listCtrl->DeleteAllItems();
 	updateTools();
 }
@@ -152,82 +129,107 @@ void CallstackView::reset()
 void CallstackView::updateTools()
 {
 	toolBar->EnableTool(TOOL_PREV,callstackActive != 0);
-	toolBar->EnableTool(TOOL_NEXT, !callstacks.empty() && callstackActive < callstacks.size()-1);
-	toolBar->EnableTool(TOOL_EXPORT_CSV,!callstacks.empty());
+	toolBar->EnableTool(TOOL_NEXT, callstackCount != 0 && callstackActive < callstackCount-1);
+	toolBar->EnableTool(TOOL_EXPORT_CSV,callstackCount != 0);
 	toolBar->SetToolLabel(TOOL_LABEL, callstackStats);
 	toolBar->Realize();
 	toolBar->Refresh();
 }
 
-void CallstackView::updateList()
+void CallstackView::updateList(bool keepActive)
 {
-	const Database::CallStack *now = NULL;
-	if(callstackActive < callstacks.size())
-		now = callstacks[callstackActive];
+	SleepyCallstacks stacks = {};
+	if (!currAddress || sleepy_capture_callstacks(theMainWin->getCapture(), *currAddress, &stacks) != SLEEPY_OK)
+		stacks = {};
+	callstackCount = stacks.count;
+
+	if (keepActive)
+	{
+		callstackActive = 0;
+		for (int i = 0; i < stacks.count; i++)
+		{
+			const SleepyCallstack &stack = stacks.items[i];
+			if (std::equal(activeFrames.begin(), activeFrames.end(), stack.frames, stack.frames + stack.frame_count,
+						   [](unsigned long long a, const SleepyFrame &b) { return a == b.address; }))
+			{
+				callstackActive = i;
+				break;
+			}
+		}
+	}
+
+	const SleepyCallstack *now = NULL;
+	if(callstackActive < callstackCount)
+		now = &stacks.items[callstackActive];
 	if(now) {
-		double totalcount = database->getMainList().totalcount;
-		double nowCount = database->getFilteredSampleCount(now->samples);
 		callstackStats = wxString::Format("Call stack %d of %d | Accounted for %0.2fs (%0.2f%%)",
-			(int)(callstackActive+1),(int)callstacks.size(),nowCount,
-			totalcount > 0 ? nowCount * 100 / totalcount : 0.0);
+			(int)(callstackActive+1),(int)callstackCount,now->samples,now->percent);
 	} else {
 		callstackStats = wxString("");
 	}
 
 	updateTools();
 
+	activeFrames.clear();
 	if(!now)
 		return;
 
 	const ViewState *viewstate = theMainWin->getViewState();
 
-	for (size_t i = 0; i < now->symbols.size(); i++)
+	frameAddresses.clear();
+	frameFunctions.clear();
+	for (int i = 0; i < now->frame_count; i++)
 	{
-		const Database::Symbol *snow = now->symbols[i];
-		Database::Address addr = now->addresses[i];
-		const Database::AddrInfo *addrinfo = database->getAddrInfo(addr);
+		const SleepyFrame &frame = now->frames[i];
 
-		if (i == (size_t)listCtrl->GetItemCount())
-			listCtrl->InsertItem(i, snow->procname);
+		if (i == listCtrl->GetItemCount())
+			listCtrl->InsertItem(i, wstr(frame.name));
 		else
-			listCtrl->SetItem(i, COL_NAME, snow->procname);
+			listCtrl->SetItem(i, COL_NAME, wstr(frame.name));
 
-		if (snow->isCollapseFunction || snow->isCollapseModule)
+		if (frame.collapsed)
 			listCtrl->SetItemTextColour(i, palette::collapsed());
 		else
 			listCtrl->SetItemTextColour(i, listCtrl->GetTextColour());
 
-		if (set_get(viewstate->highlighted, snow->address))
+		if (set_get(viewstate->highlighted, frame.function_address))
 			listCtrl->SetItemBackgroundColour(i, palette::highlight());
 		else
 			listCtrl->SetItemBackgroundColour(i, listCtrl->GetBackgroundColour());
 
-		listCtrl->SetItem(i, COL_MODULE    , database->getModuleName(snow->module));
-		listCtrl->SetItem(i, COL_SOURCEFILE, database->getFileName  (snow->sourcefile));
-		listCtrl->SetItem(i, COL_SOURCELINE, wxString::Format("%d", addrinfo->sourceline));
-		listCtrl->SetItem(i, COL_ADDRESS   , wxString::Format("%#llx", addr));
+		listCtrl->SetItem(i, COL_MODULE    , wstr(frame.module));
+		listCtrl->SetItem(i, COL_SOURCEFILE, wstr(frame.source_file));
+		listCtrl->SetItem(i, COL_SOURCELINE, wxString::Format("%d", frame.source_line));
+		listCtrl->SetItem(i, COL_ADDRESS   , wxString::Format("%#llx", frame.address));
 
 		wxFont font = listCtrl->GetFont();
-		if(snow == currSymbol)
+		if(frame.function_address == currFunction)
 			font.SetWeight(wxFONTWEIGHT_BOLD);
 		else
 			font.SetWeight(wxFONTWEIGHT_NORMAL);
 
 		listCtrl->SetItemFont(i, font);
 		listCtrl->Select(i, false);
-		listCtrl->SetItemPtrData(i, (wxUIntPtr)addrinfo);
+		activeFrames.push_back(frame.address);
+		frameAddresses.push_back(frame.address);
+		frameFunctions.push_back(frame.function_address);
 	}
 
-	while ((size_t)listCtrl->GetItemCount() > now->symbols.size())
+	while (listCtrl->GetItemCount() > now->frame_count)
 		listCtrl->DeleteItem(listCtrl->GetItemCount()-1);
 }
 
 void CallstackView::exportCSV(wxFileOutputStream &file)
 {
+	SleepyCallstacks stacks = {};
+	if (!currAddress || sleepy_capture_callstacks(theMainWin->getCapture(), *currAddress, &stacks) != SLEEPY_OK ||
+		callstackActive >= (size_t)stacks.count)
+		return;
+	const SleepyCallstack &now = stacks.items[callstackActive];
+
 	wxTextOutputStream txt(file);
 
 	int columnCount = listCtrl->GetColumnCount();
-	int rowCount = listCtrl->GetItemCount();
 
 	for (int columnIndex = 0; columnIndex < columnCount; columnIndex++)
 	{
@@ -238,11 +240,18 @@ void CallstackView::exportCSV(wxFileOutputStream &file)
 		txt << ((columnIndex == (columnCount - 1)) ? "\n" : ",");
 	}
 
-	for(int rowIndex = 0; rowIndex < rowCount; rowIndex++)
+	for(int rowIndex = 0; rowIndex < now.frame_count; rowIndex++)
 	{
+		const SleepyFrame &frame = now.frames[rowIndex];
+		std::wstring cells[MAX_COLUMNS];
+		cells[COL_NAME] = wstr(frame.name);
+		cells[COL_MODULE] = wstr(frame.module);
+		cells[COL_SOURCEFILE] = wstr(frame.source_file);
+		cells[COL_SOURCELINE] = wxString::Format("%d", frame.source_line).ToStdWstring();
+		cells[COL_ADDRESS] = wxString::Format("%#llx", frame.address).ToStdWstring();
 		for(int columnIndex = 0; columnIndex < columnCount; columnIndex++ )
 		{
-			writeQuote(txt, listCtrl->GetItemText(rowIndex, columnIndex).ToStdWstring(), '"');
+			writeQuote(txt, cells[columnIndex], '"');
 			txt << ((columnIndex == (columnCount - 1)) ? "\n" : ",");
 		}
 	}
@@ -252,11 +261,11 @@ void CallstackView::OnTool(wxCommandEvent &event)
 {
 	if(event.GetId() == TOOL_PREV) {
 		callstackActive--;
-		updateList();
+		updateList(false);
 	}
 	if(event.GetId() == TOOL_NEXT) {
 		callstackActive++;
-		updateList();
+		updateList(false);
 	}
 	if(event.GetId() == TOOL_EXPORT_CSV) {
 		wxFileDialog dlg(this, "Export Callstack As", wxEmptyString, "callstack.csv",
@@ -265,7 +274,10 @@ void CallstackView::OnTool(wxCommandEvent &event)
 		{
 			wxFileOutputStream file(dlg.GetPath());
 			if(!file.IsOk())
+			{
 				wxLogSysError("Could not export profile data.\n");
+				return;
+			}
 			exportCSV(file);
 		}
 	}
@@ -276,27 +288,25 @@ void CallstackView::OnContextMenu(wxContextMenuEvent& WXUNUSED(event))
 	long focused = listCtrl->GetFocusedItem();
 	if (focused == wxNOT_FOUND)
 		return;
-	const Database::AddrInfo *focusedInfo = (const Database::AddrInfo *)listCtrl->GetItemData(focused);
 
-	std::vector<Database::Address> selection;
+	std::vector<unsigned long long> selection;
 	for (long i = listCtrl->GetFirstSelected(); i != wxNOT_FOUND; i = listCtrl->GetNextSelected(i))
-		selection.push_back(((const Database::AddrInfo *)listCtrl->GetItemData(i))->symbol->address);
+		selection.push_back(frameFunctions[i]);
 
-	FunctionMenu(listCtrl, database, focusedInfo->symbol, selection);
+	FunctionMenu(listCtrl, frameAddresses[focused], selection);
 }
 
 void CallstackView::updateHighlight(
-	const std::vector<Database::Address>& addresses)
+	const std::vector<unsigned long long>& functionAddresses)
 {
 	const ViewState *viewstate = theMainWin->getViewState();
 
 	for (int i = 0; i < listCtrl->GetItemCount(); ++i)
 	{
-		const auto addrinfo = (Database::AddrInfo *)listCtrl->GetItemData(i);
-		if (std::find(addresses.begin(), addresses.end(),
-					  addrinfo->symbol->address) != addresses.end())
+		const unsigned long long function = frameFunctions[i];
+		if (std::find(functionAddresses.begin(), functionAddresses.end(), function) != functionAddresses.end())
 		{
-			if (set_get(viewstate->highlighted, addrinfo->symbol->address))
+			if (set_get(viewstate->highlighted, function))
 				listCtrl->SetItemBackgroundColour(i, palette::highlight());
 			else
 				listCtrl->SetItemBackgroundColour(

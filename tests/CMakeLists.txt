@@ -14,7 +14,7 @@ add_dependencies(spinsleep spinlib)
 add_executable(capturetest capturetest.cpp)
 target_compile_features(capturetest PRIVATE cxx_std_17)
 target_compile_definitions(capturetest PRIVATE UNICODE _UNICODE)
-target_link_libraries(capturetest PRIVATE wxWidgets::wxWidgets)
+target_link_libraries(capturetest PRIVATE miniz)
 
 set(CAPTURE_TEST
   $<TARGET_FILE:capturetest>
@@ -105,3 +105,15 @@ add_test(NAME rejects_run_with_attach COMMAND $<TARGET_FILE:capturetest>
 # Each test profiles a busy target; running them side by side skews the shares.
 get_property(capture_tests DIRECTORY PROPERTY TESTS)
 set_tests_properties(${capture_tests} PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+
+# The C API, called from C. It sits beside dbghelpdr.dll, which it loads by name.
+add_executable(apitest apitest.c)
+set_target_properties(apitest PROPERTIES
+  C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
+  LINKER_LANGUAGE CXX
+  RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+target_compile_options(apitest PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
+target_link_libraries(apitest PRIVATE sleepycore)
+add_dependencies(apitest spinsleep sleepy stage_mgwhelp)
+add_test(NAME api_c COMMAND apitest $<TARGET_FILE:spinsleep>)
+set_tests_properties(api_c PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)

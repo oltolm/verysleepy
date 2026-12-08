@@ -24,6 +24,7 @@ http://www.gnu.org/copyleft/gpl.html
 #include "palette.h"
 #include "mainwin.h"
 #include "persistentlistctrl.h"
+#include "profilergui.h"
 #include <algorithm>
 #include <wx/types.h>
 
@@ -34,7 +35,7 @@ EVT_LIST_COL_CLICK(wxID_ANY, ThreadsView::OnSort)
 EVT_TIMER(THREADS_VIEW_TIMER, ThreadsView::OnTimer)
 END_EVENT_TABLE()
 
-ThreadsView::ThreadsView(wxWindow *parent, Database *database_)
+ThreadsView::ThreadsView(wxWindow *parent)
 	: wxListView(parent, THREADS_VIEW), selectionTimer(this, THREADS_VIEW_TIMER)
 {
 	wxListItem itemCol;
@@ -46,7 +47,6 @@ ThreadsView::ThreadsView(wxWindow *parent, Database *database_)
 	SetColumnWidth(COL_TID, FromDIP(80));
 	SetColumnWidth(COL_NAME, FromDIP(200));
 
-	database = database_;
 	RegisterListCtrlPersistence(this, "FilterThreadsList");
 	ShowSortIndicator(COL_TID, true);
 }
@@ -117,7 +117,7 @@ void ThreadsView::updateList()
 {
 	auto selected = getSelectedThreads();
 	selectionTimer.Stop();
-	getThreadsFromDatabase();
+	getThreadsFromCapture();
 	fillList();
 	for (long i = 0; i < GetItemCount(); ++i)
 	{
@@ -129,9 +129,9 @@ void ThreadsView::updateList()
 	SortItems(ThreadComparator, (wxIntPtr)this);
 }
 
-std::vector<Database::ThreadID> ThreadsView::getSelectedThreads()
+std::vector<unsigned> ThreadsView::getSelectedThreads()
 {
-	std::vector<Database::ThreadID> selected;
+	std::vector<unsigned> selected;
 	for (long i = GetFirstSelected(); i != wxNOT_FOUND; i = GetNextSelected(i))
 	{
 		auto thread = (ThreadRow *)GetItemData(i);
@@ -148,7 +148,7 @@ void ThreadsView::clearSelectedThreads()
 	}
 }
 
-void ThreadsView::focusThread(Database::ThreadID tid)
+void ThreadsView::focusThread(unsigned tid)
 {
 	for (int i = 0; i < GetItemCount(); ++i)
 	{
@@ -164,14 +164,17 @@ void ThreadsView::focusThread(Database::ThreadID tid)
 	}
 }
 
-void ThreadsView::getThreadsFromDatabase()
+void ThreadsView::getThreadsFromCapture()
 {
 	threads.clear();
-	for (auto &tn : database->getThreadNames())
+	SleepyThreads all;
+	if (sleepy_capture_threads(theMainWin->getCapture(), &all) != SLEEPY_OK)
+		return;
+	for (int i = 0; i < all.count; i++)
 	{
 		ThreadRow row;
-		row.tid = tn.first;
-		row.name = tn.second;
+		row.tid = all.items[i].tid;
+		row.name = wstr(all.items[i].name);
 		threads.push_back(row);
 	}
 }
@@ -201,7 +204,7 @@ EVT_LIST_COL_CLICK(wxID_ANY, ThreadSamplesView::OnSort)
 EVT_LIST_ITEM_ACTIVATED(THREAD_SAMPLES_VIEW, ThreadSamplesView::OnActivated)
 END_EVENT_TABLE()
 
-ThreadSamplesView::ThreadSamplesView(wxWindow *parent, Database *database_)
+ThreadSamplesView::ThreadSamplesView(wxWindow *parent)
 	: wxListView(parent, THREAD_SAMPLES_VIEW)
 {
 	wxListItem itemCol;
@@ -225,7 +228,6 @@ ThreadSamplesView::ThreadSamplesView(wxWindow *parent, Database *database_)
 	SetColumnWidth(COL_EXCLUSIVEPCT, FromDIP(70));
 	SetColumnWidth(COL_INCLUSIVEPCT, FromDIP(70));
 
-	database = database_;
 	RegisterListCtrlPersistence(this, "ThreadSamplesList");
 	ShowSortIndicator(COL_EXCLUSIVE, false);
 }
@@ -279,34 +281,30 @@ void ThreadSamplesView::OnSort(wxListEvent &event)
 
 void ThreadSamplesView::OnActivated(wxListEvent &event)
 {
-	Database::ThreadID tid = ((ThreadRow *)event.GetData())->tid;
+	unsigned tid = ((ThreadRow *)event.GetData())->tid;
 	theMainWin->focusThread(tid);
 }
 
-void ThreadSamplesView::showList(Database::SymbolSamples const &symbolSamples)
+void ThreadSamplesView::showList(std::optional<unsigned long long> address)
 {
-	totalCount = symbolSamples.totalcount;
-
 	threads.clear();
+	totalCount = 0;
 
-	// here we assume inclusive samples are a superset of exclusive samples
-	for (auto &incSample : symbolSamples.inclusive)
+	SleepyThreadSamples samples = {};
+	if (address && sleepy_capture_function_threads(theMainWin->getCapture(), *address, &samples) == SLEEPY_OK)
 	{
-		ThreadRow row;
+		totalCount = samples.total;
+		for (int i = 0; i < samples.count; i++)
+		{
+			ThreadRow row;
 
-		row.tid = incSample.first;
-		// Older captures could lose names to line breaks in them.
-		auto name = database->getThreadNames().find(row.tid);
-		row.name = name != database->getThreadNames().end() ? name->second : L"-";
-		row.inclusive = incSample.second;
+			row.tid = samples.items[i].tid;
+			row.name = wstr(samples.items[i].name);
+			row.inclusive = samples.items[i].inclusive;
+			row.exclusive = samples.items[i].exclusive;
 
-		auto exSample = symbolSamples.exclusive.find(row.tid);
-		if (exSample != symbolSamples.exclusive.end())
-			row.exclusive = exSample->second;
-		else
-			row.exclusive = 0;
-
-		threads.push_back(row);
+			threads.push_back(row);
+		}
 	}
 
 	fillList();

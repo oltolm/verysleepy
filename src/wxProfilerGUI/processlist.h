@@ -23,14 +23,16 @@ http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 #pragma once
 
-#include "../profiler/processinfo.h"
+#include "../core/sleepyapi.h"
 #include <memory>
+#include <vector>
 #include <wx/listctrl.h>
 #include <wx/timer.h>
 
 // DE: 20090325 ProcessList knows about threadlist and updates it based on process selection
 class ThreadList;
 class SymbolInfo;
+class wxProgressDialog;
 class wxTimerEvent;
 
 /*=====================================================================
@@ -48,6 +50,7 @@ public:
 	=====================================================================*/
 	// DE: 20090325 ProcessList knows about threadlist and updates it based on process selection
 	ProcessList(wxWindow *parent, ThreadList *threadList);
+	~ProcessList();
 
 	void OnSelected(wxListEvent& event);
 	void OnTimer(wxTimerEvent& event);
@@ -56,10 +59,9 @@ public:
 	void updateProcesses();
 	void updateTimes();
 	void updateThreadList();
-	void reloadSymbols(bool download);
+	void reloadSymbols(bool download, wxProgressDialog *progress = NULL);
 
-	DWORD getSelectedProcessId();
-	std::unique_ptr<SymbolInfo> takeSymbolInfo();
+	unsigned getSelectedProcessId();
 
 	enum {
 		COL_NAME,
@@ -71,18 +73,19 @@ public:
 	};
 
 private:
-	const ProcessInfo *getSelectedProcessInfo();
-	std::vector<ProcessInfo> processes;
+	const SleepyProcess *getSelectedProcess();
+	SleepyPicker *picker;
+	std::vector<SleepyProcess> processes; // the picker's rows, valid until the next refresh
 	// DE: 20090325 ProcessList knows about threadlist and updates it based on process selection
 	ThreadList* threadList;
+	// For the thread list's locations, which sample the target through dbghelp.
 	std::unique_ptr<SymbolInfo> syminfo;
 
 	/// Process the thread list was last populated for, so we don't reload its
 	/// symbols again. Keyed by PID rather than row, as rows are rebuilt by
 	/// updateProcesses() and reordered by sorting.
-	DWORD selected_process_id;
+	unsigned selected_process_id;
 	wxTimer timer;
-	wxLongLong lastTime;
 	bool firstUpdate;
 
 	void fillList();

@@ -23,12 +23,12 @@ http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 #pragma once
 
-#include "../profiler/threadinfo.h"
+#include "../core/sleepyapi.h"
 
+#include <string>
+#include <vector>
 #include <wx/listctrl.h>
-#include <wx/timer.h>
 
-class ProcessInfo;
 class SymbolInfo;
 
 /*=====================================================================
@@ -48,13 +48,15 @@ public:
 
 	void OnSelected(wxListEvent& event);
 	void OnDeSelected(wxListEvent& event);
-	void OnTimer(wxTimerEvent& event);
 	void OnSort(wxListEvent& event);
 
-	void updateThreads(const ProcessInfo* processInfo, SymbolInfo *symInfo);
-	void updateTimes();
+	// Lists the threads of the process the picker has selected; NULL clears the list.
+	// Locations are sampled through symInfo.
+	void updateThreads(SleepyPicker *picker, unsigned pid, SymbolInfo *symInfo);
+	// Takes the picker's latest times; the picker's owner updates it.
+	void refresh();
 
-	std::vector<const ThreadInfo*> getSelectedThreads(bool all=false);
+	std::vector<unsigned> getSelectedThreads(bool all=false);
 
 	enum {
 		COL_LOCATION,
@@ -65,18 +67,27 @@ public:
 		NUM_COLUMNS
 	};
 
+	struct Row
+	{
+		unsigned tid;
+		int cpuUsage;
+		long long totalCpuTimeMs;
+		std::wstring name;
+		std::wstring location;
+	};
+
 private:
-	std::vector<ThreadInfo> threads;
-	wxTimer timer;
-	wxLongLong lastTime;
-	DWORD pid;
+	std::vector<Row> threads;
+	SleepyPicker *picker;
+	unsigned pid;
 	SymbolInfo *syminfo;
 	wxButton *ok_button;
 	wxButton *all_button;
 
+	void updateTimes();
 	void fillList();
 	int getNumDisplayedThreads();
-	std::wstring getLocation(DWORD thread_id);
+	std::wstring getLocation(unsigned thread_id);
 
 	DECLARE_EVENT_TABLE()
 };
@@ -84,6 +95,5 @@ private:
 
 enum
 {
-	THREADS_LIST = 4000,
-	THREADS_LIST_TIMER = 4001
+	THREADS_LIST = 4000
 };

@@ -36,20 +36,13 @@ http://www.gnu.org/copyleft/gpl.html
 #include "capturewin.h"
 #include "mainwin.h"
 #include "persistentlistctrl.h"
-#include "../utils/dbginterface.h"
-#include "../profiler/processinfo.h"
-#include "../profiler/profilerthread.h"
-#include "../profiler/debugger.h"
-#include "../utils/osutils.h"
 #include <wx/progdlg.h>
 #include <wx/stdpaths.h>
 #include <wx/filedlg.h>
-#include <wx/scopeguard.h>
-#include <wx/stopwatch.h>
 #include <wx/timer.h>
 #include <wx/log.h>
 #include <wx/msgout.h>
-#include "../profiler/symbolinfo.h"
+#include <atomic>
 #include "aboutdlg.h"
 #include "../utils/except.h"
 #include "appinfo.h"
@@ -89,9 +82,8 @@ wxIcon sleepy_icon;
 std::wstring cmdline_load, cmdline_save, cmdline_run, cmdline_attach;
 long cmdline_delay = 0;
 long cmdline_timeout = -1;  // -1 means profile until cancelled
-std::vector<DWORD> cmdline_thread_ids;
-std::vector<std::wstring> tmp_files;
-Prefs prefs;
+std::vector<unsigned> cmdline_thread_ids;
+GuiPrefs guiPrefs;
 #ifdef SLEEPY_CONSOLE
 // wxGUIAppTraits probes for stderr by attaching to the parent console. The
 // console build is already attached, so that probe fails and wxWidgets uses
@@ -108,11 +100,65 @@ struct ConsoleOutputInitializer
 #endif
 wxConfig config(_T(APPNAME), _T(VENDOR));
 
+// Set while a capture runs from the GUI: the log dialog would collect dbghelp's chatter.
+static std::atomic<bool> dropInfo(false);
+
+// May run on any thread; wxLog takes messages from other threads.
+static void coreLogSink(void *, int level, SleepyStr message)
+{
+	switch (level)
+	{
+	case SLEEPY_LOG_ERROR:
+		wxLogError(L"%ls", message.chars);
+		break;
+	case SLEEPY_LOG_WARNING:
+		wxLogWarning(L"%ls", message.chars);
+		break;
+	default:
+		if (!dropInfo)
+			wxLogMessage(L"%ls", message.chars);
+		break;
+	}
+}
+
+// The worker thread's notification: wake the capture loop.
+static void sessionNotify(void *)
+{
+	wxTheApp->CallAfter([] {});
+}
+
+bool ApplyPrefs()
+{
+	static bool initialized = false;
+
+	std::wstring symSearchPath = guiPrefs.symSearchPath.GetValue();
+	std::wstring symServer = guiPrefs.symServer.GetValue();
+	std::wstring symCacheDir = guiPrefs.symCacheDir.GetValue();
+	SleepySettings settings = {};
+	settings.symbol_search_path = sleepyStr(symSearchPath);
+	settings.symbol_server = sleepyStr(symServer);
+	settings.symbol_cache_dir = sleepyStr(symCacheDir);
+	settings.use_symbol_server = guiPrefs.useSymServer.GetValue();
+	settings.use_wine = guiPrefs.useMingwSwitch ? false : guiPrefs.useWineSwitch ? true : guiPrefs.useWinePref;
+	settings.cpu_only = guiPrefs.cpuOnly;
+	settings.save_minidump_s = guiPrefs.saveMinidump.GetValue();
+	settings.throttle = guiPrefs.throttle.GetValue();
+	settings.attach_mode = guiPrefs.attachMode;
+
+	if ((initialized ? sleepy_set_settings(&settings) : sleepy_init(&settings)) != SLEEPY_OK)
+	{
+		wxLogError("%ls\n", sleepy_last_error().chars);
+		return false;
+	}
+	initialized = true;
+	return true;
+}
+
 ProfilerGUI::ProfilerGUI()
 {
+	sleepy_set_log(coreLogSink, nullptr);
 	initialized = false;
 	captureWin = NULL;
-	InitSysInfo();
 }
 
 
@@ -132,15 +178,6 @@ wxAppTraits *ProfilerGUI::CreateTraits()
 	return new ProfilerAppTraits;
 }
 
-void CleanupTempFiles()
-{
-	for (std::wstring& s : tmp_files)
-	{
-		DeleteFile(s.c_str());
-	}
-	tmp_files.clear();
-}
-
 void ProfilerGUI::ShowAboutBox()
 {
 	AboutDlg dlg;
@@ -157,421 +194,175 @@ wxString ProfilerGUI::PromptOpen(wxWindow *parent)
 		return wxEmptyString;
 }
 
-/// Returns the path to the profile archive, or an empty string
-/// if profiling was aborted by the user.
-std::wstring ProfilerGUI::LaunchProfiler(std::unique_ptr<AttachInfo> info)
+/// Runs a capture while the capture window is up. Returns the finished session, or null
+/// when the user aborted or the capture failed after sampling began. Throws if it failed
+/// before that (the target did not start, the process or a thread is gone, ...).
+SleepySession *ProfilerGUI::Profile(const SleepyLaunchOptions *launch,
+									const SleepyAttachOptions *attach)
 {
-	// AA: 20210822 if we're attaching to all threads, launch a debugger to update the threads
-	Debugger *debugger = NULL;
-	if (info->attach_all_threads)
+	const bool from_cmdline = !cmdline_run.empty() || !cmdline_attach.empty();
+
+	// Create the window before we create the process, so we don't steal focus from it.
+	captureWin->BeginSession((launch ? launch->delay_s : attach->delay_s) > 0);
+	captureWin->Show();
+
+	SleepySession *session = nullptr;
+	dropInfo = !from_cmdline;
+	SleepyErr err = launch ? sleepy_session_launch(launch, sessionNotify, nullptr, &session)
+						   : sleepy_session_attach(attach, sessionNotify, nullptr, &session);
+	if (err != SLEEPY_OK)
 	{
-		if (info->process_id)
-			debugger = new Debugger(info->process_id);
+		dropInfo = false;
+		captureWin->Hide();
+		throw SleepyException(wstr(sleepy_last_error()));
 	}
 
-	//------------------------------------------------------------------------
-	// create the profiler thread
-	//------------------------------------------------------------------------
-	// DE: 20090325 attaches to a specific list of threads
-	auto profilerthread = std::make_unique<ProfilerThread>(info->process_id, info->thread_ids,
-														   info->sym_info.get(), debugger);
-
-	//------------------------------------------------------------------------
-	//start the profiler thread
-	//------------------------------------------------------------------------
-	bool aborted = false;
+	class : public wxTimer
 	{
-		if (!captureWin->IsShown())
-			captureWin->BeginSession();
-		captureWin->Show();
+	public:
+		bool fired;
+		void Notify() { fired = true; }
+	} timer;
+	timer.fired = false;
+	timer.Start(100);
 
-		profilerthread->launch(THREAD_PRIORITY_TIME_CRITICAL);
+	std::unique_ptr<wxProgressDialog> saving;
+	SleepyStatus status;
+	bool sampled = false;
 
-		wxStopWatch stopwatch;
-		stopwatch.Start();
+	while (true)
+	{
+		wxYieldIfNeeded();
 
-		class : public wxTimer
+		sleepy_session_status(session, &status);
+		if (status.state == SLEEPY_SAMPLING)
+			sampled = true;
+		if (status.state == SLEEPY_DONE || status.state == SLEEPY_FAILED ||
+			status.state == SLEEPY_CANCELLED)
+			break;
+
+		// Stopped by the user or at the time limit: the capture is being written.
+		if (status.state == SLEEPY_SAVING)
 		{
-		public:
-			bool fired;
-			void Notify() { fired = true; }
-		} timer;
-		timer.fired = false;
-		timer.Start(100);
+			captureWin->Hide();
+			if (!saving)
+				saving.reset(new wxProgressDialog(APPNAME, "Waiting for symbol query to start...",
+					1000, NULL, wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_CAN_ABORT));
+		}
 
-		while (true)
+		if (timer.fired)
 		{
-			wxYieldIfNeeded();
+			timer.fired = false;
 
-			if (timer.fired)
+			if (saving)
 			{
-				timer.fired = false;
+				if (!saving->Update(std::max(status.progress_permille, 0), wstr(status.text)))
+					sleepy_session_cancel(session);
+			}
+			else
+			{
+				std::wstring text = wstr(status.text);
+				int timeout = status.time_limit_s;
 
-				std::wstring status = profilerthread->getStatus();
-				int numSamples = profilerthread->getSampleProgress();
-				int numThreads = profilerthread->getNumThreadsRunning();
-				int timeout = info->limit_profile_time;
-				double elapsed = profilerthread->getDuration();
-
-				if (status.empty())
+				if (text.empty())
 				{
-					if (timeout == -1)
-						status = wxString::Format(L"%i samples, %.1fs elapsed, %i threads running",
-												  numSamples, elapsed, numThreads);
+					if (status.state == SLEEPY_STARTING)
+						text = L"Waiting...";
+					else if (timeout == -1)
+						text = wxString::Format(L"%i samples, %.1fs elapsed, %i threads running",
+												status.samples, status.elapsed_s, status.threads_running);
 					else
-						status =
-							wxString::Format(L"%i samples, %.1fs/%ds elapsed, %i threads running",
-											 numSamples, elapsed, timeout, numThreads);
+						text = wxString::Format(L"%i samples, %.1fs/%ds elapsed, %i threads running",
+												status.samples, status.elapsed_s, timeout,
+												status.threads_running);
 				}
 
-				double progress = timeout == -1 ? std::numeric_limits<double>::quiet_NaN() : (elapsed / timeout);
-
-				if (!captureWin->UpdateProgress(status, progress))
-					break;
-
-				if (progress >= 1)
-					break;
+				double progress = timeout == -1 || status.state == SLEEPY_STARTING
+									  ? std::numeric_limits<double>::quiet_NaN()
+									  : (status.elapsed_s / timeout);
+				captureWin->UpdateProgress(text, progress);
 			}
-
-			profilerthread->setPaused(captureWin->Paused());
-
-			if (profilerthread->getNumThreadsRunning() <= 0)
-				break;
-
-			// The worker stops by itself on an error.
-			if (profilerthread->getDone() || profilerthread->getFailed())
-				break;
-
-			WaitMessage(); // in lieu of a wxWaitForEvent
 		}
-		aborted = captureWin->Cancelled();
-		captureWin->Hide();
+
+		sleepy_session_pause(session, captureWin->Paused());
+		if (captureWin->Skipped())
+			sleepy_session_skip_delay(session);
+		if (status.state != SLEEPY_STARTING)
+			captureWin->HideSkip();
+		if (captureWin->Cancelled())
+		{
+			sleepy_session_cancel(session);
+			captureWin->Hide();
+		}
+		else if (captureWin->Stopped())
+		{
+			sleepy_session_stop(session);
+			captureWin->Hide();
+		}
+
+		WaitMessage(); // in lieu of a wxWaitForEvent
 	}
 
-	profilerthread->commitSuicide();
+	timer.Stop();
+	saving.reset();
+	captureWin->Hide();
+	dropInfo = false;
 	wxLog::FlushActive();
 
-	if (aborted)
-	{
-		profilerthread->cancel();
-		profilerthread->join();
-		return std::wstring();
-	}
+	if (status.state == SLEEPY_DONE)
+		return session;
 
-	{
-		wxProgressDialog dlg(APPNAME, "Waiting for symbol query to start...", 1000, NULL,
-			wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_CAN_ABORT);
+	std::wstring text = wstr(status.text);
+	sleepy_session_free(session);
+	if (status.state == SLEEPY_CANCELLED)
+		return nullptr;
 
-		while (true)
-		{
-			int permille;
-			std::wstring stage;
-			profilerthread->getSymbolsProgress(&permille, &stage);
-			if (profilerthread->getDone() || profilerthread->getFailed())
-				break;
-			if (!dlg.Update(permille, stage))
-				profilerthread->cancel();
-			// A cancelled thread ends without setting either flag.
-			if (profilerthread->waitFor(100))
-				break;
-		}
-		profilerthread->join();
-	}
-
-	bool failed = profilerthread->getFailed() || !profilerthread->getDone();
-	std::wstring output_filename = profilerthread->getFilename();
-
-	if (failed)
-		return std::wstring();
-
-	enforce(!output_filename.empty(), "There was a problem creating the profile data.");
-
-	tmp_files.push_back(output_filename);
-	atexit(CleanupTempFiles);
-
-	return output_filename;
+	if (!sampled)
+		throw SleepyException(text);
+	wxLogError("%ls\n", text);
+	wxLog::FlushActive();
+	return nullptr;
 }
 
-AttachInfo::AttachInfo()
+static std::unique_ptr<wxProgressDialog> databaseProgressDialog;
+
+// Shows the loading and scanning stages of an open or reload in a progress dialog.
+bool ShowLoadProgress(void *, SleepyStr message, int done, int total)
 {
-	attach_all_threads = true;
-	sym_info = NULL;
-	limit_profile_time = cmdline_timeout;
+	if (done < 0)
+	{
+		databaseProgressDialog.reset();
+		return true;
+	}
+	if (!databaseProgressDialog)
+		databaseProgressDialog.reset(new wxProgressDialog(APPNAME, message.chars,
+			total > 0 ? total : 1, theMainWin, wxPD_APP_MODAL|wxPD_AUTO_HIDE));
+	if (total == 0)
+		return databaseProgressDialog->Pulse(message.chars);
+	return databaseProgressDialog->Update(done, message.chars);
 }
 
-AttachInfo::~AttachInfo() = default;
-
-static DWORD getMostBusyThread(ProcessInfo& process_info)
+/// Opens the capture in a new main window, which takes it over.
+void ProfilerGUI::ShowCapture(SleepyCapture *capture)
 {
-	int max = -1;
-	DWORD mostBusy = 0;
-	for (auto& thread_info : process_info.threads)
-	{
-		thread_info.recalcUsage(0);
-		if (max < thread_info.totalCpuTimeMs)
-		{
-			max = thread_info.totalCpuTimeMs;
-			mostBusy = thread_info.getID();
-		}
-	}
+	std::unique_ptr<SleepyCapture, decltype(&sleepy_capture_close)> owner(capture, sleepy_capture_close);
 
-	return mostBusy;
-}
+	SleepyStats stats;
+	if (sleepy_capture_statistics(capture, &stats) != SLEEPY_OK)
+		throw SleepyException(wstr(sleepy_last_error()));
+	std::wstring path = wstr(stats.path);
 
-static bool getAttachToAllThreads()
-{
-	return prefs.attachMode == ATTACH_ALL_THREAD;
-}
-
-static std::vector<DWORD> getThreadsByAttachMode(ProcessInfo& process_info)
-{
-	std::vector<DWORD> thread_ids;
-
-	if (process_info.threads.empty())
-		return thread_ids;
-
-	switch (prefs.attachMode)
-	{
-	case ATTACH_MAIN_THREAD:
-		thread_ids.push_back(process_info.threads.front().getID());
-		return thread_ids;
-
-	case ATTACH_MOST_BUSY_THREAD:
-	{
-		DWORD mostBusy = getMostBusyThread(process_info);
-		if (mostBusy)
-			thread_ids.push_back(mostBusy);
-		return thread_ids;
-	}
-
-	default: // all thread
-		thread_ids.reserve(process_info.threads.size());
-		for (auto& thread_info : process_info.threads)
-		{
-			thread_ids.push_back(thread_info.getID());
-		}
-		return thread_ids;
-	}
-}
-
-namespace {
-
-// A process created with DEBUG_ONLY_THIS_PROCESS stops at a breakpoint once the loader
-// has mapped its static imports. Waiting for that is how we know the module list is
-// worth reading: sampled a few milliseconds after CreateProcess it holds little more
-// than the executable and ntdll, so symbols come out missing whole modules and the
-// stack walker has no unwind data for the rest.
-// A 32-bit target stops twice: first in the 64-bit loader, which has mapped only the
-// WoW64 layer, then in the 32-bit one with STATUS_WX86_BREAKPOINT. Only the second
-// means its own imports are in.
-bool waitForLoaderBreakpoint(DEBUG_EVENT& dbgEvent, bool wow64)
-{
-	const DWORD STATUS_WX86_BREAKPOINT_ = 0x4000001F;
-	const DWORD loaderBreakpoint = wow64 ? STATUS_WX86_BREAKPOINT_ : EXCEPTION_BREAKPOINT;
-
-	while (WaitForDebugEvent(&dbgEvent, 30000))
-	{
-		switch (dbgEvent.dwDebugEventCode)
-		{
-		case CREATE_PROCESS_DEBUG_EVENT:
-			CloseHandle(dbgEvent.u.CreateProcessInfo.hFile);
-			break;
-
-		case LOAD_DLL_DEBUG_EVENT:
-			CloseHandle(dbgEvent.u.LoadDll.hFile);
-			break;
-
-		case EXCEPTION_DEBUG_EVENT:
-			if (dbgEvent.u.Exception.ExceptionRecord.ExceptionCode == loaderBreakpoint)
-				return true; // still stopped, and the loader is done
-			break;
-
-		case EXIT_PROCESS_DEBUG_EVENT:
-			// It died during startup (a missing DLL, say); no breakpoint is coming.
-			ContinueDebugEvent(dbgEvent.dwProcessId, dbgEvent.dwThreadId, DBG_CONTINUE);
-			return false;
-		}
-
-		ContinueDebugEvent(dbgEvent.dwProcessId, dbgEvent.dwThreadId, DBG_CONTINUE);
-	}
-	return false;
-}
-
-// Hand the target back to itself: it has to outlive the debugging session, and we only
-// wanted to be its debugger for as long as it took to start up.
-void releaseFromLoaderBreakpoint(const DEBUG_EVENT& dbgEvent, DWORD process_id)
-{
-	DebugSetProcessKillOnExit(FALSE);
-	ContinueDebugEvent(dbgEvent.dwProcessId, dbgEvent.dwThreadId, DBG_CONTINUE);
-	DebugActiveProcessStop(process_id);
-}
-
-}
-
-std::unique_ptr<AttachInfo> ProfilerGUI::RunProcess(const std::wstring& run_cmd,
-													const std::wstring& run_cwd)
-{
-	STARTUPINFO si = {};
-	si.cb = sizeof(si);
-	PROCESS_INFORMATION pi = {};
-
-	std::wstring run_cmd_dup = run_cmd; // CreateProcess lpCommandLine must be mutable
-
-	// A process started under a debugger gets the debug heap for life, which slows it
-	// down and shows up in the profile. The child inherits this; an explicit setting wins.
-	if (!GetEnvironmentVariableW(L"_NO_DEBUG_HEAP", NULL, 0))
-		SetEnvironmentVariableW(L"_NO_DEBUG_HEAP", L"1");
-
-	wenforce(CreateProcess( NULL, &run_cmd_dup[0], NULL, NULL, FALSE, DEBUG_ONLY_THIS_PROCESS, NULL, run_cwd.size() ? run_cwd.c_str() : NULL, &si, &pi ), "CreateProcess");
-
-	// Hold the new process until its imports are mapped, then stop debugging it. Without
-	// this the module list below is read while the loader is still working.
-	// Nothing below needs these, but CreateProcess handed them to us, so they are ours
-	// to close. Taking them before the call only ever wrapped the null they start as.
-	handle_ptr process_handle(pi.hProcess);
-	handle_ptr thread_handle(pi.hThread);
-
-	// Until we return it, nothing else will end the target if we fail.
-	wxScopeGuard terminateOnFailure = wxMakeGuard(TerminateProcess, pi.hProcess, 1);
-
-	DEBUG_EVENT loaderEvent = {};
-	if (waitForLoaderBreakpoint(loaderEvent, !Is64BitProcess(pi.hProcess)))
-		releaseFromLoaderBreakpoint(loaderEvent, pi.dwProcessId);
-	else
-		DebugActiveProcessStop(pi.dwProcessId);
-
-	if (!CanProfileProcess(pi.hProcess))
-	{
-		throw SleepyException(L"Unsupported process. Cannot profile.");
-	}
-
-	std::unique_ptr<AttachInfo> output(new AttachInfo);
-	output->process_id = pi.dwProcessId;
-
-	if (cmdline_delay == 0)
-	{
-		// Only the main thread exists yet; with all threads, the debugger adds the rest.
-		output->thread_ids.push_back(pi.dwThreadId);
-		output->attach_all_threads = getAttachToAllThreads();
-	}
-	else
-	{
-		int total = static_cast<int>(cmdline_delay * 1000);
-		wxProgressDialog progressdlg(APPNAME, "Waiting...",
-			total, theMainWin,
-			wxPD_APP_MODAL|wxPD_AUTO_HIDE|wxPD_CAN_SKIP|wxPD_CAN_ABORT);
-		DWORD start = GetTickCount();
-
-		while (true)
-		{
-			wxYieldIfNeeded();
-			DWORD elapsed = GetTickCount() - start;
-			if (elapsed >= static_cast<DWORD>(total))
-				break;
-			int remaining = total - static_cast<int>(elapsed);
-			progressdlg.Update(static_cast<int>(elapsed));
-			if (progressdlg.WasCancelled())
-				throw SleepyException(L"User abort");
-			if (progressdlg.WasSkipped())
-				break;
-			Sleep(std::min(remaining, 100));
-		}
-
-		// Re-query process information to learn about new threads that have since spawned
-		ProcessInfo process_info = ProcessInfo::FindProcessById(pi.dwProcessId);
-		output->thread_ids = getThreadsByAttachMode(process_info);
-		output->attach_all_threads = getAttachToAllThreads();
-	}
-
-	output->sym_info = std::make_unique<SymbolInfo>();
-	TryLoadSymbols(output.get());
-	terminateOnFailure.Dismiss();
-	return output;
-}
-
-std::unique_ptr<AttachInfo> ProfilerGUI::AttachToProcess(const std::wstring& processId)
-{
-	DWORD processId_dw;
-	try
-	{
-		processId_dw = std::stoul(processId);
-	}
-	catch (const std::exception&)
-	{
-		throw SleepyException(L"Not valid process id: " + processId);
-	}
-	ProcessInfo process_info = ProcessInfo::FindProcessById(processId_dw);
-	auto attach_info = std::make_unique<AttachInfo>();
-	attach_info->process_id = process_info.getID();
-	if (!cmdline_thread_ids.empty())
-	{
-		for (DWORD tid : cmdline_thread_ids)
-		{
-			auto thread = std::find_if(process_info.threads.begin(), process_info.threads.end(),
-				[tid](const ThreadInfo& candidate) { return candidate.getID() == tid; });
-			if (thread == process_info.threads.end())
-				throw SleepyException(wxString::Format(L"Thread %lu does not belong to process %lu.", tid, processId_dw).wc_string());
-			if (std::find(attach_info->thread_ids.begin(), attach_info->thread_ids.end(), tid) == attach_info->thread_ids.end())
-				attach_info->thread_ids.push_back(tid);
-		}
-		attach_info->attach_all_threads = false;
-	}
-	else
-	{
-		attach_info->thread_ids = getThreadsByAttachMode(process_info);
-		attach_info->attach_all_threads = getAttachToAllThreads();
-	}
-	attach_info->sym_info = std::make_unique<SymbolInfo>();
-
-	TryLoadSymbols(attach_info.get());
-	return attach_info;
-}
-
-void ProfilerGUI::TryLoadSymbols(AttachInfo* output)
-{
-	// Load up the debug info for it.
-	// This can fail initially, because it turns out that you can't query information
-	// about a process until that process has registered itself fully with CSRSS.
-	// So we wait a little and try again. I'm not sure what the correct solution is,
-	// I think possibly monitoring for debug events might be the way to go.
-	int retry = 100;
-	while (retry--)
-	{
-		Sleep(10);
-		try
-		{
-			// loadSymbols is single use: it asserts it has not opened the process yet.
-			// Retrying on the same object would add to the half built module list the
-			// failed attempt left behind, against a process handle dbghelp knows nothing
-			// about. Start from a fresh one every time.
-			output->sym_info = std::make_unique<SymbolInfo>();
-			output->sym_info->loadSymbols(output->process_id, false);
-			break;
-		}
-		catch (...)
-		{
-			if (retry == 0)
-				throw;
-		}
-	}
-}
-
-void ProfilerGUI::LoadProfileData(const std::wstring &filename)
-{
-	auto database = std::make_unique<Database>();
-	database->loadFromPath(filename, config.Read("MainWinCollapseOS", 1) != 0, false);
-
-	MainWin *frame = new MainWin(wxString::Format("%s - %s", APPNAME, filename), filename, database.get());
-	database.release(); // MainWin owns the database after construction.
+	MainWin *frame = new MainWin(wxString::Format("%s - %s", APPNAME, path), capture);
+	owner.release(); // MainWin owns the capture after construction.
 	frame->Show(TRUE);
 	frame->Update();
 	frame->Raise();
 	frame->reset();
 }
 
-/// Returns the path to the profile archive, or an empty string
-/// if the user quit the application.
-std::wstring ProfilerGUI::ObtainProfileData()
+/// Returns the finished session of a capture, or null with open_filename set when the
+/// user chose a file, or empty when the user quit or aborted the capture.
+SleepySession *ProfilerGUI::ObtainProfileData(std::wstring& open_filename)
 {
 	while (true)
 	{
@@ -579,56 +370,54 @@ std::wstring ProfilerGUI::ObtainProfileData()
 		int mode = threadpicker->ShowModal();
 		wxLog::FlushActive();
 
+		SleepyLaunchOptions launch = {};
+		SleepyAttachOptions attach = {};
+		AttachInfo info;
+		std::wstring run_filename, run_cwd;
+
 		switch (mode)
 		{
 		case ThreadPicker::QUIT:
-			return std::wstring();
+			return nullptr;
 
 		case ThreadPicker::OPEN:
-			return threadpicker->open_filename;
+			open_filename = threadpicker->open_filename;
+			return nullptr;
 
 		case ThreadPicker::ATTACH:
-			{
 			// The picker's timers sample the target through dbghelp, which must not
 			// run beside the capture, so it goes before the capture starts.
-			std::unique_ptr<AttachInfo> info = std::move(threadpicker->attach_info);
-			threadpicker.reset();
-			return LaunchProfiler(std::move(info));
-			}
+			info = std::move(threadpicker->attach_info);
+			attach.pid = info.pid;
+			attach.follow_new_threads = info.follow;
+			attach.time_limit_s = info.limit;
+			attach.thread_count = (int)info.threads.size();
+			attach.threads = info.threads.data();
+			break;
 
 		case ThreadPicker::RUN:
-			const std::wstring run_filename = threadpicker->run_filename;
-			const std::wstring run_cwd = threadpicker->run_cwd;
+			run_filename = threadpicker->run_filename;
+			run_cwd = threadpicker->run_cwd;
+			launch.command_line = sleepyStr(run_filename);
+			launch.working_dir = sleepyStr(run_cwd);
+			launch.delay_s = (int)cmdline_delay;
 			// The picker's "Profile for set time" applies to a launch as it does to an attach.
-			const int run_limit = threadpicker->time_check->IsChecked() &&
+			launch.time_limit_s = threadpicker->time_check->IsChecked() &&
 										  threadpicker->time_ctrl->GetValidator()->TransferFromWindow()
 									  ? threadpicker->time_value
 									  : -1;
-			threadpicker.reset();
+			break;
+		}
+		threadpicker.reset();
 
-			// Create the window before we create the process,
-			// so we don't steal focus from it.
-			captureWin->BeginSession();
-			captureWin->Show();
-
-			std::unique_ptr<AttachInfo> info;
-			try
-			{
-				info = RunProcess(run_filename, run_cwd);
-			}
-			catch (SleepyException &e)
-			{
-				captureWin->Hide();
-				wxLogError("%ls\n", e.wwhat());
-				wxMessageBox(L"Error: " + e.wwhat(), L"Profiler Error", wxOK | wxCENTRE);
-				continue;
-			}
-
-			info->limit_profile_time = run_limit;
-			handle_ptr process_handle(OpenProcess(PROCESS_ALL_ACCESS, FALSE, info->process_id));
-			wxScopeGuard sgTerm = wxMakeGuard(TerminateProcess, process_handle.get(), 0);
-			wxUnusedVar(sgTerm);
-			return LaunchProfiler(std::move(info));
+		try
+		{
+			return mode == ThreadPicker::RUN ? Profile(&launch, nullptr) : Profile(nullptr, &attach);
+		}
+		catch (SleepyException &e)
+		{
+			wxLogError("%ls\n", e.wwhat());
+			wxMessageBox(L"Error: " + e.wwhat(), L"Profiler Error", wxOK | wxCENTRE);
 		}
 	}
 }
@@ -647,25 +436,22 @@ bool ProfilerGUI::OnInit()
 	wxInitAllImageHandlers();
 	try
 	{
-		EnableDebugPrivilege();
-
 		sleepy_icon = wxICON(sleepy);
 
 		// Make a default cache in their user directory.
 		wxString symCache = wxStandardPaths::Get().GetUserLocalDataDir();
 
-		prefs.symSearchPath.SetConfigValue(config.Read("SymbolSearchPath", ""));
-		prefs.useSymServer.SetConfigValue(config.Read("UseSymbolServer", 1) != 0);
-		prefs.symServer.SetConfigValue(config.Read("SymbolServer", "https://msdl.microsoft.com/download/symbols"));
-		prefs.symCacheDir.SetConfigValue(config.Read("SymbolCache", symCache));
-		prefs.useWinePref = config.Read("UseWine", (long)0) != 0;
-		prefs.appearance = (Theme)config.ReadLong("Appearance", System);
-		prefs.useWinePref = config.Read("UseWine", (long)0) != 0;
-		prefs.saveMinidump.SetConfigValue(config.Read("SaveMinidump", -1));
-		prefs.throttle.SetConfigValue(prefs.ValidateThrottle(config.Read("SpeedThrottle", 100)));
+		guiPrefs.symSearchPath.SetConfigValue(config.Read("SymbolSearchPath", "").ToStdWstring());
+		guiPrefs.useSymServer.SetConfigValue(config.Read("UseSymbolServer", 1) != 0);
+		guiPrefs.symServer.SetConfigValue(config.Read("SymbolServer", "https://msdl.microsoft.com/download/symbols").ToStdWstring());
+		guiPrefs.symCacheDir.SetConfigValue(config.Read("SymbolCache", symCache).ToStdWstring());
+		guiPrefs.useWinePref = config.Read("UseWine", (long)0) != 0;
+		guiPrefs.appearance = (Theme)config.ReadLong("Appearance", System);
+		guiPrefs.saveMinidump.SetConfigValue(config.Read("SaveMinidump", -1));
+		guiPrefs.throttle.SetConfigValue(GuiPrefs::ValidateThrottle(config.Read("SpeedThrottle", 100)));
 
 #if wxCHECK_VERSION(3, 3, 0)
-		switch (prefs.appearance)
+		switch (guiPrefs.appearance)
 		{
 		case Light:
 			SetAppearance(Appearance::Light);
@@ -741,16 +527,6 @@ void ProfilerGUI::HandleInit()
 
 namespace {
 
-// dbghelp's own diagnostics (we set SYMOPT_DEBUG) reach us through g_symLog, which
-// only the thread picker installs. Command line runs have no picker, so everything
-// dbghelp reported about which modules loaded, and why they did not, was discarded.
-// Just log it; where it ends up is the log target's business, and command line runs
-// set that to stderr.
-void cmdlineSymLogCallback(const wchar_t *text)
-{
-	wxLogMessage(L"%s", text);
-}
-
 // wxLogStderr also copies every message to wxMessageOutputDebug in GUI apps,
 // which on Windows writes it to stderr a second time.
 class CmdlineLog : public wxLogStderr
@@ -767,7 +543,7 @@ protected:
 /// Returns true if a frame is still active.
 bool ProfilerGUI::Run()
 {
-	if (!dbgHelpInit(prefs.UseWine()))
+	if (!ApplyPrefs())
 		return false;
 
 	// Explicitly create and set the default logger, so other threads use it.
@@ -782,54 +558,84 @@ bool ProfilerGUI::Run()
 		delete wxLog::SetActiveTarget(new wxLogGui);
 
 	std::wstring filename;
-
-	if (from_cmdline)
-		g_symLog = cmdlineSymLogCallback;
+	SleepySession *session = nullptr;
+	std::unique_ptr<SleepySession, decltype(&sleepy_session_free)> owner(nullptr, sleepy_session_free);
 
 	if (!cmdline_run.empty())
 	{
-		std::unique_ptr<AttachInfo> info(RunProcess(cmdline_run, L""));
-		handle_ptr process_handle(OpenProcess(PROCESS_ALL_ACCESS, FALSE, info->process_id));
-		wxScopeGuard sgTerm = wxMakeGuard(TerminateProcess, process_handle.get(), 0);
-		wxUnusedVar(sgTerm);
-		filename = LaunchProfiler(std::move(info));
+		SleepyLaunchOptions launch = {};
+		launch.command_line = sleepyStr(cmdline_run);
+		launch.delay_s = (int)cmdline_delay;
+		launch.time_limit_s = (int)cmdline_timeout;
+		session = Profile(&launch, nullptr);
+		if (!session)
+			return false;
 	}
 	else if (!cmdline_attach.empty())
 	{
-		// /d: give the target time to warm up before the capture starts.
-		Sleep(static_cast<DWORD>(cmdline_delay) * 1000);
-		std::unique_ptr<AttachInfo> info(AttachToProcess(cmdline_attach));
-		filename = LaunchProfiler(std::move(info));
+		unsigned pid;
+		try
+		{
+			pid = std::stoul(cmdline_attach);
+		}
+		catch (const std::exception&)
+		{
+			throw SleepyException(L"Not valid process id: " + cmdline_attach);
+		}
+		SleepyAttachOptions attach = {};
+		attach.pid = pid;
+		attach.delay_s = (int)cmdline_delay;
+		attach.time_limit_s = (int)cmdline_timeout;
+		attach.thread_count = (int)cmdline_thread_ids.size();
+		attach.threads = cmdline_thread_ids.data();
+		session = Profile(nullptr, &attach);
+		if (!session)
+			return false;
 	}
 	else if (!cmdline_load.empty())
 		filename = cmdline_load;
 	else
 	{
-		filename = ObtainProfileData();
-		if (filename.empty())
+		session = ObtainProfileData(filename);
+		if (!session && filename.empty())
 			return false; // Profiling was aborted
 	}
+	owner.reset(session);
 
 	if (!cmdline_save.empty())
 	{
-		wenforce(CopyFile(filename.c_str(), cmdline_save.c_str(), FALSE), "Saving profile data");
+		if (session)
+		{
+			if (sleepy_session_save_result(session, sleepyStr(cmdline_save)) != SLEEPY_OK)
+				throw SleepyException(wstr(sleepy_last_error()));
+		}
+		else
+			wenforce(CopyFile(filename.c_str(), cmdline_save.c_str(), FALSE), "Saving profile data");
 		return false;	// No GUI, just save and exit
 	}
 
-	LoadProfileData(filename);
+	SleepyCapture *capture;
+	const bool collapse_os = config.Read("MainWinCollapseOS", 1) != 0;
+	SleepyErr err = session ? sleepy_session_open_result(session, collapse_os, ShowLoadProgress, nullptr, &capture)
+							: sleepy_capture_open(sleepyStr(filename), collapse_os, ShowLoadProgress, nullptr, &capture);
+	if (err != SLEEPY_OK)
+		throw SleepyException(wstr(sleepy_last_error()));
+	owner.reset(); // the capture owns the result file now
+
+	ShowCapture(capture);
 	return true;
 }
 
 int ProfilerGUI::OnExit()
 {
-	config.Write("SymbolSearchPath", prefs.symSearchPath.GetConfigValue());
-	config.Write("UseSymbolServer", prefs.useSymServer.GetConfigValue());
-	config.Write("SymbolServer", prefs.symServer.GetConfigValue());
-	config.Write("SymbolCache", prefs.symCacheDir.GetConfigValue());
-	config.Write("UseWine", prefs.useWinePref);
-	config.Write("Appearance", (long)prefs.appearance);
-	config.Write("SaveMinidump", prefs.saveMinidump.GetConfigValue());
-	config.Write("SpeedThrottle", prefs.throttle.GetConfigValue());
+	config.Write("SymbolSearchPath", wxString(guiPrefs.symSearchPath.GetConfigValue()));
+	config.Write("UseSymbolServer", guiPrefs.useSymServer.GetConfigValue());
+	config.Write("SymbolServer", wxString(guiPrefs.symServer.GetConfigValue()));
+	config.Write("SymbolCache", wxString(guiPrefs.symCacheDir.GetConfigValue()));
+	config.Write("UseWine", guiPrefs.useWinePref);
+	config.Write("Appearance", (long)guiPrefs.appearance);
+	config.Write("SaveMinidump", guiPrefs.saveMinidump.GetConfigValue());
+	config.Write("SpeedThrottle", guiPrefs.throttle.GetConfigValue());
 
 	m_fileHistory.Save(config);
 
@@ -917,31 +723,32 @@ bool ProfilerGUI::OnCmdLineParsed(wxCmdLineParser& parser)
 				wxLogError("Malformed thread ID in /thread option: \"%s\"", tid_str);
 				return false;
 			}
-			cmdline_thread_ids.push_back(tid);
+			if (std::find(cmdline_thread_ids.begin(), cmdline_thread_ids.end(), (unsigned)tid) == cmdline_thread_ids.end())
+				cmdline_thread_ids.push_back(tid);
 		}
 	}
 	if (parser.Found("minidump",&long_param))
-		prefs.saveMinidump.Override(long_param);
+		guiPrefs.saveMinidump.Override(long_param);
 	if (parser.Found("samplerate",&long_param))
-		prefs.throttle.Override(prefs.ValidateThrottle(long_param));
+		guiPrefs.throttle.Override(GuiPrefs::ValidateThrottle(long_param));
 	if (parser.Found("cpuonly"))
-		prefs.cpuOnly = true;
+		guiPrefs.cpuOnly = true;
 	if (parser.Found("wine"))
-		prefs.useWineSwitch = true;
+		guiPrefs.useWineSwitch = true;
 	if (parser.Found("mingw"))
-		prefs.useMingwSwitch = true;
+		guiPrefs.useMingwSwitch = true;
 	if (parser.Found("mt"))
-		prefs.attachMode = ATTACH_MAIN_THREAD;
+		guiPrefs.attachMode = SLEEPY_ATTACH_MAIN_THREAD;
 	if (parser.Found("mbt"))
-		prefs.attachMode = ATTACH_MOST_BUSY_THREAD;
+		guiPrefs.attachMode = SLEEPY_ATTACH_BUSIEST_THREAD;
 	if (parser.Found("symsearchpath", &param))
-		prefs.symSearchPath.Override(param);
+		guiPrefs.symSearchPath.Override(param.ToStdWstring());
 	if (parser.Found("symcachedir", &param))
-		prefs.symCacheDir.Override(param);
+		guiPrefs.symCacheDir.Override(param.ToStdWstring());
 	if (auto state = parser.FoundSwitch("usesymserver"))
-		prefs.useSymServer.Override(state == wxCMD_SWITCH_ON);
+		guiPrefs.useSymServer.Override(state == wxCMD_SWITCH_ON);
 	if (parser.Found("symserver", &param))
-		prefs.symServer.Override(param);
+		guiPrefs.symServer.Override(param.ToStdWstring());
 
 	return true;
 }

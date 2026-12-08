@@ -23,10 +23,13 @@ http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 #pragma once
 
-#include "database.h"
+#include "../core/sleepyapi.h"
 
 #include <deque>
+#include <functional>
 #include <optional>
+#include <string>
+#include <vector>
 #include <unordered_set>
 #include <wx/frame.h>
 
@@ -44,11 +47,10 @@ class wxPanel;
 class wxPropertyGrid;
 class wxPropertyGridEvent;
 
-/// Cache per-symbol view settings so we don't
-/// have to compute them on every refresh.
+/// Per-function view settings the capture knows nothing about, by function address.
 struct ViewState
 {
-	std::unordered_set<Database::Address> highlighted, filtered;
+	std::unordered_set<unsigned long long> highlighted;
 };
 
 /*=====================================================================
@@ -64,7 +66,8 @@ public:
 	-------
 
 	=====================================================================*/
-	MainWin(const wxString& title, const std::wstring& profilepath, Database *database);
+	// Takes over the capture.
+	MainWin(const wxString& title, SleepyCapture *capture);
 
 	virtual ~MainWin();
 
@@ -95,35 +98,40 @@ public:
 	void OnSupport(wxCommandEvent& event);
 	void OnAbout(wxCommandEvent& event);
 
-	/// Called after loading a database
+	/// The capture the views show. It is replaced when a file is opened, so do not keep it.
+	SleepyCapture *getCapture() { return capture; }
+
+	/// Called after loading a capture
 	/// (after construction, and in OnOpen).
-	/// Initialize anything database-specific here.
+	/// Initialize anything capture-specific here.
 	void reset();
 
-	/// Rebuild every view from the database, viewstate and the focused address.
-	/// Call after any change to them. Does not reload the database.
+	/// Rebuild every view from the capture, viewstate and the focused address.
+	/// Call after any change to them. Does not reload the capture.
 	void refresh();
-
-	/// Reload the database.
-	/// Needed to apply any settings that are applied during
-	/// database loading, such as collapsing OS calls.
-	/// Rebuilds the views after replacing database objects.
-	void reload(bool loadMinidump=false);
 
 	void clear();
 
 	/// Switch selection to a given symbol.
 	/// Does not repopulate the secondary views.
 	/// Called when clicking on a particular symbol.
-	void focusSymbol(Database::Address address);
+	void focusSymbol(unsigned long long address);
 
 	/// Inspect a given symbol.
 	/// Opens the corresponding symbol properties in all related views.
 	/// Implies focusSymbol(symbol).
 	/// Called when double-clicking on a particular symbol.
-	void inspectSymbol(Database::Address address, bool addtohistory=true);
+	void inspectSymbol(unsigned long long address, bool addtohistory=true);
 
-	void focusThread(Database::ThreadID tid);
+	void focusThread(unsigned tid);
+
+	/// Show only what is called by the function at the address (its function address).
+	void setRoot(unsigned long long address);
+
+	/// Count calls below the function or module as inside it (or no longer),
+	/// which reloads the capture.
+	void setOsFunction(const std::wstring& name, bool collapsed);
+	void setOsModule(const std::wstring& name, bool collapsed);
 
 	/// Called by SourceView to update the status bar.
 	void setSourcePos(const std::wstring& currentfile, int currentline);
@@ -131,7 +139,7 @@ public:
 	const ViewState *getViewState() { return &viewstate; }
 
 	void setFilter(const wxString &name, const wxString &value);
-	void setHighlight(const std::vector<Database::Address> &addresses, bool set);
+	void setHighlight(const std::vector<unsigned long long> &addresses, bool set);
 
 	void refreshSelectedThreads();
 
@@ -148,8 +156,7 @@ private:
 	CallstackView* callStack;
 	SourceView* sourceview;
 	LogView* log;
-	Database *database;
-	std::wstring profilepath;
+	SleepyCapture *capture;
 
 	// Used by setSourcePos
 	std::wstring currentfile;
@@ -175,27 +182,29 @@ private:
 
 	ViewState viewstate;
 
-	std::deque<Database::Address> history;
+	std::deque<unsigned long long> history;
 	size_t historyPos = 0;
 
-	// What refresh() rebuilds from, besides the database and viewstate.
-	std::optional<Database::Address> focused;		// inspected symbol
-	std::optional<Database::Address> sourceAddress;	// shown in the source view
+	// What refresh() rebuilds from, besides the capture and viewstate.
+	std::optional<unsigned long long> focused;		// inspected symbol
+	std::optional<unsigned long long> sourceAddress;	// shown in the source view
 
 	wxGauge *gauge;
 
 	void buildFilterAutocomplete();
 
-	/// Apply the filter settings in the wxPropertyGrid to viewstate.
+	/// Pass the filter settings in the wxPropertyGrid to the capture.
 	void applyFilters();
 	void resetFilters();
 
 	void updateThreads();
 
-	/// Called when the symbol strings have changed in one way or another.
-	void symbolsChanged();
+	/// Reload the capture with the action (one that reloads it), as the settings that
+	/// apply while loading, such as collapsing OS calls, need.
+	/// Rebuilds the views, keeping the root, thread selection and history.
+	void reload(const std::function<SleepyErr()>& action);
 
-	void showSource(const Database::AddrInfo *addrinfo);
+	void showSource(unsigned long long address);
 
 	void updateStatusBar();
 

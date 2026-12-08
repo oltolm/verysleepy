@@ -25,66 +25,104 @@ http://www.gnu.org/copyleft/gpl.html
 #include "database.h"
 
 #include "../utils/stringutils.h"
-#include <wx/ffile.h>
-#include <wx/log.h>
-#include <wx/progdlg.h>
-#include <wx/strconv.h>
-#include <wx/stream.h>
+#include <windows.h>
+#include <memory>
 #include <set>
-#include "mainwin.h"
+#include <sstream>
 #include <algorithm>
-#include <wx/txtstrm.h>
-#include <wx/wfstream.h>
-#include <wx/zipstrm.h>
+#include "miniz.h"
 #include "appinfo.h"
 #include "../utils/container.h"
 #include "../utils/except.h"
+#include "../utils/log.h"
 #include "latesymbolinfo.h"
 
-Database *theDatabase;
 
 StringSet osModules(L"osmodules.txt",false);
 StringSet osFunctions(L"osfunctions.txt",true);
 
-bool IsOsFunction(wxString proc)
+bool IsOsFunction(const std::wstring& proc)
 {
-	return osFunctions.Contains(proc.wc_str());
+	return osFunctions.Contains(proc.c_str());
 }
 
-void AddOsFunction(wxString proc)
+void AddOsFunction(const std::wstring& proc)
 {
-	osFunctions.Add(proc.wc_str());
-	theMainWin->reload();
+	osFunctions.Add(proc.c_str());
 }
 
-void RemoveOsFunction(wxString proc)
+void RemoveOsFunction(const std::wstring& proc)
 {
-	osFunctions.Remove(proc.wc_str());
-	theMainWin->reload();
+	osFunctions.Remove(proc.c_str());
 }
 
-bool IsOsModule(wxString mod)
+bool IsOsModule(const std::wstring& mod)
 {
-	return osModules.Contains(mod.wc_str());
+	return osModules.Contains(mod.c_str());
 }
 
-void AddOsModule(wxString mod)
+void AddOsModule(const std::wstring& mod)
 {
-	osModules.Add(mod.wc_str());
-	theMainWin->reload();
+	osModules.Add(mod.c_str());
 }
 
-void RemoveOsModule(wxString mod)
+void RemoveOsModule(const std::wstring& mod)
 {
-	osModules.Remove(mod.wc_str());
-	theMainWin->reload();
+	osModules.Remove(mod.c_str());
 }
+
+// The lines of a UTF-8 text entry; \n, \r and \r\n each end a line.
+struct TextLines
+{
+	const std::string &text;
+	size_t pos = 0;
+
+	explicit TextLines(const std::string &text) : text(text) {}
+
+	bool eof() const { return pos >= text.size(); }
+
+	std::wstring readLine()
+	{
+		size_t end = pos;
+		while (end < text.size() && text[end] != '\n' && text[end] != '\r')
+			end++;
+		std::wstring line = utf8ToWide(text.substr(pos, end - pos));
+		pos = end;
+		if (pos < text.size() && text[pos++] == '\r' && pos < text.size() && text[pos] == '\n')
+			pos++;
+		return line;
+	}
+};
+
+// Reports a stage to the progress callback and ends it on destruction.
+struct ProgressStage
+{
+	DatabaseProgress func;
+	void *ctx;
+	int total;
+
+	ProgressStage(DatabaseProgress func, void *ctx, const wchar_t *message, int total)
+		: func(func), ctx(ctx), total(total)
+	{
+		update(0, message);
+	}
+
+	~ProgressStage()
+	{
+		if (func)
+			func(ctx, nullptr, -1, total);
+	}
+
+	void update(int done, const wchar_t *message = nullptr, int stageTotal = -1)
+	{
+		if (func && !func(ctx, message, done, stageTotal < 0 ? total : stageTotal))
+			throw SleepyException("Cancelled by the user.");
+	}
+};
 
 Database::Database()
 	: has_minidump(false), duration(0), currentRoot(nullptr)
 {
-	assert(!theDatabase);
-	theDatabase = this;
 	late_sym_info = new LateSymbolInfo();
 }
 
@@ -127,83 +165,99 @@ void Database::loadFromPath(const std::wstring& _profilepath, bool collapseOSCal
 	profilepath = _profilepath;
 	clear();
 
-	wxFFileInputStream input(profilepath);
-	enforce(input.IsOk(), "Input stream error opening profile data.");
+	std::unique_ptr<FILE, int (*)(FILE *)> input(_wfopen(profilepath.c_str(), L"rb"), fclose);
+	enforce(input != nullptr, "Input stream error opening profile data.");
 
-	// Check the version number required.
+	struct ZipReader
 	{
-		wxZipInputStream zipver(input);
-		enforce(zipver.IsOk(), "ZIP error opening profile data.");
-
-		bool versionFound = false;
-		while (wxZipEntry *entry = zipver.GetNextEntry())
-		{
-			wxString name = entry->GetInternalName();
-
-			if (name.Left(8) == "Version " && name.Right(9) == " required")
-			{
-				versionFound = true;
-				wxString ver = name.Mid(8, name.Length()-(8+9));
-				enforce(ver == FORMAT_VERSION,
-						wxString::Format("Cannot load capture file: %s", name).c_str());
-			}
-		}
-
-		enforce(versionFound, "Unrecognized capture file");
-	}
-
-	wxZipInputStream zip(input);
-	enforce(zip.IsOk(), "ZIP error opening profile data.");
+		mz_zip_archive zip = {};
+		~ZipReader() { mz_zip_reader_end(&zip); }
+	} reader;
+	mz_zip_archive &zip = reader.zip;
+	enforce(mz_zip_reader_init_cfile(&zip, input.get(), 0, 0), "ZIP error opening profile data.");
 
 	// Get all the entries in the archive.
-	std::map<wxString, wxZipEntry*> entries;
-	while (wxZipEntry *entry = zip.GetNextEntry())
+	std::map<std::string, mz_uint> entries;
+	for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip); i++)
 	{
-		wxString name = entry->GetInternalName();
-		entries.emplace(name,entry);
+		mz_zip_archive_file_stat stat;
+		enforce(mz_zip_reader_file_stat(&zip, i, &stat), "ZIP error opening profile data.");
+		entries.emplace(stat.m_filename, i);
 	}
 
+	// Check the version number required.
+	bool versionFound = false;
+	for (const auto& item : entries)
+	{
+		const std::string& name = item.first;
+
+		if (name.size() >= 17 && name.compare(0, 8, "Version ") == 0 &&
+			name.compare(name.size() - 9, 9, " required") == 0)
+		{
+			versionFound = true;
+			std::string ver = name.substr(8, name.size() - (8 + 9));
+			enforce(ver == FORMAT_VERSION,
+					L"Cannot load capture file: " + utf8ToWide(name));
+		}
+	}
+	enforce(versionFound, "Unrecognized capture file");
+
 	// Process the entries in order.
-	auto openRequiredEntry = [&](const wxString& name, const char* error) {
+	auto readRequiredEntry = [&](const char *name, const char* error) {
 		auto entry = entries.find(name);
 		enforce(entry != entries.end(), error);
-		enforce(zip.OpenEntry(*entry->second), error);
+		size_t size;
+		std::unique_ptr<void, void (*)(void *)> data(
+			mz_zip_reader_extract_to_heap(&zip, entry->second, &size, 0), mz_free);
+		enforce(data != nullptr, error);
+		return std::string((const char *)data.get(), size);
 	};
 	// The minidump goes first: loadSymbols looks names up in it.
-	if (entries.find("minidump.dmp") != entries.end() && zip.OpenEntry(*entries["minidump.dmp"]))
+	auto minidump = entries.find("minidump.dmp");
+	if (minidump != entries.end())
 	{
 		has_minidump = true;
 		if (loadMinidump)
-			this->loadMinidump(zip);
+		{
+			wchar_t dir[MAX_PATH + 1], dumppath[MAX_PATH];
+			FILE *out = nullptr;
+			if (GetTempPathW(_countof(dir), dir) && GetTempFileNameW(dir, L"sl", 0, dumppath))
+				out = _wfopen(dumppath, L"wb");
+			bool extracted = out && mz_zip_reader_extract_to_cfile(&zip, minidump->second, out, 0);
+			if (out)
+				fclose(out);
+			if (extracted)
+				this->loadMinidump(dumppath);
+			else if (out)
+				DeleteFileW(dumppath);
+		}
 	}
 	{
-		openRequiredEntry("Symbols.txt", ".sleepy file is missing symbol data");
-		loadSymbols(zip);
+		std::string text = readRequiredEntry("Symbols.txt", ".sleepy file is missing symbol data");
+		loadSymbols(text);
 	}
 	{
-		openRequiredEntry("Callstacks.txt", ".sleepy file is missing callstack data");
-		loadCallstacks(zip,collapseOSCalls);
+		std::string text = readRequiredEntry("Callstacks.txt", ".sleepy file is missing callstack data");
+		loadCallstacks(text,collapseOSCalls);
 	}
 	{
-		openRequiredEntry("Threads.txt", ".sleepy file is missing thread data");
-		loadThreads(zip);
+		std::string text = readRequiredEntry("Threads.txt", ".sleepy file is missing thread data");
+		loadThreads(text);
 	}
 	{
-		openRequiredEntry("Stats.txt", ".sleepy file is missing capture metadata");
-		loadStats(zip);
+		std::string text = readRequiredEntry("Stats.txt", ".sleepy file is missing capture metadata");
+		loadStats(text);
 	}
-	zip.CloseEntry();
-
 
 	// Warn the user about extra entries.
-	std::set<wxString> standard_entries { "Symbols.txt", "Callstacks.txt", "Threads.txt", "Stats.txt", "minidump.dmp" };
+	std::set<std::string> standard_entries { "Symbols.txt", "Callstacks.txt", "Threads.txt", "Stats.txt", "minidump.dmp" };
 	for (const auto& item : entries)
 	{
 		auto& name = item.first;
 		if ( standard_entries.find(name) != standard_entries.end() ) continue;
-		else if (name.Left(8) == "Version ") continue;
+		else if (name.compare(0, 8, "Version ") == 0) continue;
 
-		wxLogWarning("Other fluff found in capture file (%s)\n", name);
+		core_log(CORE_LOG_WARNING, L"Other fluff found in capture file (%ls)\n", utf8ToWide(name).c_str());
 	}
 
 	setRoot(NULL);
@@ -213,25 +267,22 @@ void Database::loadFromPath(const std::wstring& _profilepath, bool collapseOSCal
 static const __int64 kMaxProgress = 0x8000LL;
 
 // read symbol table
-void Database::loadSymbols(wxInputStream &file)
+void Database::loadSymbols(const std::string &text)
 {
-	wxTextInputStream str(file, wxT(" \t"), wxConvUTF8);
+	TextLines str(text);
 
-	size_t filesize = file.GetSize();
-	wxProgressDialog progressdlg(APPNAME, "Loading symbols...",
-		kMaxProgress+1, theMainWin,
-		wxPD_APP_MODAL|wxPD_AUTO_HIDE);
+	ProgressStage stage(progress, progressCtx, L"Loading symbols...", kMaxProgress+1);
 
 	std::unordered_map<std::wstring, const Symbol*> locsymbols;
 
 	bool warnedDupAddress = false;
-	while (!file.Eof())
+	while (!str.eof())
 	{
-		wxString line = str.ReadLine();
-		if (line.IsEmpty())
+		std::wstring line = str.readLine();
+		if (line.empty())
 			break;
 
-		std::wistringstream stream(line.wc_string());
+		std::wistringstream stream(line);
 
 		Address addr;
 		stream >> std::hex >> addr >> std::dec;
@@ -247,11 +298,11 @@ void Database::loadSymbols(wxInputStream &file)
 		if (!inserted)
 		{
 			if (!warnedDupAddress)
-				wxLogWarning("Duplicate address in symbol list:\nAddress: %#llx\nSymbol: %s", addr, procname);
+				core_log(CORE_LOG_WARNING, L"Duplicate address in symbol list:\nAddress: %#llx\nSymbol: %ls", addr, procname.c_str());
 			warnedDupAddress = true;
 			continue;
 		}
-		enforce(stream.eof(), (L"Trailing data in line: " + line).wc_str());
+		enforce(stream.eof(), L"Trailing data in line: " + line);
 
 		// Late symbol lookup
 		late_sym_info->filterSymbol(addr, modulename, procname, sourcefilename, info.sourceline);
@@ -282,13 +333,12 @@ void Database::loadSymbols(wxInputStream &file)
 
 		info.symbol = sym;
 
-		wxFileOffset offset = file.TellI();
-		if (offset != wxInvalidOffset && offset != (wxFileOffset)filesize)
-			progressdlg.Update(kMaxProgress * offset / filesize);
+		if (!str.eof())
+			stage.update(kMaxProgress * str.pos / text.size());
 	}
 
 	// The unordered_map destructor takes a very long time to run.
-	progressdlg.Update(kMaxProgress, "Tidying things up...");
+	stage.update(kMaxProgress, L"Tidying things up...");
 }
 
 static void addSamplesInfo(std::map<Database::ThreadID, double> &dst, std::map<Database::ThreadID, double> const &src)
@@ -333,23 +383,20 @@ static double getSampleCount(std::map<Database::ThreadID, double> const &samples
 }
 
 // read callstacks
-void Database::loadCallstacks(wxInputStream &file,bool collapseKernelCalls)
+void Database::loadCallstacks(const std::string &text,bool collapseKernelCalls)
 {
-	wxTextInputStream str(file);
+	TextLines str(text);
 
-	size_t filesize = file.GetSize();
-	wxProgressDialog progressdlg(APPNAME, "Loading callstacks...",
-		kMaxProgress, theMainWin,
-		wxPD_APP_MODAL|wxPD_AUTO_HIDE);
+	ProgressStage stage(progress, progressCtx, L"Loading callstacks...", kMaxProgress);
 
-	while (!file.Eof())
+	while (!str.eof())
 	{
-		wxString lineAddr = str.ReadLine();
-		wxString lineSamples = str.ReadLine();
-		if (lineAddr.IsEmpty() || lineSamples.IsEmpty())
+		std::wstring lineAddr = str.readLine();
+		std::wstring lineSamples = str.readLine();
+		if (lineAddr.empty() || lineSamples.empty())
 			break;
 
-		std::wistringstream streamAddr(lineAddr.wc_string());
+		std::wistringstream streamAddr(lineAddr);
 
 		CallStack callstack;
 		AddrInfo *topAddrInfo = NULL;
@@ -377,7 +424,7 @@ void Database::loadCallstacks(wxInputStream &file,bool collapseKernelCalls)
 		}
 		enforce(depth > 0, "Malformed capture: a call stack has no addresses.");
 
-		std::wistringstream streamSamples(lineSamples.wc_string());
+		std::wistringstream streamSamples(lineSamples);
 		while (true)
 		{
 			ThreadID tid;
@@ -416,9 +463,8 @@ void Database::loadCallstacks(wxInputStream &file,bool collapseKernelCalls)
 
 		callstacks.emplace_back(std::move(callstack));
 
-		wxFileOffset offset = file.TellI();
-		if (offset != wxInvalidOffset && offset != (wxFileOffset)filesize)
-			progressdlg.Update(kMaxProgress * offset / filesize);
+		if (!str.eof())
+			stage.update(kMaxProgress * str.pos / text.size());
 	}
 
 	struct Pred
@@ -434,19 +480,18 @@ void Database::loadCallstacks(wxInputStream &file,bool collapseKernelCalls)
 
 	// Sort and filter repeating callstacks
 	{
-		progressdlg.Update(0, "Sorting...");
-		progressdlg.Pulse();
+		stage.update(0, L"Sorting...", 0);
 
 		std::stable_sort(callstacks.begin(), callstacks.end(), Pred());
 
-		progressdlg.Update(0, "Filtering...");
+		stage.update(0, L"Filtering...");
 
 		std::vector<CallStack> filtered;
 		const auto total = callstacks.size();
 		for (size_t i = 0; i < total; ++i)
 		{
 			if (i % 256 == 0)
-				progressdlg.Update(kMaxProgress * i / total);
+				stage.update(kMaxProgress * i / total);
 
 			auto& item = callstacks[i];
 			if (!filtered.empty() && filtered.back().addresses == item.addresses)
@@ -459,53 +504,58 @@ void Database::loadCallstacks(wxInputStream &file,bool collapseKernelCalls)
 	}
 }
 
-void Database::loadThreads(wxInputStream &file)
+void Database::loadThreads(const std::string &text)
 {
-	wxTextInputStream str(file);
+	TextLines str(text);
 
-	size_t filesize = file.GetSize();
-	wxProgressDialog progressdlg(APPNAME, "Loading threads...",
-		kMaxProgress, theMainWin,
-		wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+	ProgressStage stage(progress, progressCtx, L"Loading threads...", kMaxProgress);
 
-	while (!file.Eof())
+	while (!str.eof())
 	{
-		wxString lineTid = str.ReadLine();
-		wxString lineName = str.ReadLine();
-		if (lineTid.IsEmpty() || lineName.IsEmpty())
+		std::wstring lineTid = str.readLine();
+		std::wstring lineName = str.readLine();
+		if (lineTid.empty() || lineName.empty())
 			break;
 
-		std::wistringstream streamTid(lineTid.wc_string());
+		std::wistringstream streamTid(lineTid);
 
 		ThreadID tid;
 		streamTid >> tid;
 
 		threadNames[tid] = lineName;
 
-		wxFileOffset offset = file.TellI();
-		if (offset != wxInvalidOffset && offset != (wxFileOffset)filesize)
-			progressdlg.Update(kMaxProgress * offset / filesize);
+		if (!str.eof())
+			stage.update(kMaxProgress * str.pos / text.size());
 	}
 }
 
-void Database::loadStats(wxInputStream &file)
+void Database::loadStats(const std::string &text)
 {
-	wxTextInputStream str(file);
+	TextLines str(text);
 
 	stats.clear();
 
-	while(!file.Eof())
+	while(!str.eof())
 	{
-		wxString line = str.ReadLine();
-		if (line.IsEmpty())
+		std::wstring line = str.readLine();
+		if (line.empty())
 			break;
 
-		if (line.starts_with("Filename:"))
-			filename = line.AfterFirst(' ');
-		else if (line.starts_with("Duration:"))
-			line.AfterFirst(' ').ToDouble(&duration);
+		// Everything after the first space.
+		size_t space = line.find(L' ');
+		std::wstring value = space == std::wstring::npos ? L"" : line.substr(space + 1);
 
-		stats.push_back(line.wc_string());
+		if (line.compare(0, 9, L"Filename:") == 0)
+			filename = value;
+		else if (line.compare(0, 9, L"Duration:") == 0)
+		{
+			wchar_t *end;
+			double parsed = wcstod(value.c_str(), &end);
+			if (end != value.c_str() && *end == L'\0')
+				duration = parsed;
+		}
+
+		stats.push_back(line);
 	}
 }
 
@@ -532,9 +582,7 @@ void Database::scanMainList()
 {
 	std::vector<double> exclusive(symbols.size()), inclusive(symbols.size());
 
-	wxProgressDialog progressdlg(APPNAME, "Scanning profile database...",
-		(int)callstacks.size(), theMainWin,
-		wxPD_APP_MODAL|wxPD_AUTO_HIDE);
+	ProgressStage stage(progress, progressCtx, L"Scanning profile database...", (int)callstacks.size());
 
 	mainList.items.clear();
 	mainList.items.reserve(symbols.size());
@@ -542,7 +590,7 @@ void Database::scanMainList()
 
 	Symbol::ID currentRootID = currentRoot ? currentRoot->id : -1;
 
-	int progress = 0;
+	int done = 0;
 	// One buffer, cleared after each stack, rather than a symbol-table-sized one per stack.
 	std::vector<bool> seen(symbols.size());
 	for (const auto& callstack : callstacks)
@@ -570,7 +618,7 @@ void Database::scanMainList()
 			seen[symbol->id] = false;
 		mainList.totalcount += iSampleCount;
 
-		progressdlg.Update(progress++);
+		stage.update(done++);
 	}
 
 	for (Symbol::ID id = 0; id < symbols.size(); ++id)
@@ -729,25 +777,18 @@ Database::SymbolSamples Database::getSymbolSamples(const Symbol *symbol) const
 	return samples;
 }
 
-void Database::loadMinidump(wxInputStream &file)
+void Database::loadMinidump(const std::wstring &dumppath)
 {
-	wxFFile minidump_file;
-	wxString dumppath = wxFileName::CreateTempFileName(wxEmptyString, &minidump_file);
-	wxFFileOutputStream minidump_stream(minidump_file);
-	minidump_stream.Write(file);
-	minidump_stream.Close();
-	minidump_file.Close();
-
 	try
 	{
-		late_sym_info->loadMinidump(dumppath.wc_string(), true);
+		late_sym_info->loadMinidump(dumppath, true);
 	}
 	catch (SleepyException &e)
 	{
-		wxLogError("%ls\n", e.wwhat());
+		core_log(CORE_LOG_ERROR, L"%ls\n", e.wwhat().c_str());
 		// The copy is only deleted with a session that opened; close what did, then delete it.
 		late_sym_info->unloadMinidump();
-		wxRemoveFile(dumppath);
+		DeleteFileW(dumppath.c_str());
 		// Continue loading database
 	}
 }

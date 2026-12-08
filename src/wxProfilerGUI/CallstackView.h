@@ -23,8 +23,9 @@ http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 #pragma once
 
+#include <optional>
+#include <vector>
 #include <wx/window.h>
-#include "database.h"
 
 class CallstackView;
 class wxAuiToolBar;
@@ -38,7 +39,6 @@ class CallstackView : public wxWindow
 {
 	wxAuiToolBar			*toolBar;
 	wxListView *listCtrl;
-	Database				*database;
 
 	enum ColumnType
 	{
@@ -62,25 +62,31 @@ class CallstackView : public wxWindow
 		LIST_CTRL = 1000
 	};
 
-	std::vector<const Database::CallStack*> callstacks;
+	// What is kept of the capture's call stacks: its function, the position in the list,
+	// the shown stack's addresses (to find it again), and what the rows stand for.
+	std::optional<unsigned long long>		currAddress;
+	unsigned long long						currFunction;
 	size_t									callstackActive;
+	size_t									callstackCount;
+	std::vector<unsigned long long>			activeFrames;
+	std::vector<unsigned long long>			frameAddresses, frameFunctions;
 	wxString								callstackStats;
-	const Database::Symbol					*currSymbol;
 
 	void setupColumn(ColumnType id, int width, const wxString &name);
-	void updateList();
+	// Queries the capture's call stacks again; keepActive finds the shown stack in them.
+	void updateList(bool keepActive);
 	void updateTools();
 	void exportCSV(wxFileOutputStream &file);
 
 public:
-	CallstackView(wxWindow *parent, Database *database);
+	CallstackView(wxWindow *parent);
 	void OnSize(wxSizeEvent& event);
 	void OnTool(wxCommandEvent &event);
 	void OnSelected(wxListEvent& event);
 	void OnContextMenu(wxContextMenuEvent& event);
-	void showCallStack(const Database::Symbol *symbol);
+	void showCallStack(std::optional<unsigned long long> address);
 	void reset();
-	void updateHighlight(const std::vector<Database::Address> &addresses);
+	void updateHighlight(const std::vector<unsigned long long> &functionAddresses);
 
 	DECLARE_EVENT_TABLE()
 };

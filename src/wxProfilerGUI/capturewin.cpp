@@ -33,6 +33,7 @@ http://www.gnu.org/copyleft/gpl.html
 enum CaptureWinId
 {
 	CaptureWin_Pause = 1000,
+	CaptureWin_Skip,
 };
 
 // Doesn't really matter what number is here, it's just a guide
@@ -41,6 +42,7 @@ enum CaptureWinId
 
 BEGIN_EVENT_TABLE(CaptureWin, wxDialog)
 EVT_TOGGLEBUTTON(CaptureWin_Pause, CaptureWin::OnPause)
+EVT_BUTTON(CaptureWin_Skip, CaptureWin::OnSkip)
 EVT_BUTTON(wxID_OK, CaptureWin::OnOk)
 EVT_BUTTON(wxID_CANCEL, CaptureWin::OnCancel)
 END_EVENT_TABLE()
@@ -48,7 +50,7 @@ END_EVENT_TABLE()
 CaptureWin::CaptureWin()
 	: wxDialog(NULL, wxID_ANY, wxString(_T(APPNAME) _T(" - profiling")))
 {
-	cancelled = stopped = paused = false;
+	cancelled = stopped = paused = skipped = false;
 
 	wxBoxSizer *rootsizer = new wxBoxSizer(wxVERTICAL);
 	wxBoxSizer *panelsizer = new wxBoxSizer(wxVERTICAL);
@@ -66,6 +68,10 @@ CaptureWin::CaptureWin()
 	pauseButton = new wxBitmapToggleButton(
 		panel, CaptureWin_Pause, pause, wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT );
 
+	skipButton = new wxButton(panel, CaptureWin_Skip, "S&kip");
+	skipButton->SetToolTip("Skip the delay and start profiling now.");
+	skipButton->Hide();
+
 	wxButton *okButton = new wxButton(panel, wxID_OK, "&Stop");
 	okButton->SetToolTip("Stop profiling and display collected results.");
 	wxButton *cancelButton = new wxButton(panel, wxID_CANCEL, "&Abort");
@@ -74,6 +80,7 @@ CaptureWin::CaptureWin()
 	wxSizer *buttons = new wxBoxSizer(wxHORIZONTAL);
 	buttons->Add(pauseButton, 0, 0, FromDIP(5));
 	buttons->AddStretchSpacer();
+	buttons->Add(skipButton,				0, wxLEFT|wxRIGHT,	FromDIP(5));
 	buttons->Add(okButton,					0, wxLEFT|wxRIGHT,	FromDIP(5));
 	buttons->Add(cancelButton,				0, wxLEFT,			FromDIP(5));
 
@@ -94,9 +101,11 @@ CaptureWin::CaptureWin()
 	Centre();
 }
 
-void CaptureWin::BeginSession()
+void CaptureWin::BeginSession(bool canSkip)
 {
-	cancelled = stopped = paused = false;
+	cancelled = stopped = paused = skipped = false;
+	skipButton->Show(canSkip);
+	GetSizer()->Layout();
 	pauseButton->SetValue(false);
 	pauseButton->SetBitmapLabel(wxBITMAP_PNG(button_pause));
 	progressText->SetLabel("Waiting...");
@@ -104,7 +113,16 @@ void CaptureWin::BeginSession()
 	SetTitle(_T(APPNAME) L" - profiling");
 }
 
-bool CaptureWin::UpdateProgress(std::wstring status, double progress)
+void CaptureWin::HideSkip()
+{
+	if (skipButton->IsShown())
+	{
+		skipButton->Hide();
+		GetSizer()->Layout();
+	}
+}
+
+void CaptureWin::UpdateProgress(std::wstring status, double progress)
 {
 	progressText->SetLabel(status);
 
@@ -121,8 +139,6 @@ bool CaptureWin::UpdateProgress(std::wstring status, double progress)
 		int n = progress * MAX_RANGE;
 		progressBar->SetValue(n);
 	}
-
-	return !stopped;
 }
 
 void CaptureWin::OnPause(wxCommandEvent& event)
@@ -130,6 +146,12 @@ void CaptureWin::OnPause(wxCommandEvent& event)
 	paused = event.IsChecked();
 	pauseButton->SetBitmapLabel(paused ? wxBITMAP_PNG(button_go) : wxBITMAP_PNG(button_pause));
 	SetTitle(paused ? _T(APPNAME) L" - paused" : _T(APPNAME) L" - profiling");
+}
+
+void CaptureWin::OnSkip(wxCommandEvent& WXUNUSED(event))
+{
+	skipped = true;
+	skipButton->Disable();
 }
 
 void CaptureWin::OnOk(wxCommandEvent& WXUNUSED(event))

@@ -24,12 +24,21 @@ http://www.gnu.org/copyleft/gpl.html
 #pragma once
 
 #include <memory>
+#include <vector>
 #include <wx/evtloop.h>
 #include <wx/frame.h>
 
 // DE: 20090325 Include for list to pick thread(s)
 
-class AttachInfo;
+// What the picker hands over for an attach.
+struct AttachInfo
+{
+	unsigned pid = 0;
+	std::vector<unsigned> threads;
+	bool follow = false; // also profile threads the target starts later
+	int limit = -1;      // seconds; -1: until stopped
+};
+
 class LogView;
 class ProcessList;
 class wxCheckBox;
@@ -104,7 +113,7 @@ public:
 	void OnDoubleClicked(wxListEvent& event);
 	void OnTimeCheck(wxCommandEvent& event);
 
-	std::unique_ptr<AttachInfo> attach_info;
+	AttachInfo attach_info;
 	std::wstring run_filename, run_cwd, open_filename;
 	LogView *log;
 	wxCheckBox *time_check;

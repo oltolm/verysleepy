@@ -28,17 +28,19 @@ http://www.gnu.org/copyleft/gpl.html
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <wx/string.h>
 
-class wxInputStream;
+// Called while loading and scanning. A message starts a stage (or renames the current
+// one); done < 0 ends it; total == 0 means the length is unknown. Returns false to cancel.
+typedef bool (*DatabaseProgress)(void *ctx, const wchar_t *message, int done, int total);
 
-bool IsOsFunction(wxString proc);
-void AddOsFunction(wxString proc);
-void RemoveOsFunction(wxString proc);
+// The Add/Remove functions don't reload the database; the caller does.
+bool IsOsFunction(const std::wstring& proc);
+void AddOsFunction(const std::wstring& proc);
+void RemoveOsFunction(const std::wstring& proc);
 
-bool IsOsModule(wxString mod);
-void AddOsModule(wxString mod);
-void RemoveOsModule(wxString mod);
+bool IsOsModule(const std::wstring& mod);
+void AddOsModule(const std::wstring& mod);
+void RemoveOsModule(const std::wstring& mod);
 
 /*=====================================================================
 Database
@@ -128,6 +130,8 @@ public:
 	virtual ~Database();
 	void clear();
 
+	void setProgress(DatabaseProgress func, void *ctx) { progress = func; progressCtx = ctx; }
+
 	void loadFromPath(const std::wstring& profilepath,bool collapseOSCalls,bool loadMinidump);
 	void reload(bool collapseOSCalls, bool loadMinidump);
 
@@ -194,11 +198,14 @@ private:
 	const Symbol *currentRoot;
 	std::vector<ThreadID> filterThreads;
 
-	void loadSymbols(wxInputStream &file);
-	void loadCallstacks(wxInputStream &file,bool collapseKernelCalls);
-	void loadThreads(wxInputStream &file);
-	void loadStats(wxInputStream &file);
-	void loadMinidump(wxInputStream &file);
+	DatabaseProgress progress = nullptr;
+	void *progressCtx = nullptr;
+
+	void loadSymbols(const std::string &text);
+	void loadCallstacks(const std::string &text,bool collapseKernelCalls);
+	void loadThreads(const std::string &text);
+	void loadStats(const std::string &text);
+	void loadMinidump(const std::wstring &dumppath);
 	void scanMainList();
 
 	bool includeCallstack(const CallStack &callstack) const;

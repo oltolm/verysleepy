@@ -28,12 +28,13 @@ http://www.gnu.org/copyleft/gpl.html
 #include <wx/config.h>
 #include <wx/app.h>
 #include <wx/filehistory.h>
+#include "../core/sleepyapi.h"
+#include "../profiler/prefs.h"
 #include <string>
 #include <vector>
 
 extern wxIcon sleepy_icon;
 
-class SymbolInfo;
 class ThreadPicker;
 
 enum Theme
@@ -43,117 +44,42 @@ enum Theme
 	System
 };
 
-enum AttachMode
+// The settings as the GUI keeps them: what is saved, and what the command line overrides.
+struct GuiPrefs
 {
-	ATTACH_ALL_THREAD, // default
-	ATTACH_MAIN_THREAD,
-	ATTACH_MOST_BUSY_THREAD,
-};
+	OverridableOption<std::wstring> symSearchPath;
+	OverridableOption<bool> useSymServer = false;
+	OverridableOption<std::wstring> symCacheDir;
+	OverridableOption<std::wstring> symServer;
+	OverridableOption<int> saveMinidump = -1; // Save minidump after X seconds. -1 = disabled
+	OverridableOption<int> throttle = 100;
 
-struct AttachInfo
-{
-	AttachInfo();
-	~AttachInfo();
-
-	DWORD process_id;
-	std::vector<DWORD> thread_ids;
-	bool attach_all_threads;
-	std::unique_ptr<SymbolInfo> sym_info;
-	int limit_profile_time;
-};
-
-// Encapsulate a (config) value that can be overridden.
-//   `T` must be copyable and have a (sensible) default constructor.
-template<typename T>
-class OverridableOption
-{
-public:
-	OverridableOption()
-		: is_overridden(false)
-	{
-	}
-
-	OverridableOption(const T& config_value)
-		: config_value(config_value),
-		  is_overridden(false)
-	{
-	}
-
-	// setters
-	void SetConfigValue(const T& new_value)
-	{
-		is_overridden = false;
-		config_value = new_value;
-	}
-
-	void Override(const T& ovr_value)
-	{
-		is_overridden = true;
-		override_value = ovr_value;
-	}
-
-	T GetValue() const { return is_overridden ? override_value : config_value; }
-
-	T GetConfigValue() const { return config_value; }
-
-	bool IsOverridden() const { return is_overridden; }
-
-protected:
-	T config_value;
-	bool is_overridden;
-	T override_value;
-};
-
-class Prefs
-{
-public:
-	Prefs()
-		: useSymServer(false),
-		  saveMinidump(-1),
-		  throttle(100)
-	{
-		useWinePref = useWineSwitch = useMingwSwitch = false;
-		cpuOnly = false;
-		attachMode = ATTACH_ALL_THREAD;
-	}
-
-	OverridableOption<wxString> symSearchPath;
-	OverridableOption<bool> useSymServer;
-	OverridableOption<wxString> symCacheDir;
-	OverridableOption<wxString> symServer;
-	OverridableOption<int> saveMinidump; // Save minidump after X seconds. -1 = disabled
-	OverridableOption<int> throttle;
-
-	bool useWinePref, useWineSwitch, useMingwSwitch;
-	bool cpuOnly; // Weight samples by the CPU time the thread used, leaving out waits.
-	Theme appearance;
-	AttachMode attachMode;
-
-	bool UseWine() { return useMingwSwitch ? false : useWineSwitch ? true : useWinePref; }
-
-	// Add any configured search paths, and the symbol server if enabled.
-	void AdjustSymbolPath(std::wstring& sympath, bool download)
-	{
-		if (!symSearchPath.GetValue().empty())
-		{
-			if (!sympath.empty())
-				sympath += L";";
-			sympath += symSearchPath.GetValue();
-		}
-
-		if (useSymServer.GetValue())
-		{
-			if (!sympath.empty())
-				sympath += L";";
-			sympath += L"SRV*";
-			sympath += symCacheDir.GetValue();
-			if (download)
-				sympath += L"*" + symServer.GetValue();
-		}
-	}
+	bool useWinePref = false, useWineSwitch = false, useMingwSwitch = false;
+	bool cpuOnly = false; // Weight samples by the CPU time the thread used, leaving out waits.
+	Theme appearance = System;
+	SleepyAttachMode attachMode = SLEEPY_ATTACH_ALL_THREADS;
 
 	static int ValidateThrottle(int value) { return std::clamp(value, 1, 100); }
 };
+
+extern GuiPrefs guiPrefs;
+
+// Passes the settings to the core (the first call initializes it). Call after changing
+// guiPrefs. Logs and returns false on failure.
+bool ApplyPrefs();
+
+inline SleepyStr sleepyStr(const std::wstring& s)
+{
+	return SleepyStr{(int)s.size(), s.c_str()};
+}
+
+inline std::wstring wstr(SleepyStr s)
+{
+	return std::wstring(s.chars, s.len);
+}
+
+// The progress callback for opens and reloads: a modal progress dialog.
+bool ShowLoadProgress(void *ctx, SleepyStr message, int done, int total);
 
 /*=====================================================================
 ProfilerGUI
@@ -184,13 +110,9 @@ private:
 	void HandleInit();
 	bool Run();
 
-	std::wstring LaunchProfiler(std::unique_ptr<AttachInfo> info);
-	std::unique_ptr<AttachInfo> RunProcess(const std::wstring& run_cmd,
-										   const std::wstring& run_cwd);
-	std::unique_ptr<AttachInfo> AttachToProcess(const std::wstring& processId);
-	static void TryLoadSymbols(AttachInfo *output);
-	void LoadProfileData(const std::wstring& filename);
-	std::wstring ObtainProfileData();
+	SleepySession *Profile(const SleepyLaunchOptions *launch, const SleepyAttachOptions *attach);
+	void ShowCapture(SleepyCapture *capture);
+	SleepySession *ObtainProfileData(std::wstring& open_filename);
 
 	class CaptureWin *captureWin;
 	bool initialized;
@@ -199,5 +121,4 @@ private:
 
 wxDECLARE_APP(ProfilerGUI);
 
-extern Prefs prefs;
 extern wxConfig config;

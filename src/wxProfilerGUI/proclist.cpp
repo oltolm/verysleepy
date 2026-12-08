@@ -24,7 +24,6 @@ http://www.gnu.org/copyleft/gpl.html
 #include "proclist.h"
 
 #include "../utils/container.h"
-#include "database.h"
 #include <algorithm>
 #include <cstddef>
 #include <wx/gdicmn.h>
@@ -34,6 +33,7 @@ http://www.gnu.org/copyleft/gpl.html
 #include "palette.h"
 #include "mainwin.h"
 #include "persistentlistctrl.h"
+#include "profilergui.h"
 
 enum
 {
@@ -47,14 +47,13 @@ EVT_LIST_COL_CLICK(wxID_ANY, ProcList::OnSort)
 EVT_CONTEXT_MENU(ProcList::OnContextMenu)
 END_EVENT_TABLE()
 
-ProcList::ProcList(wxWindow *parent, bool isroot, Database *database, const wxString& persistentName)
+ProcList::ProcList(wxWindow *parent, Kind kind, const wxString& persistentName)
 	: wxListView(parent, ProcList_List, wxDefaultPosition, wxDefaultSize,
 				 wxLC_REPORT | wxLC_SINGLE_SEL | wxFULL_REPAINT_ON_RESIZE),
-	  isroot(isroot),
-	  updating(false),
-	  database(database)
+	  kind(kind),
+	  isroot(kind == FUNCTIONS),
+	  updating(false)
 {
-	this->isroot = isroot;
 
 	for (int n=0;n<MAX_COLUMNS;n++)
 		columns[n].listctrl_column = -1;
@@ -95,58 +94,6 @@ void ProcList::setupColumn(ColumnType id, int width, bool defsort, const wxStrin
 	InsertColumn(index, itemCol);
 }
 
-static int ProcComparator(wxIntPtr item1, wxIntPtr item2, wxIntPtr data)
-{
-	auto sort_column = ((ProcList *)data)->GetSortIndicator();
-	auto ascending = ((ProcList *)data)->IsAscendingSortIndicator();
-	auto a = (Database::Item *)item1;
-	auto b = (Database::Item *)item2;
-	Database *database = ((ProcList *)data)->getDatabase();
-	if (!ascending)
-		std::swap(a, b);
-
-	int columnType = 0;
-	for (int n = 0; n < ((ProcList *)data)->MAX_COLUMNS; ++n)
-		if (((ProcList *)data)->columns[n].listctrl_column == sort_column)
-			columnType = n;
-
-	switch (columnType)
-	{
-	case ProcList::COL_NAME:
-		return a->symbol->procname.compare(b->symbol->procname);
-	case ProcList::COL_EXCLUSIVE:
-	case ProcList::COL_EXCLUSIVEPCT:
-	case ProcList::COL_SAMPLES:
-	case ProcList::COL_CALLSPCT:
-		if (a->exclusive != b->exclusive)
-			return a->exclusive < b->exclusive ? -1 : a->exclusive > b->exclusive ? 1 : 0;
-		return a->inclusive < b->inclusive ? -1 : a->inclusive > b->inclusive ? 1 : 0;
-	case ProcList::COL_INCLUSIVE:
-	case ProcList::COL_INCLUSIVEPCT:
-		if (a->inclusive != b->inclusive)
-			return a->inclusive < b->inclusive ? -1 : a->inclusive > b->inclusive ? 1 : 0;
-		return a->exclusive < b->exclusive ? -1 : a->exclusive > b->exclusive ? 1 : 0;
-	// Module and source file IDs are in first-seen order; sort by what the column shows.
-	case ProcList::COL_MODULE:
-		return database->getModuleName(a->symbol->module).compare(database->getModuleName(b->symbol->module));
-	case ProcList::COL_SOURCEFILE:
-		return database->getFileName(a->symbol->sourcefile).compare(database->getFileName(b->symbol->sourcefile));
-	case ProcList::COL_SOURCELINE:
-	{
-		unsigned la = database->getAddrInfo(a->address)->sourceline;
-		unsigned lb = database->getAddrInfo(b->address)->sourceline;
-		if (la != lb)
-			return la < lb ? -1 : 1;
-		return a->address < b->address ? -1 : a->address > b->address ? 1 : 0;
-	}
-	case ProcList::COL_ADDRESS:
-		return a->address < b->address ? -1 : a->address > b->address ? 1 : 0;
-	case ProcList::MAX_COLUMNS:
-		break;
-	}
-	return 0;
-}
-
 void ProcList::OnSort(wxListEvent& event)
 {
 	bool ascending = false;
@@ -164,7 +111,7 @@ void ProcList::OnSort(wxListEvent& event)
 	}
 
 	ShowSortIndicator(event.GetColumn(), ascending);
-	SortItems(ProcComparator, (wxIntPtr)this);
+	showList(listAddress);
 }
 
 void ProcList::OnContextMenu(wxContextMenuEvent& WXUNUSED(event))
@@ -172,75 +119,111 @@ void ProcList::OnContextMenu(wxContextMenuEvent& WXUNUSED(event))
 	long focused = GetFocusedItem();
 	if (focused == wxNOT_FOUND)
 		return;
-	const Database::Item *focusedItem = (const Database::Item *)GetItemData(focused);
 
-	std::vector<Database::Address> selection;
+	std::vector<unsigned long long> selection;
 	for (long i = GetFirstSelected(); i != wxNOT_FOUND; i = GetNextSelected(i))
-		selection.push_back(((const Database::Item *)GetItemData(i))->symbol->address);
+		selection.push_back(rows[i].functionAddress);
 
-	FunctionMenu(this, database, focusedItem->symbol, selection);
+	FunctionMenu(this, rows[focused].address, selection);
 }
 
-void ProcList::showList(const Database::List &list_)
+void ProcList::showList(std::optional<unsigned long long> address)
 {
-	std::unordered_map<Database::Address, int> item_state;
+	listAddress = address;
+
+	std::unordered_map<unsigned long long, int> item_state;
 	for (long i = 0; i < GetItemCount(); i++)
 		if (int state = GetItemState(i, wxLIST_STATE_FOCUSED | wxLIST_STATE_SELECTED))
-		{
-			const Database::Item *item = (const Database::Item *)GetItemData(i);
-			item_state[item->address] = state;
-		}
+			item_state[rows[i].address] = state;
 
-	this->list = list_;
-	displayList(item_state);
-	SortItems(ProcComparator, (wxIntPtr)this);
-	// After sorting: before it, the row index is not where the row ends up.
+	// The sort the column header shows.
+	int columnType = COL_NAME;
+	for (int n = 0; n < MAX_COLUMNS; ++n)
+		if (columns[n].listctrl_column == GetSortIndicator())
+			columnType = n;
+	SleepySort sort = SLEEPY_SORT_NAME;
+	switch (columnType)
+	{
+	case COL_EXCLUSIVE:
+	case COL_EXCLUSIVEPCT:
+	case COL_SAMPLES:
+	case COL_CALLSPCT:
+		sort = SLEEPY_SORT_EXCLUSIVE;
+		break;
+	case COL_INCLUSIVE:
+	case COL_INCLUSIVEPCT:
+		sort = SLEEPY_SORT_INCLUSIVE;
+		break;
+	case COL_MODULE:
+		sort = SLEEPY_SORT_MODULE;
+		break;
+	case COL_SOURCEFILE:
+		sort = SLEEPY_SORT_SOURCE_FILE;
+		break;
+	case COL_SOURCELINE:
+		sort = SLEEPY_SORT_SOURCE_LINE;
+		break;
+	case COL_ADDRESS:
+		sort = SLEEPY_SORT_ADDRESS;
+		break;
+	}
+
+	SleepyCapture *capture = theMainWin->getCapture();
+	SleepyFunctions list = {};
+	SleepyErr err = SLEEPY_ERR_NOT_FOUND;
+	if (isroot)
+		err = sleepy_capture_functions(capture, sort, IsAscendingSortIndicator(), &list);
+	else if (address && kind == CALLERS)
+		err = sleepy_capture_callers(capture, *address, sort, IsAscendingSortIndicator(), &list);
+	else if (address)
+		err = sleepy_capture_callees(capture, *address, sort, IsAscendingSortIndicator(), &list);
+	if (err != SLEEPY_OK)
+		list = {};
+
+	displayList(list, item_state);
 	long focused = GetFocusedItem();
 	if (focused != wxNOT_FOUND)
 		EnsureVisible(focused);
 }
 
-void ProcList::displayList(const std::unordered_map<Database::Address, int> &item_state)
+void ProcList::displayList(const SleepyFunctions &list, const std::unordered_map<unsigned long long, int> &item_state)
 {
 	Freeze();
 
-	theMainWin->setProgress(L"Populating list...", list.items.size());
+	theMainWin->setProgress(L"Populating list...", list.count);
 	const ViewState *viewstate = theMainWin->getViewState();
 
+	rows.clear();
 	int c = 0;
-	for (auto & i : list.items)
+	for (int n = 0; n < list.count; n++)
 	{
-		const Database::Symbol *sym = i.symbol;
-
-		if (isroot && set_get(viewstate->filtered, sym->address))
-			continue;
+		const SleepyFunction &i = list.items[n];
 
 		if (c == GetItemCount())
-			InsertItem(c, sym->procname);
+			InsertItem(c, wstr(i.name));
 		else
-			SetItem(c, COL_NAME, sym->procname);
+			SetItem(c, COL_NAME, wstr(i.name));
 
-		if (sym->isCollapseFunction || sym->isCollapseModule)
+		if (i.collapsed)
 			SetItemTextColour(c, palette::collapsed());
 		else if (i.inclusive == 0 && i.exclusive == 0)
 			SetItemTextColour(c, palette::dimmed());
 		else
 			SetItemTextColour(c, GetTextColour());
 
-		if (set_get(viewstate->highlighted, sym->address))
+		if (set_get(viewstate->highlighted, i.function_address))
 			SetItemBackgroundColour(c, palette::highlight());
 		else
 			SetItemBackgroundColour(c, GetBackgroundColour());
 
-		const Database::AddrInfo *addrinfo = database->getAddrInfo(i.address);
 		int state = map_get(item_state, i.address, 0);
-		SetItemPtrData(c, (wxUIntPtr)&i);
+		rows.push_back({i.address, i.function_address});
 		SetItemState(c, state, wxLIST_STATE_FOCUSED|wxLIST_STATE_SELECTED);
 
 		wxString inclusive = wxString::Format("%0.2fs", i.inclusive);
 		wxString exclusive = wxString::Format("%0.2fs", i.exclusive);
-		wxString inclusivepercent = wxString::Format("%0.2f%%", list.totalcount > 0 ? i.inclusive * 100.0 / list.totalcount : 0.0);
-		wxString exclusivepercent = wxString::Format("%0.2f%%", list.totalcount > 0 ? i.exclusive * 100.0 / list.totalcount : 0.0);
+		wxString inclusivepercent = wxString::Format("%0.2f%%", i.inclusive_pct);
+		wxString exclusivepercent = wxString::Format("%0.2f%%", i.exclusive_pct);
 
 		setColumnValue(c, COL_EXCLUSIVE,	exclusive);
 		setColumnValue(c, COL_INCLUSIVE,	inclusive);
@@ -248,9 +231,9 @@ void ProcList::displayList(const std::unordered_map<Database::Address, int> &ite
 		setColumnValue(c, COL_INCLUSIVEPCT,	inclusivepercent);
 		setColumnValue(c, COL_SAMPLES,		exclusive);
 		setColumnValue(c, COL_CALLSPCT,		exclusivepercent);
-		setColumnValue(c, COL_MODULE,		database->getModuleName(sym->module));
-		setColumnValue(c, COL_SOURCEFILE,	database->getFileName  (sym->sourcefile));
-		setColumnValue(c, COL_SOURCELINE,	wxString::Format("%u", addrinfo->sourceline));
+		setColumnValue(c, COL_MODULE,		wstr(i.module));
+		setColumnValue(c, COL_SOURCEFILE,	wstr(i.source_file));
+		setColumnValue(c, COL_SOURCELINE,	wxString::Format("%u", i.source_line));
 		setColumnValue(c, COL_ADDRESS,	    wxString::Format("%#llx", i.address));
 
 		theMainWin->updateProgress(c);
@@ -272,7 +255,7 @@ void ProcList::setColumnValue(int row, ColumnType id, const wxString &value)
 		SetItem(row, listcol, value);
 }
 
-void ProcList::focusSymbol(const Database::Symbol *symbol)
+void ProcList::focusSymbol(unsigned long long functionAddress)
 {
 	// If we use Freeze/Thaw here, we'll get an unpleasant blinking
 	// even though the list is not being repopulated.
@@ -281,8 +264,7 @@ void ProcList::focusSymbol(const Database::Symbol *symbol)
 
 	for (long i = 0; i < GetItemCount(); i++)
 	{
-		Database::Item *item = (Database::Item *)GetItemData(i);
-		if (item->symbol == symbol)
+		if (rows[i].functionAddress == functionAddress)
 		{
 			Select(i);
 			Focus(i);
@@ -304,11 +286,11 @@ void ProcList::OnSelected(wxListEvent& event)
 
 	assert(GetWindowStyle() & wxLC_REPORT);
 
-	const Database::Item *item = (const Database::Item *)GetItemData(event.GetIndex());
+	unsigned long long address = rows[event.GetIndex()].address;
 	if (isroot)
-		theMainWin->inspectSymbol(item->address);
+		theMainWin->inspectSymbol(address);
 	else
-		theMainWin->focusSymbol(item->address);
+		theMainWin->focusSymbol(address);
 
 	updating = false;
 }
@@ -317,21 +299,19 @@ void ProcList::OnActivated(wxListEvent& event)
 {
 	assert(GetWindowStyle() & wxLC_REPORT);
 
-	const Database::Item *item = (const Database::Item *)GetItemData(event.GetIndex());
 	if (!isroot)
-		theMainWin->inspectSymbol(item->address);
+		theMainWin->inspectSymbol(rows[event.GetIndex()].address);
 }
 
-void ProcList::updateHighlight(const std::vector<Database::Address>& addresses)
+void ProcList::updateHighlight(const std::vector<unsigned long long>& functionAddresses)
 {
 	const ViewState *viewstate = theMainWin->getViewState();
 	for (int i = 0; i < GetItemCount(); ++i)
 	{
-		const auto addr = (Database::Item *)GetItemData(i);
-		if (std::find(addresses.begin(), addresses.end(),
-					  addr->symbol->address) != addresses.end())
+		const unsigned long long addr = rows[i].functionAddress;
+		if (std::find(functionAddresses.begin(), functionAddresses.end(), addr) != functionAddresses.end())
 		{
-			if (set_get(viewstate->highlighted, addr->symbol->address))
+			if (set_get(viewstate->highlighted, addr))
 				SetItemBackgroundColour(i, palette::highlight());
 			else
 				SetItemBackgroundColour(i, GetBackgroundColour());

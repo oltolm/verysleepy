@@ -29,11 +29,24 @@ http://www.gnu.org/copyleft/gpl.html
 #include <windows.h>
 #include <string>
 #include <vector>
-#include <wx/txtstrm.h>
+#include <istream>
 
 void readQuote(std::wistream& stream, std::wstring& str_out);//reads string from between double quotes.
 
-void writeQuote(wxTextOutputStream& stream, const std::wstring& s, wchar_t escape = '\\');
+// `Stream` is any wide output stream.
+template<typename Stream>
+void writeQuote(Stream& stream, const std::wstring& s, wchar_t escape = '\\')
+{
+	stream << '"';
+	for (size_t i = 0; i < s.length(); i++)
+	{
+		wchar_t c = s[i];
+		if (c == escape || c == '"')
+			stream << escape;
+		stream << c;
+	}
+	stream << '"';
+}
 
 struct StringSet
 {

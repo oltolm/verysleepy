@@ -25,7 +25,6 @@ http://www.gnu.org/copyleft/gpl.html
 #include "launchdlg.h"
 #include "logview.h"
 #include "optionsdlg.h"
-#include "../profiler/symbolinfo.h"
 #include <climits>
 #include <wx/log.h>
 #include <windows.h>
@@ -83,17 +82,6 @@ EVT_BUTTON(ProcWin_Exit, ThreadPicker::OnQuit)
 EVT_CHECKBOX(ProcWin_TimeCheck, ThreadPicker::OnTimeCheck)
 EVT_MENU_RANGE(wxID_FILE1, wxID_FILE9, ThreadPicker::OnMRUFile)
 END_EVENT_TABLE()
-
-wxProgressDialog *g_symProgress = NULL;
-
-void symLogCallback(const wchar_t *text)
-{
-	wxLogMessage(L"%s", text);
-
-	// Pulse the progress bar, if there is one.
-	if (g_symProgress)
-		g_symProgress->Pulse();
-}
 
 ThreadPicker::ThreadPicker()
 	: wxModalFrame(NULL, wxID_ANY, APPNAME), attach_info(), m_recent(NULL)
@@ -227,8 +215,6 @@ ThreadPicker::ThreadPicker()
 	size.Scale(0.8f, 0.8f);
 	SetSize(size);
 	Centre();
-
-	g_symLog = symLogCallback;
 }
 
 void ThreadPicker::OnMRUFile(wxCommandEvent& event)
@@ -303,10 +289,8 @@ void ThreadPicker::OnOptions(wxCommandEvent& WXUNUSED(event))
 
 void ThreadPicker::OnDownload(wxCommandEvent& WXUNUSED(event))
 {
-	g_symProgress = new wxProgressDialog(APPNAME, "Downloading symbols...", 100, this);
-	processlist->reloadSymbols(true);
-	delete g_symProgress;
-	g_symProgress = NULL;
+	wxProgressDialog progress(APPNAME, "Downloading symbols...", 100, this);
+	processlist->reloadSymbols(true, &progress);
 }
 
 void ThreadPicker::OnLaunchExe(wxCommandEvent& WXUNUSED(event))
@@ -360,7 +344,6 @@ ThreadPicker::~ThreadPicker()
 {
 	if (m_recent)
 		wxGetApp().getFileHistory()->RemoveMenu(m_recent);
-	g_symLog = NULL;
 	delete log;
 }
 
@@ -383,49 +366,29 @@ void ThreadPicker::AttachToProcess(bool allThreads)
 {
 	assert(IsModal());
 
-	attach_info.reset(new AttachInfo);
-	attach_info->attach_all_threads = allThreads;
+	attach_info = AttachInfo();
+	attach_info.follow = allThreads;
 
-	DWORD pid = processlist->getSelectedProcessId();
+	unsigned pid = processlist->getSelectedProcessId();
 	enforce(pid, "No process selected");
 
 	// RM: 20130614 Check if the user wants the profile to run for a set time period
 	if (time_check->IsChecked() && time_ctrl->GetValidator()->TransferFromWindow())
 	{
-		attach_info->limit_profile_time = time_value;
+		attach_info.limit = time_value;
 	}
 	else
 	{
-		attach_info->limit_profile_time = -1; // run until cancelled
+		attach_info.limit = -1; // run until cancelled
 	}
 
-	//------------------------------------------------------------------------
-	//Get handle to target process
-	//------------------------------------------------------------------------
-	handle_ptr process_handle(OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid));
-	attach_info->process_id = pid;
-	attach_info->sym_info = processlist->takeSymbolInfo();
-	enforce(!!attach_info->sym_info, "No symbol info");
-
-	// Check it didn't exit.
-	DWORD ret = WaitForSingleObject(process_handle.get(), 0);
-	if (ret == WAIT_OBJECT_0)
-		attach_info->process_id = 0;
-
-	enforce(attach_info->process_id, "Cannot attach to running process");
+	attach_info.pid = pid;
 
 	// DE: 20090325 attaches to specific a list of threads
-	std::vector<const ThreadInfo*> selectedThreads = threadlist->getSelectedThreads(allThreads);
-	if (selectedThreads.size() == 0)
+	attach_info.threads = threadlist->getSelectedThreads(allThreads);
+	if (attach_info.threads.size() == 0)
 	{
-		selectedThreads = threadlist->getSelectedThreads(true);
+		attach_info.threads = threadlist->getSelectedThreads(true);
 	}
-	enforce(selectedThreads.size(), "No thread(s) selected");
-
-	// DE: 20090325 attaches to specific a list of threads
-	for (auto threadInfo : selectedThreads)
-	{
-		DWORD thread_id = threadInfo->getID();
-		attach_info->thread_ids.push_back(thread_id);
-	}
+	enforce(attach_info.threads.size(), "No thread(s) selected");
 }

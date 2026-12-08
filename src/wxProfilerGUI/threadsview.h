@@ -22,14 +22,16 @@ http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 #pragma once
 
-#include "database.h"
+#include <optional>
+#include <string>
+#include <vector>
 #include <wx/listctrl.h>
 #include <wx/timer.h>
 
 class ThreadsView : public wxListView
 {
 public:
-	ThreadsView(wxWindow *parent, Database *database);
+	ThreadsView(wxWindow *parent);
 
 	void OnSelected(wxListEvent &event);
 	void OnDeSelected(wxListEvent &event);
@@ -38,14 +40,14 @@ public:
 
 	void updateList();
 
-	std::vector<Database::ThreadID> getSelectedThreads();
+	std::vector<unsigned> getSelectedThreads();
 	void clearSelectedThreads();
 
-	void focusThread(Database::ThreadID tid);
+	void focusThread(unsigned tid);
 
 	struct ThreadRow
 	{
-		Database::ThreadID tid;
+		unsigned tid;
 		std::wstring name;
 	};
 
@@ -58,11 +60,10 @@ public:
 private:
 	std::vector<ThreadRow> threads;
 
-	Database *database;
 	wxTimer selectionTimer;
 
 	void startSelectionTimer();
-	void getThreadsFromDatabase();
+	void getThreadsFromCapture();
 	void fillList();
 
 	DECLARE_EVENT_TABLE()
@@ -71,12 +72,13 @@ private:
 class ThreadSamplesView : public wxListView
 {
 public:
-	ThreadSamplesView(wxWindow *parent, Database *database);
+	ThreadSamplesView(wxWindow *parent);
 
 	void OnSort(wxListEvent &event);
 	void OnActivated(wxListEvent &event);
 
-	void showList(Database::SymbolSamples const &symbolSamples);
+	/// The per-thread samples of the function at the address (none: empty).
+	void showList(std::optional<unsigned long long> address);
 	void reset();
 
 	enum ColumnType {
@@ -90,7 +92,7 @@ public:
 	};
 
 	struct ThreadRow {
-		Database::ThreadID tid;
+		unsigned tid;
 		std::wstring name;
 		double exclusive, inclusive;
 	};
@@ -98,8 +100,6 @@ public:
 private:
 	double totalCount;
 	std::vector<ThreadRow> threads;
-
-	Database *database;
 
 	void fillList();
 

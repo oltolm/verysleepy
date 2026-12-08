@@ -31,19 +31,25 @@ class CaptureWin : public wxDialog
 {
 public:
 	CaptureWin();
-	void BeginSession();
+	// canSkip: the session has a delay, which the Skip button ends early.
+	void BeginSession(bool canSkip);
+	void HideSkip();
 
-	bool UpdateProgress(std::wstring status, double progress);
+	void UpdateProgress(std::wstring status, double progress);
 
 	bool Paused() { return paused; }
+	bool Skipped() { return skipped; }
+	bool Stopped() { return stopped; }
 	bool Cancelled() { return cancelled; }
 
 private:
 	void OnOk( wxCommandEvent & event );
 	void OnPause( wxCommandEvent & event );
 	void OnCancel( wxCommandEvent & event );
+	void OnSkip( wxCommandEvent & event );
 
-	bool cancelled, stopped, paused;
+	bool cancelled, stopped, paused, skipped;
+	class wxButton *skipButton;
 	wxGauge *progressBar;
 	wxStaticText *progressText;
 	class wxBitmapToggleButton *pauseButton;

@@ -22,16 +22,15 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 #include "threadlist.h"
-#include "database.h"
 #include "persistentlistctrl.h"
-#include "../profiler/processinfo.h"
+#include "profilergui.h"
 #include "../profiler/profiler.h"
 #include "../profiler/symbolinfo.h"
+#include "../profiler/threadinfo.h"
 #include <algorithm>
 #include <wx/button.h>
 #include <wx/log.h>
 
-#define UPDATE_DELAY 1000	 // 1 second interval
 #define MAX_NUM_THREAD_LOCATIONS 100 // getting location of thread is very expensive, so only show it for the first X threads in the list
 #define MAX_NUM_DISPLAYED_THREADS 1000 // creating very large tables is expensive, limit number of threads to first X in selected sort order
 
@@ -39,12 +38,10 @@ BEGIN_EVENT_TABLE(ThreadList, wxListCtrl)
 EVT_LIST_ITEM_SELECTED(THREADS_LIST, ThreadList::OnSelected)
 EVT_LIST_ITEM_DESELECTED(THREADS_LIST, ThreadList::OnDeSelected)
 EVT_LIST_COL_CLICK(wxID_ANY, ThreadList::OnSort)
-EVT_TIMER(THREADS_LIST_TIMER, ThreadList::OnTimer)
 END_EVENT_TABLE()
 
 ThreadList::ThreadList(wxWindow *parent, wxButton *_ok_button, wxButton *_all_button)
 	: wxListView(parent, THREADS_LIST),
-	  timer(this, THREADS_LIST_TIMER),
 	  ok_button(_ok_button),
 	  all_button(_all_button)
 {
@@ -75,11 +72,10 @@ ThreadList::ThreadList(wxWindow *parent, wxButton *_ok_button, wxButton *_all_bu
 	RegisterListCtrlPersistence(this, "ThreadPickerList");
 	ShowSortIndicator(COL_CPUUSAGE, false);
 
+	picker = NULL;
+	pid = 0;
 	syminfo = NULL;
-
-	lastTime = wxGetLocalTimeMillis();
-	updateThreads(NULL, NULL);
-	timer.Start(UPDATE_DELAY);
+	updateThreads(NULL, 0, NULL);
 }
 
 void ThreadList::OnSelected(wxListEvent&)
@@ -93,21 +89,23 @@ void ThreadList::OnDeSelected(wxListEvent&)
 		ok_button->Enable(false);
 }
 
-std::vector<const ThreadInfo*> ThreadList::getSelectedThreads(bool all)
+std::vector<unsigned> ThreadList::getSelectedThreads(bool all)
 {
-	std::vector<const ThreadInfo*> selectedThreads;
+	std::vector<unsigned> selectedThreads;
+
 	if(all) {
 		selectedThreads.reserve(this->threads.size());
 		for (auto& thread : threads)
 		{
-			selectedThreads.push_back(&thread);
+			selectedThreads.push_back(thread.tid);
 		}
 	}
 	else
 	{
 		for (auto i = GetFirstSelected(); i != wxNOT_FOUND; i = GetNextSelected(i))
-			selectedThreads.push_back((ThreadInfo *)GetItemData(i));
+			selectedThreads.push_back(((Row *)GetItemData(i))->tid);
 	}
+
 	return selectedThreads;
 }
 
@@ -115,15 +113,15 @@ static int ThreadComparator(wxIntPtr item1, wxIntPtr item2, wxIntPtr data)
 {
 	auto sort_column = ((ThreadList *)data)->GetSortIndicator();
 	auto ascending = ((ThreadList *)data)->IsAscendingSortIndicator();
-	auto a = (ThreadInfo *)item1;
-	auto b = (ThreadInfo *)item2;
+	auto a = (ThreadList::Row *)item1;
+	auto b = (ThreadList::Row *)item2;
 	if (!ascending)
 		std::swap(a, b);
 
 	switch (sort_column)
 	{
 	case ThreadList::COL_LOCATION:
-		return a->getLocation().compare(b->getLocation());
+		return a->location.compare(b->location);
 	case ThreadList::COL_CPUUSAGE:
 		return a->cpuUsage < b->cpuUsage ? -1 : a->cpuUsage > b->cpuUsage ? 1 : 0;
 	case ThreadList::COL_TOTALCPU:
@@ -131,20 +129,19 @@ static int ThreadComparator(wxIntPtr item1, wxIntPtr item2, wxIntPtr data)
 			   : a->totalCpuTimeMs > b->totalCpuTimeMs ? 1
 													   : 0;
 	case ThreadList::COL_ID:
-		return a->getID() < b->getID() ? -1 : a->getID() > b->getID() ? 1 : 0;
+		return a->tid < b->tid ? -1 : a->tid > b->tid ? 1 : 0;
 	case ThreadList::COL_NAME:
-		return a->getName().compare(b->getName());
+		return a->name.compare(b->name);
 	case ThreadList::NUM_COLUMNS:
 		break;
 	}
 	return 0;
 }
 
-void ThreadList::OnTimer(wxTimerEvent& WXUNUSED(event))
+void ThreadList::refresh()
 {
 	updateTimes();
 	SortItems(ThreadComparator, (wxIntPtr)this);
-
 	fillList();
 }
 
@@ -171,11 +168,11 @@ int ThreadList::getNumDisplayedThreads() {
 void ThreadList::fillList()
 {
 	Freeze();
-
 	for (int i = 0; i < GetItemCount(); ++i)
 	{
-		ThreadInfo *thread = (ThreadInfo *)GetItemData(i);
-		this->SetItem(i, COL_LOCATION, thread->getLocation());
+		Row *thread = (Row *)GetItemData(i);
+
+		this->SetItem(i, COL_LOCATION, thread->location);
 
 		wxString str;
 		if (thread->cpuUsage >= 0)
@@ -190,27 +187,32 @@ void ThreadList::fillList()
 			str = "-";
 		this->SetItem(i, COL_TOTALCPU, str);
 
-		str = wxString::Format("%ld", thread->getID());
+		str = wxString::Format("%u", thread->tid);
 		this->SetItem(i, COL_ID, str);
 
-		this->SetItem(i, COL_NAME, thread->getName());
+		this->SetItem(i, COL_NAME, thread->name);
 	}
 	Thaw();
 }
 
-void ThreadList::updateThreads(const ProcessInfo* processInfo, SymbolInfo *symInfo)
+void ThreadList::updateThreads(SleepyPicker *picker_, unsigned pid_, SymbolInfo *symInfo)
 {
 	DeleteAllItems();
 	this->threads.clear();
+	picker = NULL;
+
 	ok_button->Enable(false);
 	all_button->Enable(false);
 
-	if(processInfo != NULL)
+	SleepyProcThreads list;
+	if(picker_ != NULL && sleepy_picker_threads(picker_, &list) == SLEEPY_OK)
 	{
-		this->pid = processInfo->getID();
+		picker = picker_;
+		this->pid = pid_;
 		this->syminfo = symInfo;
-
-		this->threads = processInfo->threads;
+		for (int i = 0; i < list.count; ++i)
+			this->threads.push_back(Row{list.items[i].tid, list.items[i].cpu_percent,
+										list.items[i].cpu_total_ms, wstr(list.items[i].name), L""});
 
 		int numDisplayedThreads = getNumDisplayedThreads();
 		for(int i=0; i<numDisplayedThreads; ++i)
@@ -221,7 +223,6 @@ void ThreadList::updateThreads(const ProcessInfo* processInfo, SymbolInfo *symIn
 
 		all_button->Enable(GetItemCount() != 0);
 
-		lastTime = wxGetLocalTimeMillis();
 		updateTimes();
 		SortItems(ThreadComparator, (wxIntPtr)this);
 		fillList();
@@ -230,27 +231,32 @@ void ThreadList::updateThreads(const ProcessInfo* processInfo, SymbolInfo *symIn
 
 void ThreadList::updateTimes()
 {
-	wxLongLong now = wxGetLocalTimeMillis();
-	int sampleTimeDiff = (now - lastTime).ToLong();
-	lastTime = now;
+	SleepyProcThreads list;
+	if (!picker || sleepy_picker_threads(picker, &list) != SLEEPY_OK || list.count != (int)threads.size())
+		return;
+
+	for (int i = 0; i < list.count; ++i)
+	{
+		threads[i].cpuUsage = list.items[i].cpu_percent;
+		threads[i].totalCpuTimeMs = list.items[i].cpu_total_ms;
+	}
 
 	for (int i = 0; i < GetItemCount(); ++i)
 	{
-		ThreadInfo *thread = (ThreadInfo *)GetItemData(i);
-		if (!thread->recalcUsage(sampleTimeDiff))
+		Row *thread = (Row *)GetItemData(i);
+
+		if (thread->totalCpuTimeMs < 0)
 			continue;
 
-		DWORD thread_id = thread->getID();
-
-		thread->setLocation(L"-");
+		thread->location = L"-";
 		if (i < MAX_NUM_THREAD_LOCATIONS) {
-			std::wstring loc = getLocation(thread_id);
-			thread->setLocation(loc);
+			thread->location = getLocation(thread->tid);
 		}
 	}
 }
 
-std::wstring ThreadList::getLocation(DWORD thread_id)
+// Samples the thread's stack in the target, which the picker API does not offer.
+std::wstring ThreadList::getLocation(unsigned thread_id)
 {
 	PROFILER_ADDR profaddr = 0;
 	try {
@@ -269,7 +275,7 @@ std::wstring ThreadList::getLocation(DWORD thread_id)
 				{
 					PROFILER_ADDR addr = stack.addr[n];
 					std::wstring mod = syminfo->getModuleNameForAddr(addr);
-					if (IsOsModule(mod))
+					if (sleepy_is_os_module(sleepyStr(mod)))
 					{
 						profaddr = addr;
 					} else {
@@ -281,10 +287,9 @@ std::wstring ThreadList::getLocation(DWORD thread_id)
 				{
 					std::wstring file;
 					int line;
-
 					PROFILER_ADDR addr = stack.addr[n];
 					std::wstring loc = syminfo->getProcForAddr(addr, file, line);
-					if (IsOsFunction(loc))
+					if (sleepy_is_os_function(sleepyStr(loc)))
 					{
 						profaddr = addr;
 						break;
@@ -309,7 +314,6 @@ std::wstring ThreadList::getLocation(DWORD thread_id)
 	{
 		std::wstring file;
 		int line;
-
 		// Grab the name of the current IP location.
 		return syminfo->getProcForAddr(profaddr, file, line);
 	}

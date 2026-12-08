@@ -66,7 +66,7 @@ OptionsDlg::OptionsDlg()
 	light = new wxRadioButton(appearanceSizer->GetStaticBox(), wxID_ANY, "Light");
 	dark = new wxRadioButton(appearanceSizer->GetStaticBox(), wxID_ANY, "Dark");
 	system = new wxRadioButton(appearanceSizer->GetStaticBox(), wxID_ANY, "System");
-	switch (prefs.appearance)
+	switch (guiPrefs.appearance)
 	{
 
 	case Light:
@@ -130,10 +130,10 @@ OptionsDlg::OptionsDlg()
 	useSymServer =
 		new wxCheckBox(symsrvsizer->GetStaticBox(), Options_UseSymServer, "Use symbol server");
 	symCacheDir = new wxDirPickerCtrl(
-		symsrvsizer->GetStaticBox(), wxID_ANY, prefs.symCacheDir.GetConfigValue(),
+		symsrvsizer->GetStaticBox(), wxID_ANY, guiPrefs.symCacheDir.GetConfigValue(),
 		"Select a directory to store local symbols in:", wxDefaultPosition, wxDefaultSize,
 		wxDIRP_USE_TEXTCTRL);
-	symServer = new wxTextCtrl(symsrvsizer->GetStaticBox(), wxID_ANY, prefs.symServer.GetValue());
+	symServer = new wxTextCtrl(symsrvsizer->GetStaticBox(), wxID_ANY, guiPrefs.symServer.GetValue());
 
 	wxBoxSizer *minGwDbgHelpSizer = new wxBoxSizer(wxHORIZONTAL);
 	minGwDbgHelpSizer->Add(
@@ -147,7 +147,7 @@ OptionsDlg::OptionsDlg()
 	mingwDrMingw->SetToolTip("Use Dr. MinGW's DbgHelp implementation for MinGW symbols (dbghelpdr.dll).");
 	minGwDbgHelpSizer->Add(mingwDrMingw);
 
-	(prefs.useWinePref ? mingwWine : mingwDrMingw)->SetValue(true);
+	(guiPrefs.useWinePref ? mingwWine : mingwDrMingw)->SetValue(true);
 
 	wxBoxSizer *saveMinidumpSizer = new wxBoxSizer(wxHORIZONTAL);
 
@@ -160,7 +160,7 @@ OptionsDlg::OptionsDlg()
 		"then examining the profile results on a developer machine with symbols.");
 	saveMinidumpSizer->Add(saveMinidump);
 
-	saveMinidumpTimeValue = prefs.saveMinidump.GetConfigValue() < 0 ? 0 : prefs.saveMinidump.GetValue();
+	saveMinidumpTimeValue = guiPrefs.saveMinidump.GetConfigValue() < 0 ? 0 : guiPrefs.saveMinidump.GetValue();
 	saveMinidumpTime =
 		new wxTextCtrl(symsizer->GetStaticBox(), wxID_ANY, wxEmptyString, wxDefaultPosition,
 					   wxSize(FromDIP(40), -1), 0, wxIntegerValidator<int>(&saveMinidumpTimeValue));
@@ -168,15 +168,15 @@ OptionsDlg::OptionsDlg()
 		"Saving a minidump at the very start of a profiling session\n"
 		"may not work as expected, as not all DLLs may be loaded yet.\n"
 		"You can set a delay after which a minidump will be saved.");
-	saveMinidumpTime->Enable(prefs.saveMinidump.GetValue() >= 0);
+	saveMinidumpTime->Enable(guiPrefs.saveMinidump.GetValue() >= 0);
 	saveMinidumpSizer->Add(saveMinidumpTime, 0, wxTOP, FromDIP(-3));
 	saveMinidumpSizer->Add(new wxStaticText(symsizer->GetStaticBox(), wxID_ANY, " seconds"));
 
-	symPaths->Append(wxSplit(prefs.symSearchPath.GetValue(), ';', 0));
-	useSymServer->SetValue(prefs.useSymServer.GetValue());
-	symCacheDir->Enable(prefs.useSymServer.GetValue());
-	symServer->Enable(prefs.useSymServer.GetValue());
-	saveMinidump->SetValue(prefs.saveMinidump.GetValue() >= 0);
+	symPaths->Append(wxSplit(guiPrefs.symSearchPath.GetValue(), ';', 0));
+	useSymServer->SetValue(guiPrefs.useSymServer.GetValue());
+	symCacheDir->Enable(guiPrefs.useSymServer.GetValue());
+	symServer->Enable(guiPrefs.useSymServer.GetValue());
+	saveMinidump->SetValue(guiPrefs.saveMinidump.GetValue() >= 0);
 
 	symsrvsizer->Add(useSymServer, 0, wxALL, FromDIP(5));
 	symsrvsizer->Add(
@@ -195,7 +195,7 @@ OptionsDlg::OptionsDlg()
 
 	wxStaticBoxSizer *throttlesizer = new wxStaticBoxSizer(wxVERTICAL, this, "Sample rate control");
 	throttle = new wxSlider(throttlesizer->GetStaticBox(), Options_Throttle,
-							prefs.throttle.GetValue(), 1, 100, wxDefaultPosition, wxDefaultSize,
+							guiPrefs.throttle.GetValue(), 1, 100, wxDefaultPosition, wxDefaultSize,
 							wxSL_HORIZONTAL | wxSL_TICKS | wxSL_TOP | wxSL_LABELS);
 	throttle->SetTickFreq(10);
 	throttlesizer->Add(
@@ -218,24 +218,24 @@ OptionsDlg::OptionsDlg()
 
 	// Attempt to resolve the dissonance between the config value and the (possibly different) override value.
 	//   Disable any GUI controls corresponding to values that have been overridden.
-	if (prefs.symSearchPath.IsOverridden()) {
+	if (guiPrefs.symSearchPath.IsOverridden()) {
 		symPaths       ->Disable();
 		symPathAdd     ->Disable();
 		symPathRemove  ->Disable();
 		symPathMoveUp  ->Disable();
 		symPathMoveDown->Disable();
 	}
-	if (prefs.useSymServer.IsOverridden())
+	if (guiPrefs.useSymServer.IsOverridden())
 		useSymServer->Disable();
-	if (prefs.symServer.IsOverridden())
+	if (guiPrefs.symServer.IsOverridden())
 		symServer->Disable();
-	if (prefs.symCacheDir.IsOverridden())
+	if (guiPrefs.symCacheDir.IsOverridden())
 		symCacheDir->Disable();
-	if (prefs.saveMinidump.IsOverridden()) {
+	if (guiPrefs.saveMinidump.IsOverridden()) {
 		saveMinidump->Disable();
 		saveMinidumpTime->Disable();
 	}
-	if (prefs.throttle.IsOverridden())
+	if (guiPrefs.throttle.IsOverridden())
 		throttle->Disable();
 
 	SetSize(FromDIP(wxSize(400, -1)));
@@ -248,28 +248,29 @@ void OptionsDlg::OnOk(wxCommandEvent& WXUNUSED(event))
 	{
 		// Attempt to resolve the dissonance between the config value and the (possibly different) override value.
 		//   Do not use any values that have been overridden.
-		if (!prefs.symSearchPath.IsOverridden())
-			prefs.symSearchPath.SetConfigValue(wxJoin(symPaths->GetStrings(), ';', 0));
+		if (!guiPrefs.symSearchPath.IsOverridden())
+			guiPrefs.symSearchPath.SetConfigValue(wxJoin(symPaths->GetStrings(), ';', 0).ToStdWstring());
 		// useSymServer affects whether the cache or the sym server are available.
 		//   If it's overridden, don't use/save the values for cache/server.
-		if (!prefs.useSymServer.IsOverridden()) {
-			prefs.useSymServer.SetConfigValue(useSymServer->GetValue());
-			if (!prefs.symCacheDir.IsOverridden())
-				prefs.symCacheDir.SetConfigValue(symCacheDir->GetPath());
-			if (!prefs.symServer.IsOverridden())
-				prefs.symServer.SetConfigValue(symServer->GetValue());
+		if (!guiPrefs.useSymServer.IsOverridden()) {
+			guiPrefs.useSymServer.SetConfigValue(useSymServer->GetValue());
+			if (!guiPrefs.symCacheDir.IsOverridden())
+				guiPrefs.symCacheDir.SetConfigValue(symCacheDir->GetPath().ToStdWstring());
+			if (!guiPrefs.symServer.IsOverridden())
+				guiPrefs.symServer.SetConfigValue(symServer->GetValue().ToStdWstring());
 		}
-		prefs.useWinePref = mingwWine->GetValue();
+		guiPrefs.useWinePref = mingwWine->GetValue();
 		if (light->GetValue())
-			prefs.appearance = Light;
+			guiPrefs.appearance = Light;
 		else if (dark->GetValue())
-			prefs.appearance = Dark;
+			guiPrefs.appearance = Dark;
 		else if (system->GetValue())
-			prefs.appearance = System;
-		if (!prefs.saveMinidump.IsOverridden())
-			prefs.saveMinidump.SetConfigValue(saveMinidump->GetValue() ? saveMinidumpTimeValue : -1);
-		if (!prefs.throttle.IsOverridden())
-			prefs.throttle.SetConfigValue(prefs.ValidateThrottle(throttle->GetValue()));
+			guiPrefs.appearance = System;
+		if (!guiPrefs.saveMinidump.IsOverridden())
+			guiPrefs.saveMinidump.SetConfigValue(saveMinidump->GetValue() ? saveMinidumpTimeValue : -1);
+		if (!guiPrefs.throttle.IsOverridden())
+			guiPrefs.throttle.SetConfigValue(GuiPrefs::ValidateThrottle(throttle->GetValue()));
+		ApplyPrefs();
 		EndModal(wxID_OK);
 	}
 }

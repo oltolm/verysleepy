@@ -7,7 +7,7 @@ endif()
 project(
   verysleepy
   VERSION 0.91.0
-  LANGUAGES CXX
+  LANGUAGES C CXX
 )
 
 set(VERYSLEEPY_APPNAME "Very Sleepy")
@@ -38,23 +38,10 @@ if(CCACHE)
 endif()
 
 set(VERYSLEEPY_SOURCES
-  src/profiler/debugger.cpp
-  src/profiler/processinfo.cpp
-  src/profiler/profiler.cpp
-  src/profiler/profilerthread.cpp
-  src/profiler/symbolinfo.cpp
-  src/profiler/threadinfo.cpp
-  src/utils/dbginterface.cpp
-  src/utils/mythread.cpp
-  src/utils/osutils.cpp
-  src/utils/stringutils.cpp
-  src/utils/WoW64.cpp
   src/wxProfilerGUI/aboutdlg.cpp
   src/wxProfilerGUI/CallstackView.cpp
   src/wxProfilerGUI/capturewin.cpp
   src/wxProfilerGUI/contextmenu.cpp
-  src/wxProfilerGUI/database.cpp
-  src/wxProfilerGUI/latesymbolinfo.cpp
   src/wxProfilerGUI/launchdlg.cpp
   src/wxProfilerGUI/logview.cpp
   src/wxProfilerGUI/mainwin.cpp
@@ -92,8 +79,25 @@ set(wxWidgets_USE_STATIC
   CACHE BOOL "Link libraries statically?"
 )
 find_package(wxWidgets CONFIG REQUIRED COMPONENTS core base aui propgrid stc)
+
+# miniz 3.1.2 (thirdparty/miniz/VERSION): .sleepy zip reading and writing.
+add_library(miniz STATIC thirdparty/miniz/miniz.c)
+target_include_directories(miniz PUBLIC thirdparty/miniz)
+target_compile_options(miniz PRIVATE -w)
+
+# The core (core, profiler, utils) must not use wx; the shared precompiled header would hide that.
+file(GLOB VERYSLEEPY_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/core/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/profiler/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/utils/*.cpp")
+set_source_files_properties(${VERYSLEEPY_CORE_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+
+# The core, with the C API (src/core/sleepyapi.h) that the GUIs and tests use.
+add_library(sleepycore STATIC ${VERYSLEEPY_CORE_SOURCES})
+target_compile_features(sleepycore PUBLIC cxx_std_17)
+target_compile_definitions(sleepycore PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
+target_include_directories(sleepycore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/core" PRIVATE "${PROJECT_BINARY_DIR}/src")
+target_link_libraries(sleepycore PUBLIC dbgeng Shlwapi Winmm miniz)
+
 foreach(target sleepy sleepy_com)
-  target_link_libraries(${target} PRIVATE dbgeng Shlwapi Winmm wxWidgets::wxWidgets)
+  target_link_libraries(${target} PRIVATE sleepycore wxWidgets::wxWidgets)
   target_compile_definitions(${target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
 endforeach()
 

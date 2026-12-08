@@ -22,7 +22,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 #include "mainwin.h"
-#include "database.h"
 
 #include "../utils/container.h"
 #include "../utils/stringutils.h"
@@ -38,7 +37,6 @@ http://www.gnu.org/copyleft/gpl.html
 #include <wx/gauge.h>
 #include <wx/progdlg.h>
 #include <wx/propgrid/propgrid.h>
-#include "../utils/except.h"
 #include "appinfo.h"
 #include "version.h"
 #include "logview.h"
@@ -47,6 +45,7 @@ http://www.gnu.org/copyleft/gpl.html
 #include "sourceview.h"
 #include "threadsview.h"
 #include <cmath>
+#include <sstream>
 #include <shellapi.h>
 #include <wx/txtstrm.h>
 #include <wx/wfstream.h>
@@ -85,8 +84,7 @@ enum
 };
 
 MainWin::MainWin(const wxString& title,
-				 const std::wstring& profilepath,
-				 Database *database)
+				 SleepyCapture *capture)
 				 :	wxFrame()
 {
 	assert(!theMainWin);
@@ -112,8 +110,7 @@ MainWin::MainWin(const wxString& title,
 	panel = NULL;
 	proclist = NULL;
 	sourceview = NULL;
-	this->profilepath = profilepath;
-	this->database = database;
+	this->capture = capture;
 
 	// set the frame icon
 	SetIcon(sleepy_icon);
@@ -130,8 +127,10 @@ MainWin::MainWin(const wxString& title,
 	menuFile->Append(MainWin_ExportAsFlamegraph, _T("&Export as Flamegraph..."),
 					 _T("Export the profile data to a folded stack file for flamegraph.pl or flamelens"));
 	menuFile->AppendSeparator();
+	SleepyStats stats = {};
+	(void)sleepy_capture_statistics(capture, &stats);
 	menuFile->Append(MainWin_LoadMinidumpSymbols,_T("Load symbols from &minidump"), _T("Loads symbols for modules recorded in the minidump included with this capture."))
-		->Enable(database->has_minidump);
+		->Enable(stats.has_minidump);
 
 	auto recent = new wxMenu;
 	menuFile->Append(MainWin_Recent, _T("&Recent files"), recent);
@@ -194,7 +193,7 @@ MainWin::MainWin(const wxString& title,
 		new wxAuiNotebook(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
 						  wxAUI_NB_TOP | wxAUI_NB_TAB_SPLIT | wxAUI_NB_TAB_MOVE |
 							  wxAUI_NB_TAB_EXTERNAL_MOVE | wxAUI_NB_SCROLL_BUTTONS | wxNO_BORDER);
-	proclist = new ProcList(mainViews, true, database, "FunctionsList");
+	proclist = new ProcList(mainViews, ProcList::FUNCTIONS, "FunctionsList");
 
 	sourceAndLog = new wxAuiNotebook(this,wxID_ANY,wxDefaultPosition,wxDefaultSize,wxAUI_NB_TOP|wxAUI_NB_TAB_SPLIT|wxAUI_NB_TAB_MOVE|wxAUI_NB_SCROLL_BUTTONS|wxNO_BORDER);
 	sourceview = new SourceView(sourceAndLog);
@@ -224,10 +223,10 @@ MainWin::MainWin(const wxString& title,
 	wxWindow *splitWindow = new wxWindow(callViews, wxID_ANY);
 	wxWindow *splitFilters = new wxWindow(callViews, wxID_ANY);
 
-	callers  = new ProcList(splitWindow, false, database, "CallersList");
-	callees  = new ProcList(splitWindow, false, database, "CalleesList");
-	threadSamples = new ThreadSamplesView(splitWindow, database);
-	callStack = new CallstackView(callViews, database);
+	callers  = new ProcList(splitWindow, ProcList::CALLERS, "CallersList");
+	callees  = new ProcList(splitWindow, ProcList::CALLEES, "CalleesList");
+	threadSamples = new ThreadSamplesView(splitWindow);
+	callStack = new CallstackView(callViews);
 
 	// Set up the filters (search) view
 	filters = new wxPropertyGrid(splitFilters, MainWin_Filters);
@@ -238,7 +237,7 @@ MainWin::MainWin(const wxString& title,
 	filters->Append( new wxStringProperty( "Module", "module", "" ) );
 	filters->Append( new wxStringProperty( "Source File", "sourcefile", "" ) );
 
-	threads = new ThreadsView(splitFilters, database);
+	threads = new ThreadsView(splitFilters);
 	updateThreads();
 
 	sourceAndLog->AddPage(sourceview,wxT("Source"));
@@ -405,27 +404,31 @@ void MainWin::buildFilterAutocomplete()
 	wxStringHashSet moduleAutocomplete;
 	wxStringHashSet sourcefileAutocomplete;
 
-	setProgress(L"Collecting autocomplete data...", database->getSymbolCount());
+	SleepyNames names;
+	if (sleepy_capture_names(capture, &names) != SLEEPY_OK)
+		return;
 
-	for (Database::Symbol::ID id = 0; id < database->getSymbolCount(); id++)
+	setProgress(L"Collecting autocomplete data...", names.functions.count);
+
+	for (int id = 0; id < names.functions.count; id++)
 	{
-		const Database::Symbol *symbol = database->getSymbol(id);
-		procnameAutocomplete.insert(symbol->procname);
+		const std::wstring procname = wstr(names.functions.items[id]);
+		procnameAutocomplete.insert(procname);
 
-		addSplitValues(procnameAutocomplete, symbol->procname, ':');
+		addSplitValues(procnameAutocomplete, procname, ':');
 
 		updateProgress(id);
 	}
 
-	for (Database::FileID id = 0; id < database->getFileCount(); id++)
+	for (int id = 0; id < names.source_files.count; id++)
 	{
-		const std::wstring &filename = database->getFileName(id);
+		const std::wstring filename = wstr(names.source_files.items[id]);
 		sourcefileAutocomplete.insert(filename);
 		addSplitValues(sourcefileAutocomplete, filename, '\\');
 	}
 
-	for (Database::ModuleID id = 0; id < database->getModuleCount(); id++)
-		moduleAutocomplete.insert(database->getModuleName(id));
+	for (int id = 0; id < names.modules.count; id++)
+		moduleAutocomplete.insert(wstr(names.modules.items[id]));
 
 	setProgress(L"Applying autocomplete data...");
 
@@ -441,10 +444,10 @@ void MainWin::buildFilterAutocomplete()
 
 MainWin::~MainWin()
 {
-	delete database;
 	delete auiFilter;
 	delete auiTab1;
 	delete aui;
+	sleepy_capture_close(capture);
 }
 
 // the event tables connect the wxWindows events with the functions (event
@@ -557,18 +560,16 @@ void MainWin::OnOpen(wxCommandEvent& WXUNUSED(event))
 
 void MainWin::open(const wxString& filename)
 {
-	try
+	SleepyCapture *opened;
+	if (sleepy_capture_open(sleepyStr(filename.wc_string()), collapseOSCalls->IsChecked(),
+							ShowLoadProgress, nullptr, &opened) != SLEEPY_OK)
 	{
-		database->loadFromPath(filename.wc_string(), collapseOSCalls->IsChecked(), false);
-		profilepath = filename.wc_string();
-
-		SetTitle(wxString::Format("%s - %s", APPNAME, filename));
+		wxLogError("%ls\n", wstr(sleepy_last_error()));
+		return;
 	}
-	catch (SleepyException &e)
-	{
-		wxLogError("%ls\n", e.wwhat());
-		clear();
-	}
+	sleepy_capture_close(capture);
+	capture = opened;
+	SetTitle(wxString::Format("%s - %s", APPNAME, filename));
 
 	reset();
 	updateThreads();
@@ -581,9 +582,9 @@ void MainWin::OnSaveAs(wxCommandEvent& WXUNUSED(event))
 					 wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
 	if (dlg.ShowModal() != wxID_CANCEL)
 	{
-		if (!CopyFile(profilepath.c_str(), dlg.GetPath().wc_str(), FALSE))
+		if (sleepy_capture_save_as(capture, sleepyStr(dlg.GetPath().wc_string())) != SLEEPY_OK)
 		{
-			wxLogSysError("Could not save profile data.\n");
+			wxLogError("%ls\n", wstr(sleepy_last_error()));
 		}
 		else
 		{
@@ -598,34 +599,15 @@ void MainWin::OnExportAsCsv(wxCommandEvent& WXUNUSED(event))
 					 "CSV Files (*.csv)|*.csv", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
 	if (dlg.ShowModal() != wxID_CANCEL)
 	{
-		wxFileOutputStream file(dlg.GetPath());
-		if (!file.IsOk())
-		{
-			wxLogSysError("Could not export profile data.\n");
-			return;
-		}
-		wxTextOutputStream txt(file);
-		txt << L"Name,";
-		txt << L"Exclusive secs,";
-		txt << L"Inclusive secs,";
-		txt << L"% Exclusive,";
-		txt << L"% Inclusive,";
-		txt << L"Module,";
-		txt << L"Source File,";
-		txt << L"Source Line\n";
-		double totalCount = database->getMainList().totalcount;
-		for (const Database::Item &item : database->getMainList().items)
-		{
-			writeQuote(txt, item.symbol->procname, '"'); txt << ",";
-			txt << item.exclusive << ",";
-			txt << item.inclusive << ",";
-			txt << (totalCount > 0 ? item.exclusive * 100.0 / totalCount : 0.0) << ",";
-			txt << (totalCount > 0 ? item.inclusive * 100.0 / totalCount : 0.0) << ",";
-			writeQuote(txt, database->getModuleName(item.symbol->module), '"'); txt << ",";
-			writeQuote(txt, database->getFileName(item.symbol->sourcefile), '"'); txt << ",";
-			txt << database->getAddrInfo(item.symbol->address)->sourceline << "\n";
-		}
+		if (sleepy_capture_export_csv(capture, sleepyStr(dlg.GetPath().wc_string())) != SLEEPY_OK)
+			wxLogError("%ls\n", wstr(sleepy_last_error()));
 	}
+}
+
+static bool exportProgress(void *ctx, SleepyStr WXUNUSED(message), int done, int WXUNUSED(total))
+{
+	static_cast<wxProgressDialog *>(ctx)->Update(done);
+	return true;
 }
 
 void MainWin::OnExportAsCallgrind(wxCommandEvent& WXUNUSED(event))
@@ -635,179 +617,15 @@ void MainWin::OnExportAsCallgrind(wxCommandEvent& WXUNUSED(event))
 					 wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
 	if (dlg.ShowModal() != wxID_CANCEL)
 	{
-		wxFileOutputStream file(dlg.GetPath());
-		if (!file.IsOk())
-			{ wxLogSysError("Could not export profile data.\n"); return; }
-
+		SleepyNames names = {};
+		(void)sleepy_capture_names(capture, &names);
 		wxProgressDialog progressdlg(APPNAME, "Writing callgrind file...",
-			std::max(1, static_cast<int>(database->getSymbolCount())), theMainWin,
+			std::max(1, names.functions.count), theMainWin,
 			wxPD_APP_MODAL|wxPD_AUTO_HIDE);
-
-		// Prepare a set of symbols that are skipped (either due to filtering or collapsing)
-		std::unordered_set<const Database::Symbol*> skippedSymbols;
-		const bool skipCollapse = collapseOSCalls->IsChecked(), skipFilter = !viewstate.filtered.empty();
-		if (skipCollapse || skipFilter)
-			for (Database::Symbol::ID n=0;n<database->getSymbolCount();n++)
-			{
-				const Database::Symbol *symbol = database->getSymbol(n);
-				bool isSkipped = (skipCollapse && (symbol->isCollapseFunction || symbol->isCollapseModule))
-				              || (skipFilter   && set_get(viewstate.filtered, symbol->address));
-				if (isSkipped) skippedSymbols.insert(symbol);
-			}
-		const bool skipAny = !skippedSymbols.empty();
-		const Database::Symbol* currentRoot = database->getRoot();
-
-		wxTextOutputStream txt(file, wxEOL_UNIX);
-		txt << "# callgrind format\n";
-		txt << "event: t : Microseconds Spent Total\n";
-		txt << "event: ps : Microseconds Spent Per Second\n";
-		txt << "events: t ps\n";
-
-		double statsDuration = 1.f;
-		for (const auto & stat : database->stats)
-		{
-			if (stat.find(_T("Filename: ")) == 0) txt << "cmd: "  << (stat.c_str() + 8+2) << "\n";
-			if (stat.find(_T("Date: "    )) == 0) txt << "desc: " << (stat.c_str() + 4+2) << "\n";
-			if (stat.find(_T("Duration: ")) == 0) std::wistringstream(stat.c_str() + 8+2) >> statsDuration;
-		}
-
-		// The included stacks of each symbol, in one pass: asking for them symbol by symbol
-		// rescanned every stack each time and took a minute on large captures (R64).
-		std::vector<std::vector<const Database::CallStack*>> stacksBySymbol(database->getSymbolCount());
-		{
-			std::vector<bool> seen(database->getSymbolCount());
-			for (const Database::CallStack* callstack : database->getIncludedCallstacks())
-			{
-				for (const Database::Symbol* s : callstack->symbols)
-					if (!seen[s->id])
-					{
-						seen[s->id] = true;
-						stacksBySymbol[s->id].push_back(callstack);
-					}
-				for (const Database::Symbol* s : callstack->symbols)
-					seen[s->id] = false;
-			}
-		}
-
-		typedef std::pair<unsigned, const Database::Symbol*> LineChildPair;
-		std::map<std::wstring, size_t> mapOb, mapFl, mapFn;
-		std::map<unsigned, double> selfCostLines;
-		std::map<LineChildPair, double> childCost_SampleCounts;
-		std::map<LineChildPair, unsigned> childCost_CallCounts;
-		for (Database::Symbol::ID n=0;n<database->getSymbolCount();n++)
-		{
-			progressdlg.Update(n);
-			const Database::Symbol *symbol = database->getSymbol(n);
-			const bool symbolSkipped = (skipAny && set_get(skippedSymbols, symbol));
-
-			selfCostLines.clear();
-			childCost_SampleCounts.clear();
-			childCost_CallCounts.clear();
-			for (const Database::CallStack* callstack : stacksBySymbol[n])
-			{
-				for (size_t i=0, callstackCount=callstack->addresses.size(), callstackTop=callstackCount-1; i<callstackCount; i++)
-				{
-					const Database::AddrInfo* addrinfo = database->getAddrInfo(callstack->addresses[i]);
-					if (addrinfo->symbol == currentRoot) callstackCount = i + 1; // Stop handling the callstack after the root
-					if (addrinfo->symbol != symbol) continue; // We are only interested in the current symbol
-					if (symbolSkipped)
-					{
-						// Continue on this call if on the top of the callstack or if the caller is skipped as well
-						if (i == callstackTop) continue;
-						if (set_get(skippedSymbols, database->getAddrInfo(callstack->addresses[i + 1])->symbol)) continue;
-					}
-					const Database::AddrInfo* callee = (i ? database->getAddrInfo(callstack->addresses[i - 1]) : NULL);
-					if (!callee || (symbolSkipped && set_get(skippedSymbols, callee->symbol)))
-					{
-						// If at the bottom of stack or both caller and callee are getting skipped, output as self cost
-						selfCostLines[addrinfo->sourceline] += database->getFilteredSampleCount(callstack->samples);
-					}
-					else if (i < callstackTop || callee->symbol != symbol) // Ignore root recursion
-					{
-						const LineChildPair key(addrinfo->sourceline, callee->symbol);
-						childCost_SampleCounts[key] += database->getFilteredSampleCount(callstack->samples);
-						childCost_CallCounts[key]++;
-					}
-				}
-			}
-
-			// Don't write this symbol if there is no sample or childcall associated with it (filtered)
-			if (selfCostLines.empty() && childCost_SampleCounts.empty()) continue;
-
-			struct CallgrindHelper // Inline helper functions for writing callgrind output files
-			{
-				static __forceinline std::wstring ConvertFilename(std::wstring str)
-				{
-					// Convert \ path separators to / for QCachegrind
-					std::replace(str.begin(), str.end(), '\\', '/');
-					return str;
-				}
-				static __forceinline void WriteName(wxTextOutputStream& txt, std::map<std::wstring, size_t>& map, const char* key, const std::wstring& str, bool isFilename = false)
-				{
-					// If string was already seen before, just output the index, otherwise add a new entry to the ID mapping table
-					auto it = map.find(str);
-					if(it == map.end())
-					{
-						txt << key << "=(";
-						txt.Write64(map[str] = 1 + map.size());
-						txt << ") " << (isFilename ? ConvertFilename(str) : str) << "\n";
-					}
-					else
-					{
-						txt << key << "=(";
-						txt.Write64(it->second);
-						txt << ")" << "\n";
-					}
-				}
-				static __forceinline void WriteEvents(wxTextOutputStream& txt, unsigned sourceline, double count, double statsDuration)
-				{
-					txt << sourceline << " "; // Source code line number
-					txt.Write64(count*1000000.0+0.499999999); // Microseconds Spent Total
-					txt << " ";
-					txt.Write64(statsDuration > 0 ? count*1000000.0/statsDuration+0.499999999 : 0); // Microseconds Spent Per Second
-					txt << "\n";
-				}
-			};
-
-			txt << "\n";
-			CallgrindHelper::WriteName(txt, mapOb, "ob", database->getModuleName(symbol->module));
-			CallgrindHelper::WriteName(txt, mapFl, "fl", database->getFileName(symbol->sourcefile), true);
-			CallgrindHelper::WriteName(txt, mapFn, "fn", symbol->procname);
-
-			for (const auto &pair : selfCostLines)
-				CallgrindHelper::WriteEvents(txt, pair.first, pair.second, statsDuration);
-
-			for (const auto &childcall_samplecount : childCost_SampleCounts)
-			{
-				const LineChildPair& key = childcall_samplecount.first;
-				CallgrindHelper::WriteName(txt, mapOb, "cob", database->getModuleName(key.second->module));
-				CallgrindHelper::WriteName(txt, mapFl, "cfl", database->getFileName(key.second->sourcefile), true);
-				CallgrindHelper::WriteName(txt, mapFn, "cfn", key.second->procname);
-				txt << "calls=" << childCost_CallCounts[key] << " " << database->getAddrInfo(key.second->address)->sourceline << "\n";
-				CallgrindHelper::WriteEvents(txt, key.first, childcall_samplecount.second, statsDuration);
-			}
-		}
+		if (sleepy_capture_export_callgrind(capture, sleepyStr(dlg.GetPath().wc_string()),
+											exportProgress, &progressdlg) != SLEEPY_OK)
+			wxLogError("%ls\n", wstr(sleepy_last_error()));
 	}
-}
-
-static inline std::string pad(int indent)
-{
-	return std::string(indent * 4, ' ');
-}
-
-static void writeJsonString(wxTextOutputStream& stream, const std::wstring& value)
-{
-	stream << '"';
-	for (wchar_t c : value)
-	{
-		if (c == L'\\' || c == L'"')
-			stream << L'\\' << c;
-		else if (c < 0x20)
-			stream << wxString::Format(L"\\u%04X", static_cast<unsigned>(c));
-		else
-			stream << c;
-	}
-	stream << '"';
 }
 
 void MainWin::OnExportAsSpeedscope(wxCommandEvent& WXUNUSED(event))
@@ -816,123 +634,8 @@ void MainWin::OnExportAsSpeedscope(wxCommandEvent& WXUNUSED(event))
 					 "JSON Files (*.json)|*.json", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
 	if (dlg.ShowModal() != wxID_CANCEL)
 	{
-		wxFileOutputStream file(dlg.GetPath());
-		if (!file.IsOk())
-		{
-			wxLogSysError("Could not export profile data.\n");
-			return;
-		}
-		int indent = 0;
-		wxTextOutputStream txt(file);
-		txt << "{\n";
-		indent++;
-		txt << pad(indent)
-			<< "\"$schema\": \"https://www.speedscope.app/file-format-schema.json\",\n";
-		txt << pad(indent) << "\"name\": ";
-		writeJsonString(txt, database->filename);
-		txt << ",\n";
-		txt << pad(indent) << "\"exporter\": \"" << APPNAME << "@" << VERSION << "\",\n";
-		txt << pad(indent) << "\"shared\": {\n";
-		indent++;
-		txt << pad(indent) << "\"frames\": [\n";
-		indent++;
-		auto& list = database->getMainList();
-		bool firstItem = true;
-		for (const Database::Item& item : list.items)
-		{
-			if (firstItem)
-				firstItem = false;
-			else
-				txt << ",\n";
-			auto *addrInfo = database->getAddrInfo(item.symbol->address);
-			txt << pad(indent) << "{\n";
-			indent++;
-			txt << pad(indent) << "\"name\": ";
-			writeJsonString(txt, item.symbol->procname);
-			txt << ",\n";
-			txt << pad(indent) << "\"file\": ";
-			writeJsonString(txt, database->getFileName(item.symbol->sourcefile));
-			txt << ",\n";
-			txt << pad(indent) << "\"line\": " << addrInfo->sourceline << "\n";
-			indent--;
-			txt << pad(indent) << "}"; // end of frame
-		}
-		txt << "\n";
-		indent--;
-		txt << pad(indent) << "]\n"; // end of frames
-		indent--;
-		txt << pad(indent) << "},\n"; // end of shared
-		txt << pad(indent) << "\"profiles\": [\n";
-		indent++;
-		txt << pad(indent) << "{\n";
-		indent++;
-		txt << pad(indent) << "\"type\": \"sampled\",\n";
-		txt << pad(indent) << "\"name\": ";
-		writeJsonString(txt, database->filename);
-		txt << ",\n";
-		txt << pad(indent) << "\"unit\": \"seconds\",\n";
-		txt << pad(indent) << "\"startValue\": 0,\n";
-		txt << pad(indent) << "\"endValue\": " << database->duration << ",\n";
-		txt << pad(indent) << "\"samples\": [\n";
-		indent++;
-		bool firstCstk = true;
-		auto includedCallstacks = database->getIncludedCallstacks();
-		for (const auto *callstack : includedCallstacks)
-		{
-			if (firstCstk)
-				firstCstk = false;
-			else
-				txt << ",\n";
-			txt << pad(indent) << "[\n";
-			indent++;
-			// With a root set, the stack ends at the root, as it does in the views.
-			size_t top = callstack->symbols.size();
-			if (const Database::Symbol *root = database->getRoot())
-				for (size_t i = 0; i < callstack->symbols.size(); ++i)
-					if (callstack->symbols[i] == root)
-					{
-						top = i + 1;
-						break;
-					}
-			bool firstSym = true;
-			// Speedscope orders a sample from the root to the leaf, whereas
-			// callstack.symbols starts at the leaf.
-			for (size_t i = top; i-- > 0;)
-			{
-				if (firstSym)
-					firstSym = false;
-				else
-					txt << ",\n";
-				txt << pad(indent) << callstack->symbols[i]->id;
-			}
-			txt << "\n";
-			indent--;
-			txt << pad(indent) << "]"; // end of sample
-		}
-		txt << "\n";
-		indent--;
-		txt << pad(indent) << "],\n"; // end of samples
-		txt << pad(indent) << "\"weights\": [\n";
-		indent++;
-		firstCstk = true;
-		for (const auto *callstack : includedCallstacks)
-		{
-			if (firstCstk)
-				firstCstk = false;
-			else
-				txt << ",\n";
-			txt << pad(indent) << database->getFilteredSampleCount(callstack->samples);
-		}
-		txt << "\n";
-		indent--;
-		txt << pad(indent) << "]\n"; // end of weights
-		indent--;
-		txt << pad(indent) << "}\n"; // end of profile
-		indent--;
-		txt << pad(indent) << "]\n"; // end of profiles
-		indent--;
-		txt << pad(indent) << "}\n"; // end of file
-		txt.Flush();
+		if (sleepy_capture_export_speedscope(capture, sleepyStr(dlg.GetPath().wc_string())) != SLEEPY_OK)
+			wxLogError("%ls\n", wstr(sleepy_last_error()));
 	}
 }
 
@@ -944,80 +647,8 @@ void MainWin::OnExportAsFlamegraph(wxCommandEvent& WXUNUSED(event))
 		wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
 	if (dlg.ShowModal() != wxID_CANCEL)
 	{
-		wxFileOutputStream file(dlg.GetPath());
-		if (!file.IsOk())
-		{
-			wxLogSysError("Could not export profile data.\n");
-			return;
-		}
-		std::map<std::wstring, double> foldedStacks;
-
-		// Folded stack format:
-		// root;mid;leaf count
-		// The stack is bottom-to-top, semicolon-separated, with an integer
-		// weight.  A sample count is a duration in seconds, written here in
-		// milliseconds, since the Firefox Profiler creates a sample per unit.
-		for (const auto *callstack : database->getIncludedCallstacks())
-		{
-			double count = database->getFilteredSampleCount(callstack->samples);
-			if (count <= 0.0 || callstack->symbols.empty())
-				continue;
-
-			// With a root set, the stack ends at the root, as it does in the views.
-			size_t top = callstack->symbols.size();
-			if (const Database::Symbol *root = database->getRoot())
-				for (size_t i = 0; i < callstack->symbols.size(); ++i)
-					if (callstack->symbols[i] == root)
-					{
-						top = i + 1;
-						break;
-					}
-
-			std::wstring folded;
-			for (size_t i = top; i-- > 0;)
-			{
-				if (!folded.empty())
-					folded += L';';
-
-				std::wstring name = callstack->symbols[i]->procname;
-				for (auto& c : name)
-				{
-					if (c == L';')
-						c = L':';
-					else if (c == L'\n' || c == L'\r')
-						c = L' ';
-				}
-				folded += name;
-
-				if (i == 0)
-					break;
-			}
-
-			foldedStacks[folded] += count;
-		}
-
-		// flamegraph.pl strips only \n, so no CRLF.
-		wxTextOutputStream txt(file, wxEOL_UNIX);
-
-		// Round the running total rather than each stack, so the exported total matches the
-		// views: /cpuonly weights are fractions of a sample, and rounding each stack on its
-		// own lost every one under half a millisecond.
-		double exactTotal = 0;
-		long long exportedTotal = 0;
-		for (const auto& entry : foldedStacks)
-		{
-			exactTotal += entry.second * 1000.0;
-			long long exportedCount = std::llround(exactTotal) - exportedTotal;
-			if (exportedCount <= 0)
-				continue;
-			exportedTotal += exportedCount;
-
-			txt << entry.first << " " << exportedCount << "\n";
-		}
-
-		txt.Flush();
-		if (!file.IsOk())
-			wxLogSysError("Could not export profile data.\n");
+		if (sleepy_capture_export_flamegraph(capture, sleepyStr(dlg.GetPath().wc_string())) != SLEEPY_OK)
+			wxLogError("%ls\n", wstr(sleepy_last_error()));
 	}
 }
 
@@ -1026,10 +657,10 @@ void MainWin::OnLoadMinidumpSymbols(wxCommandEvent& WXUNUSED(event))
 	// Open the log tab, so the user sees output from the debug engine.
 	sourceAndLog->SetSelection(1);
 
-	// Symbols loaded from the minidump persist across reload calls.
-	// Thus, we need to call reload with loadMinidump==true only once
+	// Symbols loaded from the minidump persist across reloads.
+	// Thus, we need to load the minidump only once
 	// (as opposed to remembering whether we want to see minidump symbols).
-	reload(true);
+	reload([&] { return sleepy_capture_load_minidump(capture, ShowLoadProgress, nullptr); });
 }
 
 void MainWin::OnBack(wxCommandEvent& WXUNUSED(event))
@@ -1056,13 +687,13 @@ void MainWin::OnForwardUpdate(wxUpdateUIEvent& event)
 
 void MainWin::OnResetToRoot(wxCommandEvent& WXUNUSED(event))
 {
-	database->setRoot(NULL);
+	sleepy_capture_reset_root(capture);
 	refresh();
 }
 
 void MainWin::OnResetToRootUpdate(wxUpdateUIEvent& event)
 {
-	event.Enable(database->getRoot() != NULL);
+	event.Enable(sleepy_capture_root(capture, nullptr));
 }
 
 void MainWin::OnResetFilters(wxCommandEvent& WXUNUSED(event))
@@ -1074,7 +705,7 @@ void MainWin::OnResetFilters(wxCommandEvent& WXUNUSED(event))
 
 void MainWin::OnCollapseOS(wxCommandEvent& WXUNUSED(event))
 {
-	reload();
+	reload([&] { return sleepy_capture_set_collapse_os(capture, collapseOSCalls->IsChecked(), ShowLoadProgress, nullptr); });
 }
 
 void MainWin::OnStats(wxCommandEvent& WXUNUSED(event))
@@ -1082,14 +713,17 @@ void MainWin::OnStats(wxCommandEvent& WXUNUSED(event))
 	wxDialog dlg(this, wxID_ANY, "Statistics", wxDefaultPosition, wxDefaultSize, wxRESIZE_BORDER|wxDEFAULT_DIALOG_STYLE);
 	wxSizer *sizer = new wxBoxSizer(wxVERTICAL);
 
+	SleepyStats stats = {};
+	(void)sleepy_capture_statistics(capture, &stats);
+
 	wxString string;
-	string += database->getProfilePath();
+	string += wstr(stats.path);
 	string += "\n";
 	string += "\n";
 
-	for (const auto & stat : database->stats)
+	for (int i = 0; i < stats.line_count; i++)
 	{
-		string += stat;
+		string += wstr(stats.lines[i]);
 		string += "\n";
 	}
 
@@ -1135,20 +769,16 @@ void MainWin::OnFiltersChanged(wxPropertyGridEvent& WXUNUSED(event))
 
 void MainWin::clear()
 {
-	database->clear();
 	SetTitle(wxString::Format("%s", APPNAME));
 }
 
-void MainWin::reload(bool loadMinidump/*=false*/)
+void MainWin::reload(const std::function<SleepyErr()>& action)
 {
-	std::optional<Database::Address> rootAddress;
-	if (const auto *root = database->getRoot())
-		rootAddress = root->address;
-	std::deque<Database::Address> previousHistory;
+	std::deque<unsigned long long> previousHistory;
 	previousHistory.swap(history);
 	const size_t previousHistoryPos = historyPos;
 
-	// The rows point into the database being replaced.
+	// The rows show what the capture being reloaded had.
 	proclist->DeleteAllItems();
 	callers->DeleteAllItems();
 	callees->DeleteAllItems();
@@ -1157,84 +787,95 @@ void MainWin::reload(bool loadMinidump/*=false*/)
 	sourceview->reset();
 	historyPos = 0;
 
-	try
+	if (action() != SLEEPY_OK)
 	{
-		database->reload(collapseOSCalls->IsChecked(), loadMinidump);
-	}
-	catch (SleepyException &e)
-	{
-		wxLogError("%ls\n", e.wwhat());
+		wxLogError("%ls\n", wstr(sleepy_last_error()));
 		clear();
 		updateThreads();
 		reset();
 		return;
 	}
 
-	if (rootAddress)
-		if (const auto *root = database->findAddrInfo(*rootAddress))
-			database->setRoot(root->symbol);
+	// The thread filter outlives the reload, but not the threads that are gone.
 	updateThreads();
-	database->setFilterThreads(threads->getSelectedThreads());
-	symbolsChanged();
+	std::vector<unsigned> selectedThreads = threads->getSelectedThreads();
+	(void)sleepy_capture_set_threads(capture, selectedThreads.data(), (int)selectedThreads.size());
+	buildFilterAutocomplete();
+
+	// Addresses are what survives a reload.
+	SleepyFunction function;
 	for (size_t i = 0; i < previousHistory.size(); ++i)
 	{
-		if (database->findAddrInfo(previousHistory[i]))
+		if (sleepy_capture_function(capture, previousHistory[i], &function) == SLEEPY_OK)
 		{
 			if (i <= previousHistoryPos)
 				historyPos = history.size();
 			history.push_back(previousHistory[i]);
 		}
 	}
-	if (focused && !database->findAddrInfo(*focused))
+	if (focused && sleepy_capture_function(capture, *focused, &function) != SLEEPY_OK)
 		focused.reset();
 	if (!focused && !history.empty())
 		focused = history[historyPos];
-	if (sourceAddress && !database->findAddrInfo(*sourceAddress))
+	if (sourceAddress && sleepy_capture_function(capture, *sourceAddress, &function) != SLEEPY_OK)
 		sourceAddress = focused;
 	refresh();
-	if (focused)
-		proclist->focusSymbol(database->getAddrInfo(*focused)->symbol);
+	if (focused && sleepy_capture_function(capture, *focused, &function) == SLEEPY_OK)
+		proclist->focusSymbol(function.function_address);
 }
 
-void MainWin::showSource( const Database::AddrInfo *addrinfo )
+void MainWin::showSource(unsigned long long address)
 {
-	const Database::Symbol *symbol = addrinfo->symbol;
-	std::vector<double> linecounts = database->getLineCounts(symbol->sourcefile);
+	SleepyFunction function;
+	if (sleepy_capture_function(capture, address, &function) != SLEEPY_OK)
+	{
+		sourceview->reset();
+		return;
+	}
 
-	if (symbol->procname == L"KiFastSystemCallRet")
+	if (wstr(function.name) == L"KiFastSystemCallRet")
+	{
 		sourceview->showFile(L"[hint KiFastSystemCallRet]", 0, std::vector<double>());
-	else
-		sourceview->showFile(database->getFileName(symbol->sourcefile), addrinfo->sourceline, linecounts);
+		return;
+	}
+
+	std::vector<double> linecounts;
+	SleepyLines lines;
+	if (sleepy_capture_lines(capture, function.source_file, &lines) == SLEEPY_OK)
+		linecounts.assign(lines.samples, lines.samples + lines.count);
+	sourceview->showFile(wstr(function.source_file), function.source_line, linecounts);
 }
 
-void MainWin::focusSymbol(Database::Address address)
+void MainWin::focusSymbol(unsigned long long address)
 {
-	const Database::AddrInfo *addrinfo = database->getAddrInfo(address);
-	const Database::Symbol *symbol = addrinfo->symbol;
+	SleepyFunction function;
+	if (sleepy_capture_function(capture, address, &function) != SLEEPY_OK)
+		return;
 	sourceAddress = address;
 	if (sourceAndLog->GetSelection() != 0)
 		sourceAndLog->SetSelection(0); // Open source tab
-	showSource(addrinfo);
-	proclist->focusSymbol(symbol);
-	callers->focusSymbol(symbol);
-	callees->focusSymbol(symbol);
+	showSource(address);
+	proclist->focusSymbol(function.function_address);
+	callers->focusSymbol(function.function_address);
+	callees->focusSymbol(function.function_address);
 }
 
 // Updates only the views that depend on the focused symbol; refresh() rebuilds the rest.
-void MainWin::inspectSymbol(Database::Address address, bool addtohistory/*=true*/)
+void MainWin::inspectSymbol(unsigned long long address, bool addtohistory/*=true*/)
 {
-	const Database::AddrInfo *addrinfo = database->getAddrInfo(address);
-	const Database::Symbol *symbol = addrinfo->symbol;
+	SleepyFunction function;
+	if (sleepy_capture_function(capture, address, &function) != SLEEPY_OK)
+		return;
 	focused = address;
 	sourceAddress = address;
 	if (sourceAndLog->GetSelection() != 0)
 		sourceAndLog->SetSelection(0); // Open source tab
-	showSource(addrinfo);
-	proclist->focusSymbol(symbol);
-	callers->showList(database->getCallers(symbol));
-	callees->showList(database->getCallees(symbol));
-	threadSamples->showList(database->getSymbolSamples(symbol));
-	callStack->showCallStack(symbol);
+	showSource(address);
+	proclist->focusSymbol(function.function_address);
+	callers->showList(address);
+	callees->showList(address);
+	threadSamples->showList(address);
+	callStack->showCallStack(address);
 
 	if (addtohistory)
 	{
@@ -1251,7 +892,7 @@ void MainWin::inspectSymbol(Database::Address address, bool addtohistory/*=true*
 	}
 }
 
-void MainWin::focusThread(Database::ThreadID tid)
+void MainWin::focusThread(unsigned tid)
 {
 	threads->SetFocus();
 	threads->focusThread(tid);
@@ -1260,7 +901,6 @@ void MainWin::focusThread(Database::ThreadID tid)
 void MainWin::reset()
 {
 	viewstate.highlighted.clear();
-	viewstate.filtered.clear();
 	history.clear();
 	historyPos = 0;
 	focused.reset();
@@ -1274,33 +914,27 @@ void MainWin::reset()
 	sourceview->reset();
 
 	resetFilters();
-	symbolsChanged();
-	refresh();
-}
-
-void MainWin::symbolsChanged()
-{
 	buildFilterAutocomplete();
 	applyFilters();
+	refresh();
 }
 
 void MainWin::refresh()
 {
-	const Database::AddrInfo *addrinfo = focused ? database->findAddrInfo(*focused) : nullptr;
-	const Database::Symbol *symbol = addrinfo ? addrinfo->symbol : nullptr;
-	proclist->showList(database->getMainList());
-	callers->showList(database->getCallers(symbol));
-	callees->showList(database->getCallees(symbol));
-	threadSamples->showList(database->getSymbolSamples(symbol));
-	callStack->showCallStack(symbol);
+	proclist->showList();
+	callers->showList(focused);
+	callees->showList(focused);
+	threadSamples->showList(focused);
+	callStack->showCallStack(focused);
 
-	const Database::AddrInfo *source = sourceAddress ? database->findAddrInfo(*sourceAddress) : nullptr;
-	if (source)
-		showSource(source);
+	if (sourceAddress)
+		showSource(*sourceAddress);
 	else
 		sourceview->reset();
 
-	GetMenuBar()->Enable(MainWin_LoadMinidumpSymbols, database->has_minidump);
+	SleepyStats stats = {};
+	(void)sleepy_capture_statistics(capture, &stats);
+	GetMenuBar()->Enable(MainWin_LoadMinidumpSymbols, stats.has_minidump);
 }
 
 void MainWin::setSourcePos(const std::wstring& currentfile_, int currentline_)
@@ -1327,18 +961,10 @@ void MainWin::applyFilters()
 	std::wstring filter_sourcefile =
 		filters->GetProperty("sourcefile")->GetValueAsString().wc_string();
 
-	for (Database::Symbol::ID id = 0; id < database->getSymbolCount(); id++)
-	{
-		const Database::Symbol *symbol = database->getSymbol(id);
-
-		// TODO: Filter module and file names only once
-		bool filtered =
-			( !filter_procname  .empty() &&                         symbol->procname   .find(filter_procname  ) == std::wstring::npos ) ||
-			( !filter_module    .empty() && database->getModuleName(symbol->module    ).find(filter_module    ) == std::wstring::npos ) ||
-			( !filter_sourcefile.empty() && database->getFileName  (symbol->sourcefile).find(filter_sourcefile) == std::wstring::npos );
-
-		set_set(viewstate.filtered, symbol->address, filtered);
-	}
+	SleepyFilters filter = {sleepyStr(filter_procname), sleepyStr(filter_module),
+							sleepyStr(filter_sourcefile)};
+	if (sleepy_capture_set_filters(capture, &filter) != SLEEPY_OK)
+		wxLogError("%ls\n", wstr(sleepy_last_error()));
 }
 
 void MainWin::resetFilters()
@@ -1356,9 +982,26 @@ void MainWin::setFilter(const wxString &name, const wxString &value)
 	refresh();
 }
 
-void MainWin::setHighlight(const std::vector<Database::Address> &addresses, bool set)
+void MainWin::setRoot(unsigned long long address)
 {
-	for (Database::Address address : addresses)
+	if (sleepy_capture_set_root(capture, address) != SLEEPY_OK)
+		wxLogError("%ls\n", wstr(sleepy_last_error()));
+	refresh();
+}
+
+void MainWin::setOsFunction(const std::wstring& name, bool collapsed)
+{
+	reload([&] { return sleepy_capture_set_os_function(capture, sleepyStr(name), collapsed, ShowLoadProgress, nullptr); });
+}
+
+void MainWin::setOsModule(const std::wstring& name, bool collapsed)
+{
+	reload([&] { return sleepy_capture_set_os_module(capture, sleepyStr(name), collapsed, ShowLoadProgress, nullptr); });
+}
+
+void MainWin::setHighlight(const std::vector<unsigned long long> &addresses, bool set)
+{
+	for (unsigned long long address : addresses)
 		set_set(viewstate.highlighted, address, set);
 	proclist->updateHighlight(addresses);
 	callers->updateHighlight(addresses);
@@ -1373,9 +1016,9 @@ void MainWin::updateThreads()
 
 void MainWin::refreshSelectedThreads()
 {
-	std::vector<Database::ThreadID> newFilterThreads = threads->getSelectedThreads();
-	database->setFilterThreads(newFilterThreads);
-	symbolsChanged();
+	std::vector<unsigned> newFilterThreads = threads->getSelectedThreads();
+	if (sleepy_capture_set_threads(capture, newFilterThreads.data(), (int)newFilterThreads.size()) != SLEEPY_OK)
+		wxLogError("%ls\n", wstr(sleepy_last_error()));
 	refresh();
 }
 

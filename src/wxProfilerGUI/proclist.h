@@ -23,8 +23,10 @@ http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 #pragma once
 
-#include "database.h"
+#include "../core/sleepyapi.h"
+#include <optional>
 #include <unordered_map>
+#include <vector>
 #include <wx/listctrl.h>
 
 /*=====================================================================
@@ -35,18 +37,26 @@ ProcList
 class ProcList : public wxListView
 {
 public:
-	ProcList(wxWindow *parent, bool isroot, Database *database, const wxString& persistentName);
+	enum Kind
+	{
+		FUNCTIONS,
+		CALLERS,
+		CALLEES
+	};
+
+	ProcList(wxWindow *parent, Kind kind, const wxString& persistentName);
 
 	void OnSelected(wxListEvent& event);
 	void OnActivated(wxListEvent& event);
 	void OnSort(wxListEvent& event);
 	void OnContextMenu(wxContextMenuEvent& event);
 
-	/// Recreates the GUI list from the given one. Preserves selection.
-	void showList(const Database::List &list);
+	/// Recreates the GUI list from the capture, in the list's sort order. Preserves
+	/// selection. The callers and callees lists show those of the address (none: empty).
+	void showList(std::optional<unsigned long long> address = std::nullopt);
 
-	void focusSymbol(const Database::Symbol *symbol);
-	void updateHighlight(const std::vector<Database::Address> &addresses);
+	void focusSymbol(unsigned long long functionAddress);
+	void updateHighlight(const std::vector<unsigned long long> &functionAddresses);
 
 	struct Column
 	{
@@ -73,24 +83,24 @@ public:
 
 	Column columns[MAX_COLUMNS];
 
-	Database *getDatabase() const { return database; }
-
 private:
-	Database::List list;
+	// What a row stands for; the capture's rows are not kept.
+	struct Row
+	{
+		unsigned long long address, functionAddress;
+	};
+	std::vector<Row> rows;
+	std::optional<unsigned long long> listAddress;
 
+	Kind kind;
 	bool isroot; // Are we the main proc list?
 	bool updating; // Is a selection update in progress? (ignore selection events)
-
-	Database *database;
 
 	void setupColumn(ColumnType id, int width, bool defsort, const wxString& name);
 	void setColumnValue(int row, ColumnType id, const wxString &value);
 
-	/// Sorts the in-memory list. Does not affect GUI.
-	void sortList();
-
-	/// Displays our in-memory list. Preserves selection.
-	void displayList(const std::unordered_map<Database::Address, int> &item_state);
+	/// Displays the capture's rows. Preserves selection.
+	void displayList(const SleepyFunctions &list, const std::unordered_map<unsigned long long, int> &item_state);
 
 	DECLARE_EVENT_TABLE()
 };

@@ -24,21 +24,19 @@ http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 
 #include "profilerthread.h"
-#include "../wxProfilerGUI/profilergui.h"
+#include "prefs.h"
 #include "debugger.h"
 #include "threadinfo.h"
 #include <iostream>
 #include <random>
 #include <set>
-#include <wx/msgdlg.h>
-#include <wx/strconv.h>
-#include <wx/txtstrm.h>
-#include <wx/wfstream.h>
-#include <wx/zipstrm.h>
+#include <sstream>
 
+#include "../utils/log.h"
 #include "../utils/osutils.h"
 #include "../utils/except.h"
 #include "../utils/stringutils.h"
+#include "../utils/zipwriter.h"
 #include <cassert>
 #include <algorithm>
 #include <utility>
@@ -70,7 +68,7 @@ ProfilerThread::ProfilerThread(DWORD target_process_id_, const std::vector<DWORD
 			Profiler profiler(target_process_id_, thread_id, callstacks);
 			if (!profiler.isAttached())
 			{
-				wxLogError("Cannot profile thread %lu", thread_id);
+				core_log(CORE_LOG_ERROR, L"Cannot profile thread %lu", thread_id);
 				continue;
 			}
 			profilers.push_back(std::move(profiler));
@@ -99,7 +97,10 @@ ProfilerThread::ProfilerThread(DWORD target_process_id_, const std::vector<DWORD
 	numThreadsRunning = (int)target_threads.size();
 	setStatus(L"Initializing");
 
-	filename = wxFileName::CreateTempFileName(wxEmptyString);
+	wchar_t tempDir[MAX_PATH + 1];
+	wchar_t tempFile[MAX_PATH];
+	if (GetTempPathW(_countof(tempDir), tempDir) && GetTempFileNameW(tempDir, L"slp", 0, tempFile))
+		filename = tempFile;
 }
 
 
@@ -108,10 +109,10 @@ ProfilerThread::~ProfilerThread()
 	delete debugger;
 
 	// Only a finished capture is handed on; the GUI deletes that one at exit.
-	if (!minidump.empty() && wxFileExists(minidump))
-		wxRemoveFile(minidump);
-	if (!done && wxFileExists(filename))
-		wxRemoveFile(filename);
+	if (!minidump.empty())
+		DeleteFileW(minidump.c_str());
+	if (!done && !filename.empty())
+		DeleteFileW(filename.c_str());
 }
 
 
@@ -146,7 +147,7 @@ void ProfilerThread::sample(const SAMPLE_TYPE timeSpent)
 		}
 		catch (const ProfilerExcep& e)
 		{
-			error(_T("ProfilerExcep: ") + e.what());
+			error(L"ProfilerExcep: " + e.what());
 			this->commit_suicide = true;
 		}
 	}
@@ -214,7 +215,7 @@ void ProfilerThread::sampleLoop()
 			}
 			catch (const SleepyException& e)
 			{
-				wxLogWarning("Could not save minidump: %ls", e.wwhat());
+				core_log(CORE_LOG_WARNING, L"Could not save minidump: %ls", e.wwhat().c_str());
 			}
 			setStatus(L"");
 			QueryPerformanceCounter(&prev);
@@ -234,11 +235,18 @@ void ProfilerThread::sampleLoop()
 
 void ProfilerThread::saveData()
 {
-	wxFFileOutputStream out(filename);
-	wxZipOutputStream zip(out);
-	wxTextOutputStream txt(zip, wxEOL_NATIVE, wxConvUTF8);
+	ZipWriter zip;
+	std::wostringstream txt;
+	wchar_t num[32];
 
-	if (!out.IsOk() || !zip.IsOk())
+	// Text entries are UTF-8 with CRLF line ends.
+	auto flush = [&]() {
+		std::string utf8 = wideToUtf8(txt.str());
+		zip.write(utf8.data(), utf8.size());
+		txt.str(L"");
+	};
+
+	if (!zip.open(filename))
 	{
 		error(L"Error writing to file");
 		return;
@@ -248,26 +256,30 @@ void ProfilerThread::saveData()
 
 	if (!minidump.empty())
 	{
-		zip.PutNextEntry(_T("minidump.dmp"));
 		beginProgress(L"Copying minidump", 100);
+		if (FILE *stream = _wfopen(minidump.c_str(), L"rb"))
 		{
-			wxFFileInputStream stream(minidump);
-			zip.Write(stream);
+			zip.addFile("minidump.dmp", stream);
+			fclose(stream);
 		}
-		wxRemoveFile(minidump);
+		DeleteFileW(minidump.c_str());
 	}
 
 	//------------------------------------------------------------------------
 	beginProgress(L"Saving stats", 100);
-	zip.PutNextEntry(_T("Stats.txt"));
+	zip.putNextEntry("Stats.txt");
 
 	time_t rawtime;
 	time(&rawtime);
+	std::string date = asctime(localtime(&rawtime));
+	date.pop_back(); // asctime ends in a line feed
+	swprintf(num, _countof(num), L"%f", duration.load());
 	txt << "Filename: " << (target_filename.empty() ? L"?" : target_filename)
-		<< "\n";
-	txt << "Duration: " << duration << "\n";
-	txt << "Date: " << asctime(localtime(&rawtime));
-	txt << "Samples: " << numsamplessofar << "\n";
+		<< "\r\n";
+	txt << "Duration: " << num << "\r\n";
+	txt << "Date: " << date.c_str() << "\r\n";
+	txt << "Samples: " << numsamplessofar << "\r\n";
+	flush();
 
 	//------------------------------------------------------------------------
 	beginProgress(L"Summarizing results");
@@ -287,7 +299,7 @@ void ProfilerThread::saveData()
 
 	//------------------------------------------------------------------------
 	beginProgress(L"Querying and saving symbols", used_addresses.size());
-	zip.PutNextEntry(_T("Symbols.txt"));
+	zip.putNextEntry("Symbols.txt");
 
 	for (auto addr : used_addresses)
 	{
@@ -295,7 +307,8 @@ void ProfilerThread::saveData()
 		std::wstring procfile;
 
 		const std::wstring proc_name = sym_info->getProcForAddr(addr, procfile, proclinenum);
-		txt <<  wxString::Format("%#llx", addr);
+		swprintf(num, _countof(num), L"%#llx", addr);
+		txt << num;
 		txt << " ";
 		writeQuote(txt, sym_info->getModuleNameForAddr(addr));
 		txt << " ";
@@ -304,7 +317,8 @@ void ProfilerThread::saveData()
 		writeQuote(txt, procfile);
 		txt << " ";
 		txt << proclinenum;
-		txt << '\n';
+		txt << "\r\n";
+		flush();
 
 		if (updateProgress())
 			return;
@@ -312,7 +326,7 @@ void ProfilerThread::saveData()
 
 	//------------------------------------------------------------------------
 	beginProgress(L"Saving callstacks", callstacks.size());
-	zip.PutNextEntry(_T("Callstacks.txt"));
+	zip.putNextEntry("Callstacks.txt");
 
 	for (auto i = callstacks.begin(); i != callstacks.end();)
 	{
@@ -320,8 +334,11 @@ void ProfilerThread::saveData()
 
 		// write callstack addresses
 		for( size_t d=0;d<callstack.depth;d++ )
-			txt << " " << wxString::Format("%#llx", callstack.addr[d]);
-		txt << "\n";
+		{
+			swprintf(num, _countof(num), L"%#llx", callstack.addr[d]);
+			txt << " " << num;
+		}
+		txt << "\r\n";
 
 		// write pairs of thread_id and count for each identical callstack
 		do
@@ -331,7 +348,8 @@ void ProfilerThread::saveData()
 			++i;
 		}
 		while ( i != callstacks.end() && !callstack.isBefore(i->first, false) );
-		txt << "\n";
+		txt << "\r\n";
+		flush();
 
 		if (updateProgress())
 			return;
@@ -339,7 +357,7 @@ void ProfilerThread::saveData()
 
 	//------------------------------------------------------------------------
 	beginProgress(L"Saving threads", used_thread_ids.size());
-	zip.PutNextEntry(_T("Threads.txt"));
+	zip.putNextEntry("Threads.txt");
 
 	for (auto tid : used_thread_ids)
 	{
@@ -347,8 +365,9 @@ void ProfilerThread::saveData()
 		std::wstring name = thread_names[tid];
 		std::replace(name.begin(), name.end(), L'\n', L' ');
 		std::replace(name.begin(), name.end(), L'\r', L' ');
-		txt << (unsigned)tid << "\n";
-		txt << name << "\n";
+		txt << (unsigned)tid << "\r\n";
+		txt << name << "\r\n";
+		flush();
 
 		if (updateProgress())
 			return;
@@ -357,12 +376,13 @@ void ProfilerThread::saveData()
 	//------------------------------------------------------------------------
 	// Change FORMAT_VERSION when the file format changes
 	// (and becomes unreadable by older versions of Sleepy).
-	zip.PutNextEntry(L"Version " _T(FORMAT_VERSION) L" required");
-	txt << FORMAT_VERSION << "\n";
+	zip.putNextEntry("Version " FORMAT_VERSION " required");
+	txt << FORMAT_VERSION << "\r\n";
+	flush();
 
 	// Closing writes the zip's central directory; a failure there (a full disk) leaves
 	// an unreadable capture, so it has to be checked rather than left to the destructors.
-	if (!zip.Close() || !out.Close())
+	if (!zip.close())
 	{
 		error(L"Error writing to file");
 		return;
@@ -371,8 +391,6 @@ void ProfilerThread::saveData()
 
 void ProfilerThread::run()
 {
-	wxLog::EnableLogging();
-
 	if (debugger)
 		debugger->attach();
 
@@ -420,9 +438,8 @@ void ProfilerThread::run()
 
 void ProfilerThread::error(const std::wstring& what)
 {
-	// No UI from this thread: wxLog queues the message for the main thread, which shows
-	// it on stderr for the command line and in a dialog otherwise.
-	wxLogError(L"%ls", what.c_str());
+	// No UI from this thread: the log sink decides how the message is shown.
+	core_log(CORE_LOG_ERROR, L"%ls", what.c_str());
 	failed = true;
 }
 
