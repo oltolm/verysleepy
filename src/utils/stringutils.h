@@ -22,16 +22,8 @@ http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 #pragma once
 
-
-//NOTE: not all of this code has been used/tested for ages.
-//Your mileage may vary; test the code before you use it!!!!
-
 #include <windows.h>
 #include <string>
-#include <vector>
-#include <istream>
-
-void readQuote(std::wistream& stream, std::wstring& str_out);//reads string from between double quotes.
 
 // `Stream` is any wide output stream.
 template<typename Stream>
@@ -47,27 +39,6 @@ void writeQuote(Stream& stream, const std::wstring& s, wchar_t escape = '\\')
 	}
 	stream << '"';
 }
-
-struct StringSet
-{
-	std::vector<std::wstring>	strings;
-	bool caseCheck;
-public:
-	StringSet(const wchar_t *file, bool caseCheck);
-	void Add(const wchar_t *string);
-	void Remove(const wchar_t *string);
-	bool Contains(const wchar_t *string) const;
-};
-
-
-struct StringList
-{
-	std::wstring string;
-public:
-	StringList(const wchar_t *file);
-	void Add(const wchar_t *str);
-	const std::wstring& Get() const { return string; }
-};
 
 std::string wideToUtf8(const std::wstring& wideString);
 std::wstring utf8ToWide(const std::string& utf8tring);

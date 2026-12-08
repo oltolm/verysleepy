@@ -46,8 +46,11 @@ strings, no CRT string functions, `-fsanitize=bounds`.
 1. **Base** (done). `src/gui/base` without its window and GDI parts is `src/base`, the library
    sleepybase. The utils (stringutils, osutils, log, mythread, zipwriter, except, container) wrap
    std types for their C++ callers, so each goes with the last caller that needs it.
-2. **Capture model.** database, latesymbolinfo, export, and the capture half of sleepyapi
-   (open, queries, root, filters, collapse, exports) in C. The biggest stage.
+2. **Capture model** (done). `capture.c` (load, minidump through dbgeng, queries, view state),
+   `export.c`, `core.c` (last error, log). A capture is a Model in its own arena, swapped on a
+   reload (a failed or cancelled reload keeps the old one); each kind of query result has its own
+   arena; the scratch arena holds what a load or query needs on the way. `bridge.h` is what the
+   C++ still calls (the session hands its file over; errors). Golden output unchanged.
 3. **Symbols.** dbginterface, symbolinfo: dbghelp through the function table, module caches
    as tables in the SymbolInfo's arena.
 4. **Sampling.** profiler, profilerthread, debugger, processinfo, threadinfo; call stacks in a

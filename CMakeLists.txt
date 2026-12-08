@@ -45,12 +45,27 @@ target_compile_options(miniz PRIVATE -w)
 
 file(GLOB VERYSLEEPY_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/core/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/profiler/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/utils/*.cpp")
 
-# The core, with the C API (src/core/sleepyapi.h) that the GUI and tests use.
-add_library(sleepycore STATIC ${VERYSLEEPY_CORE_SOURCES})
+# What the GUI and the core build on (src/base, C23).
+add_library(sleepybase STATIC src/base/base.c)
+set_target_properties(sleepybase PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_compile_options(sleepybase PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
+target_include_directories(sleepybase PUBLIC src/base src/core)
+
+# The core, with the C API (src/core/sleepyapi.h) that the GUI and tests use. Its C parts
+# (proto/CORE.md) and the C++ still to go.
+add_library(sleepycore STATIC ${VERYSLEEPY_CORE_SOURCES}
+  src/core/capture.c
+  src/core/core.c
+  src/core/export.c
+)
 target_compile_features(sleepycore PUBLIC cxx_std_17)
+set_target_properties(sleepycore PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_compile_options(sleepycore PRIVATE
+  $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error>)
 target_compile_definitions(sleepycore PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
-target_include_directories(sleepycore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/core" PRIVATE "${PROJECT_BINARY_DIR}/src")
-target_link_libraries(sleepycore PUBLIC dbgeng Shlwapi Winmm miniz)
+target_include_directories(sleepycore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/core"
+  PRIVATE "${PROJECT_BINARY_DIR}/src")
+target_link_libraries(sleepycore PUBLIC sleepybase dbgeng Shlwapi Winmm miniz)
 
 
 execute_process(
@@ -125,12 +140,6 @@ endif()
 # The GUI (src/gui, C23; see proto/PORT.md). The C++ runtime and winpthread are linked
 # statically, so the exe needs only Windows DLLs and the dbghelp files staged beside it.
 include(cmake/scintilla.cmake)
-
-# What the GUI and the core build on (src/base, C23).
-add_library(sleepybase STATIC src/base/base.c)
-set_target_properties(sleepybase PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-target_compile_options(sleepybase PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
-target_include_directories(sleepybase PUBLIC src/base src/core)
 
 # Compiled once; linked as the GUI program and as a console one.
 add_library(sleepy-objs OBJECT

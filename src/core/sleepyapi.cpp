@@ -1,14 +1,12 @@
 // The extern "C" API over the core, see sleepyapi.h.
 #include "../profiler/symbolinfo.h"
 #include "sleepyapi.h"
-#include "database.h"
-#include "export.h"
+#include "bridge.h"
 #include "../profiler/debugger.h"
 #include "../profiler/prefs.h"
 #include "../profiler/processinfo.h"
 #include "../profiler/profiler.h"
 #include "../profiler/profilerthread.h"
-#include "../utils/container.h"
 #include "../utils/dbginterface.h"
 #include "../utils/except.h"
 #include "../utils/log.h"
@@ -17,19 +15,15 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <thread>
-#include <unordered_set>
 
 namespace {
 
 // ---- Errors and strings ----------------------------------------------------------------
 
-thread_local std::wstring lastError;
-
 void setError(const std::wstring& message)
 {
-	lastError = message;
+	core_error_set(SleepyStr{(int)message.size(), message.c_str()});
 }
 
 // An error with its own code; any other SleepyException is SLEEPY_ERR_FAILED.
@@ -101,17 +95,6 @@ bool progressThunk(void *context, const wchar_t *message, int done, int total)
 	}
 	return true;
 }
-
-// The database's progress callback only exists for the duration of one call.
-struct DbProgress
-{
-	Database& db;
-	DbProgress(Database& db, ProgressAdapter& pa) : db(db)
-	{
-		db.setProgress(pa.fn ? progressThunk : nullptr, &pa);
-	}
-	~DbProgress() { db.setProgress(nullptr, nullptr); }
-};
 
 // ---- Log -----------------------------------------------------------------------------------
 
@@ -218,11 +201,6 @@ void sleepy_get_settings(SleepySettings *out)
 	out->attach_mode = prefs.attachMode == ATTACH_MAIN_THREAD ? SLEEPY_ATTACH_MAIN_THREAD
 					   : prefs.attachMode == ATTACH_MOST_BUSY_THREAD ? SLEEPY_ATTACH_BUSIEST_THREAD
 																	 : SLEEPY_ATTACH_ALL_THREADS;
-}
-
-SleepyStr sleepy_last_error(void)
-{
-	return str(lastError);
 }
 
 }
@@ -526,541 +504,6 @@ SleepyErr sleepy_download_symbols(unsigned pid, SleepyProgressFn progress, void 
 		downloadProgress = nullptr;
 		if (progress)
 			progress(ctx, SleepyStr{0, L""}, -1, 0);
-		return SLEEPY_OK;
-	});
-}
-
-}
-
-// ---- Capture ---------------------------------------------------------------------------
-
-struct SleepyCapture
-{
-	Database db;
-	bool collapseOS = true;
-	bool deleteOnClose = false;
-	std::wstring filterName, filterModule, filterFile;
-	std::unordered_set<Database::Address> filtered;
-	std::vector<Database::ThreadID> threadFilter;
-
-	// Results handed out, one slot per kind of query.
-	std::vector<SleepyFunction> functions, callers, callees;
-	SleepyFunction one;
-	std::vector<SleepyCallstack> stacks;
-	std::vector<std::vector<SleepyFrame>> stackFrames;
-	std::vector<SleepyThreadRow> threads;
-	std::vector<SleepyThreadSample> threadSamples;
-	std::vector<double> lines;
-	std::vector<SleepyStr> statLines;
-	std::vector<SleepyStr> nameFunctions, nameModules, nameFiles;
-	std::wstring path;
-};
-
-namespace {
-
-void applyFilters(SleepyCapture *c)
-{
-	for (Database::Symbol::ID id = 0; id < c->db.getSymbolCount(); id++)
-	{
-		const Database::Symbol *symbol = c->db.getSymbol(id);
-		bool filtered =
-			(!c->filterName.empty() && symbol->procname.find(c->filterName) == std::wstring::npos) ||
-			(!c->filterModule.empty() &&
-			 c->db.getModuleName(symbol->module).find(c->filterModule) == std::wstring::npos) ||
-			(!c->filterFile.empty() &&
-			 c->db.getFileName(symbol->sourcefile).find(c->filterFile) == std::wstring::npos);
-		set_set(c->filtered, symbol->address, filtered);
-	}
-}
-
-// Reloads the database and puts back the root and thread filter, as the old GUI does.
-void reloadKeep(SleepyCapture *c, bool minidump, ProgressAdapter& pa)
-{
-	std::optional<Database::Address> root;
-	if (const auto *r = c->db.getRoot())
-		root = r->address;
-	DbProgress scope(c->db, pa);
-	try
-	{
-		c->db.reload(c->collapseOS, minidump);
-	}
-	catch (...)
-	{
-		c->db.clear();
-		throw;
-	}
-	c->db.setFilterThreads(c->threadFilter);
-	if (root)
-		if (const auto *ai = c->db.findAddrInfo(*root))
-			c->db.setRoot(ai->symbol);
-	applyFilters(c);
-}
-
-const Database::Symbol *symbolAt(SleepyCapture *c, unsigned long long address)
-{
-	const Database::AddrInfo *ai = c->db.findAddrInfo(address);
-	if (!ai || !ai->symbol)
-		throw ApiError(SLEEPY_ERR_NOT_FOUND, L"No such function");
-	return ai->symbol;
-}
-
-SleepyFunction makeFunction(SleepyCapture *c, const Database::Item& item, double total)
-{
-	const Database::Symbol *sym = item.symbol;
-	const Database::AddrInfo *ai = c->db.getAddrInfo(item.address);
-	SleepyFunction f{};
-	f.address = item.address;
-	f.function_address = sym->address;
-	f.id = sym->id;
-	f.name = str(sym->procname);
-	f.module = str(c->db.getModuleName(sym->module));
-	f.source_file = str(c->db.getFileName(sym->sourcefile));
-	f.source_line = ai->sourceline;
-	f.exclusive = item.exclusive;
-	f.inclusive = item.inclusive;
-	f.exclusive_pct = total > 0 ? item.exclusive * 100.0 / total : 0.0;
-	f.inclusive_pct = total > 0 ? item.inclusive * 100.0 / total : 0.0;
-	f.collapsed = sym->isCollapseFunction || sym->isCollapseModule;
-	return f;
-}
-
-template<typename T>
-int cmp3(const T& a, const T& b)
-{
-	return a < b ? -1 : a > b ? 1 : 0;
-}
-
-// The order of the list columns; ties by address, so the order never depends on a hash map's.
-int compareItems(SleepyCapture *c, const Database::Item *a, const Database::Item *b, SleepySort sort)
-{
-	int r = 0;
-	switch (sort)
-	{
-	case SLEEPY_SORT_NAME:
-		r = a->symbol->procname.compare(b->symbol->procname);
-		break;
-	case SLEEPY_SORT_EXCLUSIVE:
-		r = a->exclusive != b->exclusive ? cmp3(a->exclusive, b->exclusive) : cmp3(a->inclusive, b->inclusive);
-		break;
-	case SLEEPY_SORT_INCLUSIVE:
-		r = a->inclusive != b->inclusive ? cmp3(a->inclusive, b->inclusive) : cmp3(a->exclusive, b->exclusive);
-		break;
-	case SLEEPY_SORT_MODULE:
-		r = c->db.getModuleName(a->symbol->module).compare(c->db.getModuleName(b->symbol->module));
-		break;
-	case SLEEPY_SORT_SOURCE_FILE:
-		r = c->db.getFileName(a->symbol->sourcefile).compare(c->db.getFileName(b->symbol->sourcefile));
-		break;
-	case SLEEPY_SORT_SOURCE_LINE:
-		r = cmp3(c->db.getAddrInfo(a->address)->sourceline, c->db.getAddrInfo(b->address)->sourceline);
-		break;
-	case SLEEPY_SORT_ADDRESS:
-		break;
-	}
-	return r ? r : cmp3(a->address, b->address);
-}
-
-void fillFunctions(SleepyCapture *c, std::vector<SleepyFunction>& rows, const Database::List& list,
-				   SleepySort sort, bool ascending, bool applyNameFilters, SleepyFunctions *out)
-{
-	std::vector<const Database::Item *> order;
-	for (const auto& item : list.items)
-		if (!applyNameFilters || !set_get(c->filtered, item.symbol->address))
-			order.push_back(&item);
-	std::stable_sort(order.begin(), order.end(), [&](const Database::Item *a, const Database::Item *b) {
-		return ascending ? compareItems(c, a, b, sort) < 0 : compareItems(c, b, a, sort) < 0;
-	});
-	rows.clear();
-	rows.reserve(order.size());
-	for (const Database::Item *item : order)
-		rows.push_back(makeFunction(c, *item, list.totalcount));
-	out->count = (int)rows.size();
-	out->items = rows.data();
-	out->total = list.totalcount;
-}
-
-SleepyErr openCapture(const std::wstring& path, bool collapse, ProgressAdapter& pa, bool deleteOnClose,
-					  SleepyCapture **out)
-{
-	auto cap = std::make_unique<SleepyCapture>();
-	cap->collapseOS = collapse;
-	{
-		DbProgress scope(cap->db, pa);
-		cap->db.loadFromPath(path, collapse, false);
-	}
-	cap->deleteOnClose = deleteOnClose;
-	cap->path = path;
-	applyFilters(cap.get());
-	*out = cap.release();
-	return SLEEPY_OK;
-}
-
-// A guarded call that may report progress: a cancel is its own error code.
-template<typename F>
-SleepyErr guardProgress(ProgressAdapter& pa, F&& body)
-{
-	SleepyErr err = guard(body);
-	if (pa.cancelled)
-	{
-		setError(L"Cancelled by the user.");
-		return SLEEPY_ERR_CANCELLED;
-	}
-	return err;
-}
-
-}
-
-extern "C" {
-
-SleepyErr sleepy_capture_open(SleepyStr path, bool collapse_os, SleepyProgressFn progress, void *ctx,
-							  SleepyCapture **out)
-{
-	ProgressAdapter pa{progress, ctx};
-	return guardProgress(pa, [&] { return openCapture(wstr(path), collapse_os, pa, false, out); });
-}
-
-void sleepy_capture_close(SleepyCapture *capture)
-{
-	if (!capture)
-		return;
-	bool remove = capture->deleteOnClose;
-	std::wstring path = capture->path;
-	delete capture;
-	if (remove)
-		DeleteFileW(path.c_str());
-}
-
-SleepyErr sleepy_capture_save_as(SleepyCapture *capture, SleepyStr path)
-{
-	return guard([&] {
-		wenforce(CopyFileW(capture->path.c_str(), wstr(path).c_str(), FALSE), L"Could not save profile data");
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_load_minidump(SleepyCapture *capture, SleepyProgressFn progress, void *ctx)
-{
-	ProgressAdapter pa{progress, ctx};
-	return guardProgress(pa, [&] {
-		reloadKeep(capture, true, pa);
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_functions(SleepyCapture *c, SleepySort sort, bool ascending, SleepyFunctions *out)
-{
-	return guard([&] {
-		fillFunctions(c, c->functions, c->db.getMainList(), sort, ascending, true, out);
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_function(SleepyCapture *c, unsigned long long address, SleepyFunction *out)
-{
-	return guard([&] {
-		const Database::Symbol *sym = symbolAt(c, address);
-		const Database::List& main = c->db.getMainList();
-		Database::Item item = main.items.at(sym->id);
-		item.address = address;
-		c->one = makeFunction(c, item, main.totalcount);
-		*out = c->one;
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_callers(SleepyCapture *c, unsigned long long address, SleepySort sort,
-								 bool ascending, SleepyFunctions *out)
-{
-	return guard([&] {
-		Database::List list = c->db.getCallers(symbolAt(c, address));
-		fillFunctions(c, c->callers, list, sort, ascending, false, out);
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_callees(SleepyCapture *c, unsigned long long address, SleepySort sort,
-								 bool ascending, SleepyFunctions *out)
-{
-	return guard([&] {
-		Database::List list = c->db.getCallees(symbolAt(c, address));
-		fillFunctions(c, c->callees, list, sort, ascending, false, out);
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_callstacks(SleepyCapture *c, unsigned long long address, SleepyCallstacks *out)
-{
-	return guard([&] {
-		auto found = c->db.getCallstacksContaining(symbolAt(c, address));
-		std::stable_sort(found.begin(), found.end(), [&](const Database::CallStack *a, const Database::CallStack *b) {
-			return c->db.getFilteredSampleCount(a->samples) > c->db.getFilteredSampleCount(b->samples);
-		});
-		double total = c->db.getMainList().totalcount;
-		c->stacks.clear();
-		c->stackFrames.assign(found.size(), std::vector<SleepyFrame>());
-		for (size_t i = 0; i < found.size(); i++)
-		{
-			const Database::CallStack *cs = found[i];
-			for (size_t n = 0; n < cs->symbols.size(); n++)
-			{
-				const Database::Symbol *sym = cs->symbols[n];
-				SleepyFrame f{};
-				f.address = cs->addresses[n];
-				f.function_address = sym->address;
-				f.name = str(sym->procname);
-				f.module = str(c->db.getModuleName(sym->module));
-				f.source_file = str(c->db.getFileName(sym->sourcefile));
-				f.source_line = c->db.getAddrInfo(f.address)->sourceline;
-				f.collapsed = sym->isCollapseFunction || sym->isCollapseModule;
-				c->stackFrames[i].push_back(f);
-			}
-			double samples = c->db.getFilteredSampleCount(cs->samples);
-			c->stacks.push_back(SleepyCallstack{samples, total > 0 ? samples * 100.0 / total : 0.0,
-												(int)c->stackFrames[i].size(), c->stackFrames[i].data()});
-		}
-		out->count = (int)c->stacks.size();
-		out->items = c->stacks.data();
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_threads(SleepyCapture *c, SleepyThreads *out)
-{
-	return guard([&] {
-		std::map<Database::ThreadID, double> totals;
-		for (const auto& cs : c->db.callstacks)
-			for (const auto& s : cs.samples)
-				totals[s.first] += s.second;
-		c->threads.clear();
-		for (const auto& tn : c->db.getThreadNames())
-			c->threads.push_back(SleepyThreadRow{
-				tn.first, str(tn.second), map_get(totals, tn.first, 0.0),
-				std::find(c->threadFilter.begin(), c->threadFilter.end(), tn.first) != c->threadFilter.end()});
-		std::sort(c->threads.begin(), c->threads.end(),
-				  [](const SleepyThreadRow& a, const SleepyThreadRow& b) { return a.tid < b.tid; });
-		out->count = (int)c->threads.size();
-		out->items = c->threads.data();
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_set_threads(SleepyCapture *c, const unsigned *tids, int count)
-{
-	return guard([&] {
-		if (count < 0 || (count > 0 && !tids))
-			throw ApiError(SLEEPY_ERR_INVALID, L"Invalid thread list");
-		c->threadFilter.assign(tids, tids + count);
-		c->db.setFilterThreads(c->threadFilter);
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_function_threads(SleepyCapture *c, unsigned long long address,
-										  SleepyThreadSamples *out)
-{
-	return guard([&] {
-		Database::SymbolSamples ss = c->db.getSymbolSamples(symbolAt(c, address));
-		c->threadSamples.clear();
-		// Inclusive samples are a superset of the exclusive ones.
-		for (const auto& inc : ss.inclusive)
-		{
-			SleepyThreadSample row{};
-			row.tid = inc.first;
-			auto name = c->db.getThreadNames().find(inc.first);
-			row.name = name != c->db.getThreadNames().end() ? str(name->second) : SleepyStr{1, L"-"};
-			row.inclusive = inc.second;
-			row.exclusive = map_get(ss.exclusive, inc.first, 0.0);
-			row.exclusive_pct = ss.totalcount > 0 ? row.exclusive * 100.0 / ss.totalcount : 0.0;
-			row.inclusive_pct = ss.totalcount > 0 ? row.inclusive * 100.0 / ss.totalcount : 0.0;
-			c->threadSamples.push_back(row);
-		}
-		std::stable_sort(c->threadSamples.begin(), c->threadSamples.end(),
-						 [](const SleepyThreadSample& a, const SleepyThreadSample& b) {
-							 if (a.exclusive != b.exclusive)
-								 return a.exclusive > b.exclusive;
-							 return a.inclusive > b.inclusive;
-						 });
-		out->count = (int)c->threadSamples.size();
-		out->items = c->threadSamples.data();
-		out->total = ss.totalcount;
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_lines(SleepyCapture *c, SleepyStr file, SleepyLines *out)
-{
-	return guard([&] {
-		std::wstring name = wstr(file);
-		for (Database::FileID id = 0; id < c->db.getFileCount(); id++)
-		{
-			if (c->db.getFileName(id) != name)
-				continue;
-			c->lines = c->db.getLineCounts(id);
-			out->count = (int)c->lines.size();
-			out->samples = c->lines.data();
-			return SLEEPY_OK;
-		}
-		throw ApiError(SLEEPY_ERR_NOT_FOUND, L"No such source file in the capture");
-	});
-}
-
-SleepyErr sleepy_capture_statistics(SleepyCapture *c, SleepyStats *out)
-{
-	return guard([&] {
-		c->statLines.clear();
-		for (const auto& line : c->db.stats)
-			c->statLines.push_back(str(line));
-		out->path = str(c->path);
-		out->target = str(c->db.filename);
-		out->duration_s = c->db.duration;
-		out->has_minidump = c->db.has_minidump;
-		out->line_count = (int)c->statLines.size();
-		out->lines = c->statLines.data();
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_names(SleepyCapture *c, SleepyNames *out)
-{
-	return guard([&] {
-		c->nameFunctions.clear();
-		for (Database::Symbol::ID id = 0; id < c->db.getSymbolCount(); id++)
-			c->nameFunctions.push_back(str(c->db.getSymbol(id)->procname));
-		c->nameModules.clear();
-		for (Database::ModuleID id = 0; id < c->db.getModuleCount(); id++)
-			c->nameModules.push_back(str(c->db.getModuleName(id)));
-		c->nameFiles.clear();
-		for (Database::FileID id = 0; id < c->db.getFileCount(); id++)
-			c->nameFiles.push_back(str(c->db.getFileName(id)));
-		out->functions = {(int)c->nameFunctions.size(), c->nameFunctions.data()};
-		out->modules = {(int)c->nameModules.size(), c->nameModules.data()};
-		out->source_files = {(int)c->nameFiles.size(), c->nameFiles.data()};
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_set_root(SleepyCapture *c, unsigned long long address)
-{
-	return guard([&] {
-		c->db.setRoot(symbolAt(c, address));
-		return SLEEPY_OK;
-	});
-}
-
-void sleepy_capture_reset_root(SleepyCapture *c)
-{
-	(void)guard([&] {
-		c->db.setRoot(nullptr);
-		return SLEEPY_OK;
-	});
-}
-
-bool sleepy_capture_root(SleepyCapture *c, unsigned long long *address)
-{
-	const Database::Symbol *root = c->db.getRoot();
-	if (root && address)
-		*address = root->address;
-	return root != nullptr;
-}
-
-SleepyErr sleepy_capture_set_collapse_os(SleepyCapture *c, bool collapse, SleepyProgressFn progress, void *ctx)
-{
-	ProgressAdapter pa{progress, ctx};
-	return guardProgress(pa, [&] {
-		c->collapseOS = collapse;
-		reloadKeep(c, false, pa);
-		return SLEEPY_OK;
-	});
-}
-
-bool sleepy_capture_collapse_os(SleepyCapture *c)
-{
-	return c->collapseOS;
-}
-
-bool sleepy_is_os_function(SleepyStr name)
-{
-	return name.len >= 0 && IsOsFunction(std::wstring(name.chars, name.len));
-}
-
-bool sleepy_is_os_module(SleepyStr name)
-{
-	return name.len >= 0 && IsOsModule(std::wstring(name.chars, name.len));
-}
-
-SleepyErr sleepy_capture_set_os_function(SleepyCapture *c, SleepyStr name, bool collapsed,
-										 SleepyProgressFn progress, void *ctx)
-{
-	ProgressAdapter pa{progress, ctx};
-	return guardProgress(pa, [&] {
-		std::wstring n = wstr(name);
-		if (collapsed)
-			AddOsFunction(n);
-		else
-			RemoveOsFunction(n);
-		reloadKeep(c, false, pa);
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_set_os_module(SleepyCapture *c, SleepyStr name, bool collapsed,
-									   SleepyProgressFn progress, void *ctx)
-{
-	ProgressAdapter pa{progress, ctx};
-	return guardProgress(pa, [&] {
-		std::wstring n = wstr(name);
-		if (collapsed)
-			AddOsModule(n);
-		else
-			RemoveOsModule(n);
-		reloadKeep(c, false, pa);
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_set_filters(SleepyCapture *c, const SleepyFilters *filters)
-{
-	return guard([&] {
-		if (!filters)
-			throw ApiError(SLEEPY_ERR_INVALID, L"No filters");
-		c->filterName = wstr(filters->name);
-		c->filterModule = wstr(filters->module);
-		c->filterFile = wstr(filters->source_file);
-		applyFilters(c);
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_export_csv(SleepyCapture *c, SleepyStr path)
-{
-	return guard([&] {
-		exportCsv(c->db, wstr(path));
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_export_callgrind(SleepyCapture *c, SleepyStr path, SleepyProgressFn progress,
-										  void *ctx)
-{
-	ProgressAdapter pa{progress, ctx};
-	return guardProgress(pa, [&] {
-		exportCallgrind(c->db, wstr(path), c->collapseOS, c->filtered, progress ? progressThunk : nullptr, &pa);
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_export_speedscope(SleepyCapture *c, SleepyStr path)
-{
-	return guard([&] {
-		exportSpeedscope(c->db, wstr(path));
-		return SLEEPY_OK;
-	});
-}
-
-SleepyErr sleepy_capture_export_flamegraph(SleepyCapture *c, SleepyStr path)
-{
-	return guard([&] {
-		exportFlamegraph(c->db, wstr(path));
 		return SLEEPY_OK;
 	});
 }
@@ -1521,16 +964,18 @@ void sleepy_session_skip_delay(SleepySession *s)
 SleepyErr sleepy_session_open_result(SleepySession *s, bool collapse_os, SleepyProgressFn progress,
 									 void *ctx, SleepyCapture **out)
 {
-	ProgressAdapter pa{progress, ctx};
-	return guardProgress(pa, [&] {
+	return guard([&] {
 		{
 			std::lock_guard<std::mutex> lock(s->mutex);
 			if (s->state != SLEEPY_DONE || s->opened)
 				throw ApiError(SLEEPY_ERR_STATE, L"The session has no result to open");
 		}
-		SleepyErr err = openCapture(s->resultPath, collapse_os, pa, true, out);
+		SleepyErr err = sleepy_capture_open(str(s->resultPath), collapse_os, progress, ctx, out);
 		if (err == SLEEPY_OK)
+		{
+			capture_own_file(*out);
 			s->opened = true;
+		}
 		return err;
 	});
 }
