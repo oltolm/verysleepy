@@ -149,7 +149,6 @@ void popup(int kind, Str title, Str heading, Str body)
         if (!SetWindowPos(dlg, NULL, (mrect.left + mrect.right - w) / 2, (mrect.top + mrect.bottom - h) / 2, w, h,
                           SWP_NOZORDER | SWP_NOACTIVATE))
             log_line(STR(L"could not size the popup"));
-        out_printf("-- popup at %d dpi", ddpi);
 
         m = ui_wait(WANTS(wants));
         if (!m || m->msg != WM_APP_POPUP_DPI)
