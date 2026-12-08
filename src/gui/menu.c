@@ -15,7 +15,7 @@ volatile int g_menu_last;
 volatile int g_menu_count;
 
 static HMENU file_menu, recent_menu;
-enum { RECENT_POS = 9 };   // the Recent files item's position in the File menu
+enum { RECENT_POS = 11 };   // the Recent files item's position in the File menu
 
 // Undocumented: sent to the window that owns a menu bar (layouts as in Notepad++ and win32-darkmode).
 enum { WM_UAHDRAWMENU = 0x0091, WM_UAHDRAWMENUITEM = 0x0092 };
@@ -33,6 +33,9 @@ typedef struct { DRAWITEMSTRUCT dis; UAHMENU um; UAHMENUITEM umi; } UAHDRAWMENUI
 // The help texts the wx window shows in its status bar.
 static const struct { int id; Str help; } helps[] = {
     { IDM_NEW, STR_INIT(L"Starts a new profile") },
+    { IDM_ATTACH, STR_INIT(L"Profiles a running process in this window") },
+    { IDM_LAUNCH, STR_INIT(L"Launches an executable and profiles it in this window") },
+    { IDM_OPTIONS, STR_INIT(L"Symbol, sampling and appearance settings") },
     { IDM_OPEN, STR_INIT(L"Opens an existing profile") },
     { IDM_SAVEAS, STR_INIT(L"Saves the profile data to a file") },
     { IDM_EXP_CSV, STR_INIT(L"Export the profile data to a CSV file") },
@@ -64,11 +67,13 @@ static const struct { int id; Str help; } helps[] = {
 Err menu_create(void)
 {
     HMENU bar = CreateMenu(), file = CreatePopupMenu(), recent = CreatePopupMenu(), view = CreatePopupMenu(),
-          help = CreatePopupMenu();
-    if (!bar || !file || !recent || !view || !help)
+          tools = CreatePopupMenu(), help = CreatePopupMenu();
+    if (!bar || !file || !recent || !view || !tools || !help)
         return ERR_WIN32;
     BOOL ok = TRUE;
     ok &= AppendMenuW(file, MF_STRING, IDM_NEW, L"&New\tCtrl+N");
+    ok &= AppendMenuW(file, MF_STRING, IDM_ATTACH, L"A&ttach to Process...");
+    ok &= AppendMenuW(file, MF_STRING, IDM_LAUNCH, L"&Launch...\tCtrl+L");
     ok &= AppendMenuW(file, MF_STRING, IDM_OPEN, L"&Open...\tCtrl+O");
     ok &= AppendMenuW(file, MF_STRING, IDM_SAVEAS, L"Save &As...\tCtrl+S");
     ok &= AppendMenuW(file, MF_STRING, IDM_EXP_CSV, L"&Export as CSV...");
@@ -89,12 +94,14 @@ Err menu_create(void)
     ok &= AppendMenuW(view, MF_STRING, IDM_RESETROOT, L"Reset Profile &Root");
     ok &= AppendMenuW(view, MF_STRING, IDM_RESETLAYOUT, L"Reset Window Layout");
     ok &= AppendMenuW(view, MF_STRING, IDM_RESETFILTERS, L"Reset Filters");
+    ok &= AppendMenuW(tools, MF_STRING, IDM_OPTIONS, L"&Options...");
     ok &= AppendMenuW(help, MF_STRING, IDM_DOCS, L"&Documentation\tF1");
     ok &= AppendMenuW(help, MF_STRING, IDM_SUPPORT, L"&Support");
     ok &= AppendMenuW(help, MF_SEPARATOR, 0, NULL);
     ok &= AppendMenuW(help, MF_STRING, IDM_ABOUT, L"&About...");
     ok &= AppendMenuW(bar, MF_POPUP, (UINT_PTR)file, L"&File");
     ok &= AppendMenuW(bar, MF_POPUP, (UINT_PTR)view, L"&View");
+    ok &= AppendMenuW(bar, MF_POPUP, (UINT_PTR)tools, L"&Tools");
     ok &= AppendMenuW(bar, MF_POPUP, (UINT_PTR)help, L"&Help");
     if (!ok)
         return ERR_WIN32;
@@ -102,7 +109,8 @@ Err menu_create(void)
     file_menu = file;
     recent_menu = recent;
     ACCEL keys[] = {
-        { FVIRTKEY | FCONTROL, 'N', IDM_NEW }, { FVIRTKEY | FCONTROL, 'O', IDM_OPEN },
+        { FVIRTKEY | FCONTROL, 'N', IDM_NEW }, { FVIRTKEY | FCONTROL, 'L', IDM_LAUNCH },
+        { FVIRTKEY | FCONTROL, 'O', IDM_OPEN },
         { FVIRTKEY | FCONTROL, 'S', IDM_SAVEAS }, { FVIRTKEY | FALT, 'X', IDM_EXIT },
         { FVIRTKEY | FALT, VK_LEFT, IDM_BACK }, { FVIRTKEY | FALT, VK_RIGHT, IDM_FORWARD },
         { FVIRTKEY, VK_F1, IDM_DOCS },
@@ -136,7 +144,7 @@ void menu_update(void)
     if (has && idle && sleepy_capture_statistics(g_capture, &st) == SLEEPY_OK)
         minidump = st.has_minidump;
     const struct { int id; bool on; } states[] = {
-        { IDM_OPEN, idle }, { IDM_SAVEAS, has && idle }, { IDM_EXP_CSV, has && idle },
+        { IDM_ATTACH, idle }, { IDM_LAUNCH, idle }, { IDM_OPEN, idle }, { IDM_SAVEAS, has && idle }, { IDM_EXP_CSV, has && idle },
         { IDM_EXP_CALLGRIND, has && idle }, { IDM_EXP_SPEEDSCOPE, has && idle },
         { IDM_EXP_FLAMEGRAPH, has && idle }, { IDM_MINIDUMP, minidump },
         { IDM_BACK, views_can_back() }, { IDM_FORWARD, views_can_forward() }, { IDM_STATS, has && idle },

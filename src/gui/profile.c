@@ -10,6 +10,7 @@
 #include "appinfo.h"
 #include "options.h"
 #include "cmdline.h"
+#include "menu.h"
 
 volatile int g_picker_refreshes, g_sessions_done, g_session_state = -1;
 
@@ -424,11 +425,15 @@ static Err picker(Arena *arena, Request *rq)
         { d.hwnd, WM_COMMAND, WM_COMMAND, IDC_DIALOG_REFRESH },
         { d.hwnd, WM_APP_WORK_PROGRESS, WM_APP_WORK_DONE, 0 },
         { g_main, WM_APP_OPENED, WM_APP_OPENED, 0 },
+        { g_main, WM_COMMAND, WM_COMMAND, IDM_ATTACH },
+        { g_main, WM_COMMAND, WM_COMMAND, IDM_LAUNCH },
+        { g_main, WM_COMMAND, WM_COMMAND, IDM_OPTIONS },
     };
     BUF(seconds, 12);
     buf_put(&seconds, STR(L"100"));
     BUF(status, 512);   // cut when too long
     bool timed = false, first_refresh = true, refresh = true;
+    int asked = 0;   // the main window's Launch or Options, as if its button were pressed
     int permille = -1;
     UiPane *p = d.pane;
     pk.pane = p;
@@ -516,6 +521,9 @@ static Err picker(Arena *arena, Request *rq)
         }
         bool update = ui_timer(p, id_update);
         ui_end(p);
+        launch |= asked == IDM_LAUNCH && !busy && !g_job_active;
+        options |= asked == IDM_OPTIONS;
+        asked = 0;
 
         if (pe.selected >= 0 && pe.selected < pk.porder.count && !busy) {
             select_process(&pk, pk.procs.items[pk.porder.items[pe.selected]].pid);
@@ -583,6 +591,14 @@ static Err picker(Arena *arena, Request *rq)
             return OK;
         if (m && m->msg == WM_APP_OPENED)
             return OK;   // a capture was opened from the main window
+        if (m && m->msg == WM_COMMAND && m->hwnd == g_main) {
+            menu_note(LOWORD(m->wp));
+            asked = LOWORD(m->wp);
+            if (asked == IDM_ATTACH)
+                SetActiveWindow(d.hwnd);   // this is the picker
+            ui_redraw(p);
+            continue;
+        }
         if (m && m->msg == WM_COMMAND && m->wp == IDC_DIALOG_REFRESH) {
             refresh = !busy;   // F5, as wx's Tools > Refresh
             continue;
@@ -834,12 +850,30 @@ static Err capture(const Request *rq, SleepySession **done, bool *failed)
 Err profile_fiber(void *arg)
 {
     (void)arg;
-    const Want wants[] = { { g_main, WM_APP_PICKER, WM_APP_PICKER, 0 } };
+    const Want wants[] = {
+        { g_main, WM_APP_PICKER, WM_APP_PICKER, 0 },
+        { g_main, WM_COMMAND, WM_COMMAND, IDM_ATTACH },
+        { g_main, WM_COMMAND, WM_COMMAND, IDM_LAUNCH },
+        { g_main, WM_COMMAND, WM_COMMAND, IDM_OPTIONS },
+    };
     // /r or /a: that capture first, without the picker.
     bool from_cmdline = g_cmdline.run.len || g_cmdline.pid;
     for (;; from_cmdline = false) {
-        if (!from_cmdline && !ui_wait(WANTS(wants)))
-            return OK;
+        int ask = IDM_ATTACH;   // the picker; IDM_LAUNCH: the launch dialog, also after a failed capture
+        if (!from_cmdline) {
+            Msg *m = ui_wait(WANTS(wants));
+            if (!m)
+                return OK;
+            if (m->msg == WM_COMMAND) {
+                ask = LOWORD(m->wp);
+                menu_note(ask);
+            }
+            if (ask == IDM_OPTIONS) {
+                if (options_dialog(g_main) == ERR_CANCELLED)
+                    return OK;
+                continue;
+            }
+        }
         for (bool again = true; again;) {
             Arena arena DEFER(defer_arena_release) = { 0 };
             if (arena_init(&arena, 1 << 20) != OK)
@@ -852,6 +886,13 @@ Err profile_fiber(void *arg)
                                 .delay_s = g_cmdline.delay_s, .time_limit_s = g_cmdline.time_limit_s,
                                 .pid = g_cmdline.pid, .ntids = g_cmdline.nthreads, .tids = g_cmdline.threads,
                                 .command = g_cmdline.run, .cwd = STR(L"") };
+            } else if (ask == IDM_LAUNCH) {
+                rq.time_limit_s = -1;
+                if (!launch_dialog(g_main, &arena, &rq, &e)) {
+                    if (e == ERR_CANCELLED)
+                        return OK;
+                    break;
+                }
             } else {
                 e = picker(&arena, &rq);
                 if (e == ERR_CANCELLED)

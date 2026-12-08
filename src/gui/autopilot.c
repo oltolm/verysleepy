@@ -404,7 +404,7 @@ static void settings_test(void)
           "settings round trip on the test key (values, recent files, placement, layout, columns)");
     menu_recent_rebuild();
     menu_update();
-    check(GetMenuItemCount(GetSubMenu(GetSubMenu(g_menu, 0), 9)) == g_settings.nrecent,
+    check(GetMenuItemCount(GetSubMenu(GetSubMenu(g_menu, 0), 11)) == g_settings.nrecent,
           "the Recent files submenu follows the list");
 
     // A layout that does not parse falls back to the default.
