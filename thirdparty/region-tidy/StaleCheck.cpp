@@ -120,9 +120,9 @@ class Flow {
         Flow(clang::tidy::ClangTidyCheck &check, ASTContext &ctx, const FunctionDecl *fn,
              const std::map<const FunctionDecl *, Effects> &known,
              const std::map<std::string, Effects> &learned,
-             std::set<SourceLocation::UIntTy> *reported)
+             std::set<std::string> &asked, std::set<SourceLocation::UIntTy> *reported)
                 : check(check), ctx(ctx), fn(fn), known(known), learned(learned),
-                  reported(reported)
+                  asked(asked), reported(reported)
         {
         }
 
@@ -186,6 +186,7 @@ class Flow {
         const FunctionDecl *fn;
         const std::map<const FunctionDecl *, Effects> &known;
         const std::map<std::string, Effects> &learned;
+        std::set<std::string> &asked; // names looked up in `learned`
         std::set<SourceLocation::UIntTy> *reported;
         std::set<const VarDecl *> assigned; // after their initializer
         bool last = false;
@@ -505,6 +506,8 @@ class Flow {
                 if (at != known.end()) {
                         return &at->second;
                 }
+
+                asked.insert(callee->getNameAsString());
 
                 auto there = learned.find(callee->getNameAsString());
 
@@ -835,12 +838,14 @@ void StaleCheck::onEndOfTranslationUnit()
 
         // This file's functions, until what each does holds still.
         std::map<const FunctionDecl *, Effects> known;
+        std::set<std::string> asked;
 
         for (int round = 0; round < 8; round++) {
                 bool changed = false;
 
                 for (const FunctionDecl *fn : functions) {
-                        Effects e = Flow(*this, *astContext, fn, known, learned, nullptr)
+                        Effects e = Flow(*this, *astContext, fn, known, learned, asked,
+                                         nullptr)
                                             .run();
                         Effects &mine = known[fn->getCanonicalDecl()];
 
@@ -858,7 +863,7 @@ void StaleCheck::onEndOfTranslationUnit()
         std::set<SourceLocation::UIntTy> reported;
 
         for (const FunctionDecl *fn : functions) {
-                Flow(*this, *astContext, fn, known, learned, &reported).run();
+                Flow(*this, *astContext, fn, known, learned, asked, &reported).run();
         }
 
         if (!learnedDirectory.empty() && sm) {
@@ -905,6 +910,21 @@ void StaleCheck::onEndOfTranslationUnit()
                 } else {
                         for (const std::string &line : lines) {
                                 file << line;
+                        }
+                }
+
+                // The names whose facts it read: it runs again when they change.
+                llvm::raw_fd_ostream uses(learnedDirectory + "/" +
+                                                  std::to_string(std::hash<std::string>{}(
+                                                          unit)) +
+                                                  "-stale.uses",
+                                          made);
+
+                if (!made) {
+                        uses << "F\t" << unit << "\n";
+
+                        for (const std::string &name : asked) {
+                                uses << name << "\n";
                         }
                 }
         }

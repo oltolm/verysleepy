@@ -2922,6 +2922,29 @@ void RegionCheck::onEndOfTranslationUnit()
                 } else {
                         file << out;
                 }
+
+                // The names whose facts it read: it runs again when they change.
+                std::set<std::string> read;
+
+                for (const FunctionDecl *f : functions) {
+                        if (f->isExternallyVisible()) {
+                                read.insert(f->getNameAsString());
+                        }
+                }
+
+                std::error_code made;
+                llvm::raw_fd_ostream uses(
+                        learnedDirectory + "/" +
+                                std::to_string(std::hash<std::string>{}(unit)) + ".uses",
+                        made);
+
+                if (!made) {
+                        uses << "F\t" << unit << "\n";
+
+                        for (const std::string &name : read) {
+                                uses << name << "\n";
+                        }
+                }
         }
 
         // Learning only: what this file gives is written, nothing reported.

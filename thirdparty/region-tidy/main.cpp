@@ -29,8 +29,11 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Program.h"
 
+#include <algorithm>
+#include <chrono>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace region_tidy {
@@ -51,14 +54,19 @@ class Module : public clang::tidy::ClangTidyModule {
 static clang::tidy::ClangTidyModuleRegistry::Add<region_tidy::Module>
         registered("regions-module", "Regions: where a pointer may point.");
 
-// `-j N`: the source files dealt out to N runs of this program, whose output
-// is printed when all have ended, each diagnostic once. Options give their
+// `-j N`: each source file run by a run of this program, N at a time, their
+// output printed when all have ended, each diagnostic once. Options give their
 // value after '=', all but -p; what follows `--` goes to every run.
+//
+// `--reports=dir`: each file's output and exit code kept in dir, and what is
+// printed and returned all that dir holds: a file run before and not now
+// keeps its report.
 static int parallel(int argc, const char **argv, unsigned jobs)
 {
         std::vector<llvm::StringRef> options;
         std::vector<llvm::StringRef> files;
         std::vector<llvm::StringRef> tail;
+        std::string reports;
 
         for (int i = 1; i < argc; i++) {
                 llvm::StringRef a(argv[i]);
@@ -72,6 +80,8 @@ static int parallel(int argc, const char **argv, unsigned jobs)
                         i++;
                 } else if (a.starts_with("-j")) {
                         continue;
+                } else if (a.consume_front("--reports=")) {
+                        reports = a.str();
                 } else if (a == "-p" && i + 1 < argc) {
                         options.push_back(a);
                         options.push_back(argv[++i]);
@@ -84,62 +94,157 @@ static int parallel(int argc, const char **argv, unsigned jobs)
 
         std::string self = llvm::sys::fs::getMainExecutable(
                 argv[0], reinterpret_cast<void *>(&parallel));
-        jobs = std::min<size_t>(jobs, files.size());
 
         struct Run {
                 llvm::sys::ProcessInfo process;
-                llvm::SmallString<128> out;
-                llvm::SmallString<128> err;
+                std::string out;
+                std::string err;
+                std::string code;
+                bool running = false;
         };
-        std::vector<Run> runs(jobs);
+        std::vector<Run> runs(files.size());
         int result = 0;
+        size_t next = 0;
+        size_t running = 0;
 
-        for (unsigned j = 0; j < jobs; j++) {
-                Run &run = runs[j];
-                std::vector<llvm::StringRef> args{self};
-                args.insert(args.end(), options.begin(), options.end());
+        if (!reports.empty() && llvm::sys::fs::create_directories(reports)) {
+                llvm::errs() << "region-tidy: cannot make " << reports << "\n";
+                return 1;
+        }
 
-                for (size_t f = j; f < files.size(); f += jobs) {
-                        args.push_back(files[f]);
-                }
+        while (next < files.size() || running > 0) {
+                if (next < files.size() && running < jobs) {
+                        Run &run = runs[next];
+                        std::vector<llvm::StringRef> args{self};
 
-                args.insert(args.end(), tail.begin(), tail.end());
+                        args.insert(args.end(), options.begin(), options.end());
+                        args.push_back(files[next]);
+                        args.insert(args.end(), tail.begin(), tail.end());
+                        next++;
 
-                if (llvm::sys::fs::createTemporaryFile("region-tidy", "out", run.out) ||
-                    llvm::sys::fs::createTemporaryFile("region-tidy", "err", run.err)) {
-                        llvm::errs() << "region-tidy: cannot make a temporary file\n";
-                        result = 1;
+                        if (reports.empty()) {
+                                llvm::SmallString<128> out;
+                                llvm::SmallString<128> err;
+
+                                if (llvm::sys::fs::createTemporaryFile("region-tidy", "out",
+                                                                       out) ||
+                                    llvm::sys::fs::createTemporaryFile("region-tidy", "err",
+                                                                       err)) {
+                                        llvm::errs() << "region-tidy: cannot make a "
+                                                        "temporary file\n";
+                                        result = 1;
+                                        continue;
+                                }
+
+                                run.out = out.str().str();
+                                run.err = err.str().str();
+                        } else {
+                                std::string base =
+                                        reports + "/" +
+                                        std::to_string(std::hash<std::string>{}(
+                                                args[options.size() + 1].str()));
+
+                                run.out = base + ".out";
+                                run.err = base + ".err";
+                                run.code = base + ".code";
+                        }
+
+                        std::optional<llvm::StringRef> redirects[] = {
+                                std::nullopt, llvm::StringRef(run.out),
+                                llvm::StringRef(run.err)};
+                        std::string message;
+                        run.process = llvm::sys::ExecuteNoWait(self, args, std::nullopt,
+                                                               redirects, 0, &message);
+
+                        if (run.process.Pid == llvm::sys::ProcessInfo::InvalidPid) {
+                                llvm::errs() << "region-tidy: cannot run " << self << ": "
+                                             << message << "\n";
+                                result = 1;
+                                continue;
+                        }
+
+                        run.running = true;
+                        running++;
                         continue;
                 }
 
-                std::optional<llvm::StringRef> redirects[] = {
-                        std::nullopt, run.out.str(), run.err.str()};
-                std::string message;
-                run.process = llvm::sys::ExecuteNoWait(self, args, std::nullopt,
-                                                       redirects, 0, &message);
+                bool ended = false;
 
-                if (run.process.Pid == llvm::sys::ProcessInfo::InvalidPid) {
-                        llvm::errs() << "region-tidy: cannot run " << self << ": "
-                                     << message << "\n";
-                        result = 1;
+                for (Run &run : runs) {
+                        if (!run.running) {
+                                continue;
+                        }
+
+                        llvm::sys::ProcessInfo done =
+                                llvm::sys::Wait(run.process, 0, nullptr, nullptr, true);
+
+                        if (done.Pid == 0) {
+                                continue;
+                        }
+
+                        run.running = false;
+                        running--;
+                        ended = true;
+
+                        int code = done.ReturnCode > 0 ? done.ReturnCode
+                                   : done.ReturnCode < 0 ? 1
+                                                         : 0;
+
+                        if (!run.code.empty()) {
+                                std::error_code ec;
+                                llvm::raw_fd_ostream file(run.code, ec);
+
+                                file << code;
+                        } else if (code != 0 && result == 0) {
+                                result = code;
+                        }
                 }
+
+                if (!ended) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                }
+        }
+
+        // What to print: this run's files, or all a reports directory holds.
+        std::vector<std::string> outs;
+        std::vector<std::string> errs;
+
+        if (reports.empty()) {
+                for (const Run &run : runs) {
+                        outs.push_back(run.out);
+                        errs.push_back(run.err);
+                }
+        } else {
+                std::error_code ec;
+
+                for (llvm::sys::fs::directory_iterator it(reports, ec), end;
+                     it != end && !ec; it.increment(ec)) {
+                        llvm::StringRef path(it->path());
+
+                        if (path.ends_with(".out")) {
+                                outs.push_back(path.str());
+                        } else if (path.ends_with(".err")) {
+                                errs.push_back(path.str());
+                        } else if (path.ends_with(".code")) {
+                                auto text = llvm::MemoryBuffer::getFile(path);
+                                int code = 0;
+
+                                if (text && !(*text)->getBuffer().trim().getAsInteger(10, code) &&
+                                    code != 0 && result == 0) {
+                                        result = code;
+                                }
+                        }
+                }
+
+                std::sort(outs.begin(), outs.end());
+                std::sort(errs.begin(), errs.end());
         }
 
         // A diagnostic runs from its warning or error line to the next one.
         std::set<std::string> printed;
 
-        for (Run &run : runs) {
-                if (run.process.Pid == llvm::sys::ProcessInfo::InvalidPid) {
-                        continue;
-                }
-
-                int code = llvm::sys::Wait(run.process, std::nullopt).ReturnCode;
-
-                if (code != 0 && result == 0) {
-                        result = code > 0 ? code : 1;
-                }
-
-                if (auto text = llvm::MemoryBuffer::getFile(run.out)) {
+        for (const std::string &out : outs) {
+                if (auto text = llvm::MemoryBuffer::getFile(out)) {
                         llvm::StringRef rest = (*text)->getBuffer();
                         std::string block;
 
@@ -165,13 +270,19 @@ static int parallel(int argc, const char **argv, unsigned jobs)
                                 llvm::outs() << block;
                         }
                 }
+        }
 
-                if (auto text = llvm::MemoryBuffer::getFile(run.err)) {
+        for (const std::string &err : errs) {
+                if (auto text = llvm::MemoryBuffer::getFile(err)) {
                         llvm::errs() << (*text)->getBuffer();
                 }
+        }
 
-                (void)llvm::sys::fs::remove(run.out);
-                (void)llvm::sys::fs::remove(run.err);
+        if (reports.empty()) {
+                for (const Run &run : runs) {
+                        (void)llvm::sys::fs::remove(run.out);
+                        (void)llvm::sys::fs::remove(run.err);
+                }
         }
 
         return result;
