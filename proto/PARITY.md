@@ -20,7 +20,7 @@ Recent, Exit and Help are the main window's. Progress shows in the status bar, n
 - [~] Load progress: titled with the app name, core's message, pulses when the total is 0 (profilergui.cpp:330-343) — in the status bar
 - [~] Log: errors pop up in GUI mode; stderr on a command-line run (profilergui.cpp:554-558) — the core's errors go to the Log page, never pop up; /r and /a also write to the console
 - [~] Info messages dropped during a GUI capture, kept for a command-line one (profilergui.cpp:104, 210) — always kept, in the Log page
-- [ ] `SLEEPY_SILENT_CRASH` suppresses crash dialogs, else a crash handler (release) (profilergui.cpp:427-434)
+- [~] `SLEEPY_SILENT_CRASH` suppresses crash dialogs, else a crash handler (release) (profilergui.cpp:427-434) — in every build; the crash handler was MSVC's only (`cbStartup`), so none
 - [~] Appearance Light/Dark/System applied at startup; a change in Options takes a restart (profilergui.cpp:453-466) — applies at once
 - [x] The locale is left alone (profilergui.cpp:167-179)
 

@@ -392,6 +392,8 @@ static Err create_ui(int autorun)
 
 int main(void)
 {
+    if (GetEnvironmentVariableW(L"SLEEPY_SILENT_CRASH", NULL, 0))   // as wx: no crash or error boxes, for scripts
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     bool console = out_init();   // the console or pipe the program was started from, if any
 
     int argc;

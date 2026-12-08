@@ -620,6 +620,8 @@ DWORD WINAPI autopilot(void *arg)
         Sleep(10);
     Sleep(500);
     sync_ui();
+    if (GetEnvironmentVariableW(L"SLEEPY_SILENT_CRASH", NULL, 0))
+        check((GetErrorMode() & SEM_NOGPFAULTERRORBOX) != 0, "SLEEPY_SILENT_CRASH turns the crash boxes off");
 
     if (g_profile_only) {
         profile_autotest();
