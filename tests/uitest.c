@@ -524,7 +524,7 @@ static void test_dispatch(void)
     r_new = (Rec){ .name = STR(L"new"), .want = { box, MSG_PING, MSG_PING, 0 } };
     r_cmd = (Rec){ .name = STR(L"command"), .want = { box, WM_COMMAND, WM_COMMAND, 7 } };
     r_close = (Rec){ .name = STR(L"close"), .want = { box, WM_CLOSE, WM_CLOSE, 0 } };
-    r_user = (Rec){ .name = STR(L"user"), .want = { box, WM_USER + 1, WM_USER + 1, 0 } };   // warned: it never gets one
+    r_user = (Rec){ .name = STR(L"user"), .want = { box, WM_USER + 1, WM_USER + 1, 0 } };
     r_ping = (Rec){ .name = STR(L"ping"), .want = { box, MSG_PING2, MSG_PING2, 0 } };
     r_many = (Rec){ .name = STR(L"many"), .want = { box, WM_COMMAND, WM_COMMAND, 8 } };
     r_timer = (Rec){ .name = STR(L"timer"), .want = { box, WM_TIMER, WM_TIMER, 5 } };
@@ -554,9 +554,10 @@ static void test_dispatch(void)
     check(IsWindow(box) && r_close.n == 1, STR(L"a sent WM_CLOSE goes to the fiber without the default: the window stays"));
 
     SendMessageW(box, WM_USER + 1, 0, 0);
+    check(r_user.n == 0 && box_common == 1, STR(L"another sent message never reaches a fiber: common() gets it"));
     PostMessageW(box, WM_USER + 1, 0, 0);
     pump(20);
-    check(r_user.n == 0 && box_common == 2, STR(L"other messages, sent or posted, never reach a fiber: common() gets them"));
+    check(r_user.n == 1 && box_common == 1, STR(L"a posted one does, whatever its kind"));
 
     PostMessageW(box, MSG_MODAL, 0, 0);
     pump(50);
@@ -777,6 +778,7 @@ static void test_send_hook(void)
 int main(void)
 {
     out_init();
+    test_send_hook();   // before fibers_init installs the dispatcher's own hook
     INITCOMMONCONTROLSEX icc = { sizeof icc, ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES };
     InitCommonControlsEx(&icc);
     if (FAILED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED)) || !ConvertThreadToFiber(NULL) ||
@@ -814,7 +816,6 @@ int main(void)
     test_diff();
     test_scopes();
     test_dispatch();
-    test_send_hook();
 
     fibers_shutdown();
     check(pane_unwound, STR(L"shutdown cancels the root: the pane's fiber returns through its cleanups"));

@@ -37,12 +37,29 @@ static DEQUE(Msg) deferred;
 static HWND kicker;
 static bool kicked;
 
+// Windows does not say whether a message was sent or posted. A WH_GETMESSAGE hook notes each
+// message a loop (ours, a dialog's, a menu's) takes from the queue; the window procedure that then
+// gets exactly that message, first, has a posted one, and anything else was sent. A hook of this
+// kind leaves SendMessage on user32's fast path (uitest's test_send_hook measures it).
+static HHOOK getmsg_hook;
+static MSG taken;
+static bool taken_fresh;
+
 static struct { int delivered, deferred, common, fallback, dropped; } stats;
 int verbose;
 int quit;
 volatile LONG g_synthetic;
 
 static LRESULT CALLBACK kick_proc(HWND h, UINT m, WPARAM w, LPARAM l);
+
+static LRESULT CALLBACK on_getmsg(int code, WPARAM wp, LPARAM lp)
+{
+    if (code == HC_ACTION && wp == PM_REMOVE) {
+        taken = *(MSG *)lp;
+        taken_fresh = true;
+    }
+    return CallNextHookEx(NULL, code, wp, lp);
+}
 
 Err fibers_init(void)
 {
@@ -61,7 +78,10 @@ Err fibers_init(void)
     if (!RegisterClassW(&wc))
         return ERR_WIN32;
     kicker = CreateWindowExW(0, wc.lpszClassName, NULL, 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, wc.hInstance, NULL);
-    return kicker ? OK : ERR_WIN32;
+    if (!kicker)
+        return ERR_WIN32;
+    getmsg_hook = SetWindowsHookExW(WH_GETMESSAGE, on_getmsg, NULL, GetCurrentThreadId());
+    return getmsg_hook ? OK : ERR_WIN32;
 }
 
 bool fibers_pending(void)
@@ -139,14 +159,6 @@ static bool timer_pending(WPARAM id)
     return false;
 }
 
-// Posted: by the system, by us, or sent from another thread, which is handled in a message loop
-// too. Only while one of these is dispatched is the dispatcher at the top of a loop.
-static bool posted_kind(UINT msg)
-{
-    return (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || (msg >= WM_MOUSEMOVE && msg <= WM_MBUTTONDBLCLK) ||
-           msg == WM_TIMER || (msg >= WM_APP && msg <= 0xBFFF);
-}
-
 // Sent, but by value and with nothing to answer: answered 0, without the default processing,
 // and queued.
 static bool queued_kind(UINT msg)
@@ -154,15 +166,16 @@ static bool queued_kind(UINT msg)
     return msg == WM_COMMAND || msg == WM_CLOSE || msg == WM_CAPTURECHANGED;
 }
 
-static LRESULT dispatch(Msg *m)
+// posted: a message loop dispatched m, so this is the top of a loop. A message a fiber takes is
+// answered 0, without the default processing.
+static LRESULT dispatch(Msg *m, bool posted)
 {
-    bool posted = posted_kind(m->msg);
     Fiber *f = posted || queued_kind(m->msg) ? target(m) : NULL;
     // A fiber that is running here is in a modal loop (a dialog, a menu): the others wait for it.
     if (f && posted && f->state == F_WAITING && !running) {
         stats.delivered++;
         run_fiber(f, m);
-        return DefWindowProcW(m->hwnd, m->msg, m->wp, m->lp);
+        return 0;
     }
     if (f && !(m->msg == WM_TIMER && timer_pending(m->wp))) {   // a timer once is enough
         if (deferred.count == MAX_DEFERRED || deque_push_back(&deferred, *m) != OK) {
@@ -280,9 +293,12 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     if (g_synthetic && (m == WM_PARENTNOTIFY ||
                         (m >= WM_MOUSEFIRST && m <= WM_MOUSELAST && !(w & MK_AUTOPILOT))))
         return DefWindowProcW(h, m, w, l);
+    bool posted = taken_fresh && taken.hwnd == h && taken.message == m && taken.wParam == w && taken.lParam == l;
+    if (posted)
+        taken_fresh = false;
     Msg msg = { h, m, w, l, 0, 0 };
-    LRESULT r = dispatch(&msg);
-    if (posted_kind(m))
+    LRESULT r = dispatch(&msg, posted);
+    if (posted)
         start_pending();
     return r;
 }
@@ -373,10 +389,6 @@ Err scope_close(Scope *s)
 
 Msg *ui_wait(Wants wants)
 {
-    for (int i = 0; i < wants.n; i++)
-        for (UINT k = wants.items[i].lo; k <= wants.items[i].hi; k++)
-            if (!posted_kind(k) && !queued_kind(k))
-                out_printf("-- fiber %.*ls waits for 0x%x, which no fiber gets: it goes to common()", STR_ARG(running->name), k);
     if (running->cancelled)
         return NULL;
     Msg *m = suspend(wants);
@@ -400,6 +412,7 @@ void fibers_shutdown(void)
         DeleteFiber(LIST_ENTRY(it, Fiber, link)->handle);
     list_init(&live);
     DestroyWindow(kicker);
+    UnhookWindowsHookEx(getmsg_hook);
     arena_release(&fiber_arena);
     arena_release(&queue_arena);
 }

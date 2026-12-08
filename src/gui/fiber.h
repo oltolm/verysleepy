@@ -22,12 +22,13 @@
 //
 // Which messages reach a fiber. A fiber runs only at the top of a message loop, never inside a
 // SendMessage, so nothing it does re-enters a window procedure that is half way through:
-//   - posted ones (input, WM_TIMER, WM_APP and up): to the newest fiber waiting for one, while
-//     the message is dispatched; queued while a fiber is busy (in a modal loop).
-//   - WM_COMMAND, WM_CLOSE, WM_CAPTURECHANGED: sent, but by value and with nothing to answer.
-//     They are answered 0 at once, without the default processing, and queued.
-//   - all others (notifications, painting, sizing, WM_DPICHANGED, ...): never. common() answers
-//     them from state, and posts a message of its own when a fiber has to act on one.
+//   - posted ones: to the newest fiber waiting for one, while the message is dispatched; queued
+//     while a fiber is busy (in a modal loop). A hook tells posted from sent (fiber.c).
+//   - sent WM_COMMAND, WM_CLOSE, WM_CAPTURECHANGED: by value and with nothing to answer. They are
+//     answered 0 at once and queued.
+//   - other sent ones (notifications, painting, sizing, WM_DPICHANGED, ...): never. common()
+//     answers them from state, and posts a message of its own when a fiber has to act on one.
+// A message a fiber takes is answered 0, without the default processing.
 // When several fibers want a message, the newest (the last spawned) gets it.
 // While a fiber is in a modal loop (a file dialog, a context menu) no other fiber runs, and none
 // starts: the queue goes to the fibers in order once the loop ends; what no fiber wants by then
