@@ -1,0 +1,7 @@
+# build.sh and deps.sh output, and what --auto writes
+deps/
+*.o
+*.res
+*.exe
+*.log
+shot-*

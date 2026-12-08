@@ -1,0 +1,170 @@
+// Dark mode: brushes, the painted tab strip, list header text, WM_CTLCOLOR* answers, theme switching.
+#include "theme.h"
+#include "menu.h"
+#include "source.h"
+
+HBRUSH g_br_main, g_br_edit, g_br_border, g_br_accent, g_br_hot;
+
+// Hot tab per tab control, -1 for none; passed to tab_proc as its dwRefData.
+static int tab_hot[2] = { -1, -1 };
+
+int theme_system_dark(void)
+{
+    DWORD light = 1, size = sizeof light;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                     L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &light, &size) != ERROR_SUCCESS)
+        return 0;
+    return light == 0;
+}
+
+// Dark tab strip: the native control, painted by us into a memory bitmap.
+LRESULT CALLBACK tab_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR ref)
+{
+    if (!g_dark)
+        return DefSubclassProc(h, m, w, l);
+    int *hot = (int *)ref;
+    switch (m) {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_MOUSEMOVE: {
+        TCHITTESTINFO ht = { { GET_X_LPARAM(l), GET_Y_LPARAM(l) }, 0 };
+        int i = TabCtrl_HitTest(h, &ht);        if (i != *hot) {
+            *hot = i;
+            InvalidateRect(h, NULL, FALSE);
+        }
+        TRACKMOUSEEVENT te = { sizeof te, TME_LEAVE, h, 0 };
+        TrackMouseEvent(&te);
+        return DefSubclassProc(h, m, w, l);
+    }
+    case WM_MOUSELEAVE:
+        // --auto fakes the mouse position, so the real "left" is not meaningful.
+        if (*hot != -1 && !g_synthetic) {
+            *hot = -1;
+            InvalidateRect(h, NULL, FALSE);
+        }
+        return DefSubclassProc(h, m, w, l);
+    case WM_PAINT:
+    case WM_PRINTCLIENT:
+        break;
+    default:
+        return DefSubclassProc(h, m, w, l);
+    }
+    Paint paint DEFER(defer_end_paint) = {};
+    HDC target = (HDC)w;
+    if (m == WM_PAINT) {
+        paint.hwnd = h;
+        target = BeginPaint(h, &paint.ps);
+    }
+    RECT rc;
+    GetClientRect(h, &rc);
+    // Falls back to painting straight onto the target when the bitmap cannot be made.
+    HDC mem DEFER(defer_delete_dc) = CreateCompatibleDC(target);
+    HBITMAP bmp DEFER(defer_delete_bitmap) = mem ? CreateCompatibleBitmap(target, rc.right, rc.bottom) : NULL;
+    Selected sel_bmp DEFER(defer_deselect) = { mem, bmp ? SelectObject(mem, bmp) : NULL };
+    HDC dc = bmp ? mem : target;
+    FillRect(dc, &rc, g_br_main);
+    Selected sel_font DEFER(defer_deselect) = { dc, SelectObject(dc, (HFONT)SendMessageW(h, WM_GETFONT, 0, 0)) };
+    SetBkMode(dc, TRANSPARENT);
+    int sel = TabCtrl_GetCurSel(h);
+    for (int i = 0, n = TabCtrl_GetItemCount(h); i < n; i++) {
+        RECT r;
+        wchar_t text[64];
+        TCITEMW it = { .mask = TCIF_TEXT, .pszText = text, .cchTextMax = COUNTOF(text) };
+        if (!TabCtrl_GetItemRect(h, i, &r) || !TabCtrl_GetItem(h, i, &it))
+            continue;
+        r.top = 0;
+        r.bottom = rc.bottom - 1;
+        RECT edge = { r.right - 1, 0, r.right, r.bottom };
+        FillRect(dc, &edge, g_br_border);
+        if (i == sel) {
+            FillRect(dc, &r, g_br_edit);
+            RECT top = { r.left, 0, r.right, S(2) };
+            FillRect(dc, &top, g_br_accent);
+        } else if (i == *hot) {
+            FillRect(dc, &r, g_br_hot);
+        }
+        SetTextColor(dc, i == sel ? CLR_TAB_ON : CLR_TAB_OFF);
+        DrawTextW(dc, text, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    RECT line = { 0, rc.bottom - 1, rc.right, rc.bottom };
+    FillRect(dc, &line, g_br_border);
+    if (bmp)
+        BitBlt(target, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
+    return 0;
+}
+
+// Light header text on the dark list view.
+LRESULT CALLBACK list_proc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR)
+{
+    NMCUSTOMDRAW *cd = (NMCUSTOMDRAW *)l;
+    if (g_dark && m == WM_NOTIFY && cd->hdr.code == NM_CUSTOMDRAW && cd->hdr.hwndFrom == ListView_GetHeader(h)) {
+        if (cd->dwDrawStage == CDDS_PREPAINT)
+            return CDRF_NOTIFYITEMDRAW;
+        if (cd->dwDrawStage == CDDS_ITEMPREPAINT) {
+            SetTextColor(cd->hdc, CLR_FG);
+            return CDRF_DODEFAULT;
+        }
+    }
+    return DefSubclassProc(h, m, w, l);
+}
+
+int theme_ctlcolor(Msg *m)
+{
+    if (!g_dark)
+        return 0;
+    SetTextColor((HDC)m->wp, CLR_FG);
+    SetBkColor((HDC)m->wp, m->msg == WM_CTLCOLORBTN && m->hwnd == g_main ? CLR_MAIN : CLR_EDIT);
+    ui_reply(m, (LRESULT)(m->msg == WM_CTLCOLORBTN && m->hwnd == g_main ? g_br_main : g_br_edit));
+    return 1;
+}
+
+// Never waits, so it can run from common().
+Err theme_apply(int dark)
+{
+    g_dark = dark;
+    tab_hot[0] = tab_hot[1] = -1;
+    BOOL on = dark;
+    HWND dlg = g_dialog;
+    const wchar_t *ctl = dark ? L"DarkMode_Explorer" : NULL;
+
+    DwmSetWindowAttribute(g_main, DWMWA_USE_IMMERSIVE_DARK_MODE, &on, sizeof on);
+    menu_theme(dark);
+    SetClassLongPtrW(g_main, GCLP_HBRBACKGROUND, (LONG_PTR)(dark ? g_br_main : (HBRUSH)(COLOR_BTNFACE + 1)));
+    SetClassLongPtrW(g_overlay, GCLP_HBRBACKGROUND, (LONG_PTR)(dark ? g_br_accent : GetSysColorBrush(COLOR_HIGHLIGHT)));
+    SetWindowTheme(g_start, ctl, NULL);
+    SetWindowTheme(g_about, ctl, NULL);
+    for (int i = 0; i < 2; i++)
+        if (!SetWindowSubclass(g_tabs[i], tab_proc, 1, (DWORD_PTR)&tab_hot[i]))
+            return ERR_WIN32;
+
+    for (int i = 0; i < 2; i++) {
+        HWND lv = pages[i].hwnd;
+        SetWindowTheme(lv, ctl, NULL);
+        SetWindowTheme(ListView_GetHeader(lv), dark ? L"DarkMode_ItemsView" : NULL, NULL);
+        ListView_SetBkColor(lv, dark ? CLR_EDIT : GetSysColor(COLOR_WINDOW));
+        ListView_SetTextBkColor(lv, dark ? CLR_EDIT : GetSysColor(COLOR_WINDOW));
+        ListView_SetTextColor(lv, dark ? CLR_FG : GetSysColor(COLOR_WINDOWTEXT));
+        if (!SetWindowSubclass(lv, list_proc, 1, 0))
+            return ERR_WIN32;
+    }
+    SetWindowTheme(pages[2].hwnd, ctl, NULL);
+    source_theme(dark);
+
+    // The dark views have no client edge.
+    for (int i = 0; i < NPAGES; i++) {
+        LONG_PTR ex = GetWindowLongPtrW(pages[i].hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(pages[i].hwnd, GWL_EXSTYLE, dark ? ex & ~WS_EX_CLIENTEDGE : ex | WS_EX_CLIENTEDGE);
+        if (!SetWindowPos(pages[i].hwnd, NULL, 0, 0, 0, 0,
+                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED))
+            return ERR_WIN32;
+    }
+
+    if (dlg) {
+        DwmSetWindowAttribute(dlg, DWMWA_USE_IMMERSIVE_DARK_MODE, &on, sizeof on);
+        SetClassLongPtrW(dlg, GCLP_HBRBACKGROUND, (LONG_PTR)(dark ? g_br_edit : (HBRUSH)(COLOR_BTNFACE + 1)));
+        SetWindowTheme(GetDlgItem(dlg, IDOK), ctl, NULL);
+        RedrawWindow(dlg, NULL, NULL, RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
+    }
+    RedrawWindow(g_main, NULL, NULL, RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
+    return OK;
+}
