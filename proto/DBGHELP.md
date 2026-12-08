@@ -67,8 +67,12 @@ The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is un
    debugnames, gnu_index, dsc, macro5) or the few functions used (seekr, debuglink). Dead functions
    in the remaining files, and declarations in `libdwarf.h`, stay for stage 5. Sources 61k -> 32k
    lines, headers 26k -> 21k. dwarfstack keeps `dwstModuleOpen/Close` and `dwstOfModuleW`.
-3. **mgwhelp in C**: the process and module lists and the lookup cache in arenas; the 111
-   exports unchanged.
+3. **mgwhelp in C** (done): the process and module lists and the lookup cache in arenas; the 111
+   exports unchanged. Processes come from a pool, each with an arena for its modules (a pool) and
+   one for the last lookup's frames; conversions, demangling (`cplus_demangle_v3_callback`) and the
+   narrow functions' wide calls use a scratch arena, and the file name a line function returns
+   lives in an arena reset by the next line call, as the static strings did. A PE object for
+   libdwarf lives in its own arena. `outdbg.h` and `paths.h` went; mgwhelp links `sleepybase`.
 4. **dwarfstack in C with arenas.**
 5. **libdwarf on arenas/pools**: its allocator first (per `Dwarf_Debug`), then the conventions as
    far as they pay.

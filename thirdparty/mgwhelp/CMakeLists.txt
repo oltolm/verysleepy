@@ -6,9 +6,6 @@ set(libdwarf "${CMAKE_CURRENT_SOURCE_DIR}/../libdwarf")
 set(dwarfstack "${CMAKE_CURRENT_SOURCE_DIR}/../dwarfstack")
 set(libiberty "${CMAKE_CURRENT_SOURCE_DIR}/../libiberty")
 
-# The libraries are built as Dr. MinGW builds them: without its options for mgwhelp below.
-add_compile_options(-w)
-
 add_library(dwarf STATIC
   ${libdwarf}/dwarf_abbrev.c
   ${libdwarf}/dwarf_alloc.c
@@ -52,6 +49,7 @@ add_library(dwarf STATIC
 )
 target_include_directories(dwarf PUBLIC ${libdwarf})
 target_compile_definitions(dwarf PUBLIC LIBDWARF_BUILD LIBDWARF_STATIC)
+target_compile_options(dwarf PRIVATE -w)
 # zlib's uncompress() for .zdebug_* sections.
 target_link_libraries(dwarf PRIVATE miniz)
 
@@ -62,10 +60,12 @@ add_library(dwarfstack STATIC
 target_compile_definitions(dwarfstack PRIVATE DW_TSHASHTYPE=uintptr_t "UNUSEDARG=__attribute__((unused))"
   PUBLIC DWST_STATIC)
 target_include_directories(dwarfstack PRIVATE ${dwarfstack}/mgwhelp PUBLIC ${dwarfstack}/include)
+target_compile_options(dwarfstack PRIVATE -w)
 target_link_libraries(dwarfstack PRIVATE dwarf)
 
 add_library(libiberty STATIC ${libiberty}/cp-demangle.c)
 target_compile_definitions(libiberty PRIVATE HAVE_STDLIB_H HAVE_STRING_H)
+target_compile_options(libiberty PRIVATE -w)
 target_include_directories(libiberty PUBLIC ${libiberty})
 
 # The forwarded half: an import library naming dbghelpms.dll rather than dbghelp.dll, as a
@@ -81,22 +81,19 @@ add_custom_command(
 )
 add_custom_target(dbghelpms_implib DEPENDS ${dbghelpms_implib})
 
-add_library(mgwhelp SHARED mgwhelp64.def dwarf_find.cpp dwarf_pe.cpp mgwhelp.cpp version.rc)
+add_library(mgwhelp SHARED mgwhelp64.def dwarf_find.c dwarf_pe.c mgwhelp.c version.rc)
 add_dependencies(mgwhelp dbghelpms_implib)
-target_compile_features(mgwhelp PRIVATE cxx_std_17)
+set_target_properties(mgwhelp PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF PREFIX "")
 target_compile_definitions(mgwhelp PRIVATE
   UNICODE
   WIN32_LEAN_AND_MEAN
   _WIN32_WINNT=0x0601
   WINVER=0x0601
   PSAPI_VERSION=2
-  __USE_MINGW_ANSI_STDIO=0
-  HAVE_WIN64=1
   PACKAGE_VERSION_MAJOR=0
   PACKAGE_VERSION_MINOR=9
   PACKAGE_VERSION_PATCH=13
 )
-target_compile_options(mgwhelp PRIVATE -fno-strict-aliasing -fstack-protector-all)
-set_target_properties(mgwhelp PROPERTIES PREFIX "")
-target_link_options(mgwhelp PRIVATE -static -static-libgcc -static-libstdc++)
-target_link_libraries(mgwhelp PRIVATE dwarf libiberty ${dbghelpms_implib} dwarfstack)
+target_compile_options(mgwhelp PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
+target_link_options(mgwhelp PRIVATE -static -static-libgcc)
+target_link_libraries(mgwhelp PRIVATE sleepybase dwarf libiberty ${dbghelpms_implib} dwarfstack)

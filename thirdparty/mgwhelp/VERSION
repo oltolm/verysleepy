@@ -1,2 +1,2 @@
 mgwhelp from Dr. MinGW 0.9.13: oltolm/drmingw e09910e (2026-11-30), src/mgwhelp without the 32-bit .def files,
-and outdbg.h, paths.h and version.h from src/common.
+and version.h from src/common. Rewritten in C on src/base since.

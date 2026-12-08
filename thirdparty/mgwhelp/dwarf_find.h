@@ -16,37 +16,31 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-
 #pragma once
 
-#include "dwarfstack.h"
 #include <windows.h>
-#include <string>
-#include <vector>
-
-#include <stdbool.h>
 
 #include <dwarf.h>
 #include <libdwarf.h>
+#include <dwarfstack.h>
 
+#include "base.h"
 
-struct dwarf_frame_info {
-    std::string functionname;
-    Dwarf_Addr function_addr = 0;
-    DWORD64 offset_addr = 0;
+typedef struct DwarfFrame {
+    const char *function;   // UTF-8, terminated; empty when unknown
+    Dwarf_Addr function_addr;
+    DWORD64 offset_addr;
 
-    std::wstring filename;
-    unsigned int line = 0;
-    Dwarf_Addr line_addr = 0;
-    DWORD64 line_offset_addr = 0;
-};
+    const wchar_t *file;    // terminated; empty when unknown
+    unsigned line;
+    Dwarf_Addr line_addr;
+    DWORD64 line_offset_addr;
+} DwarfFrame;
 
-/*
- * Find all frames for an address: the innermost inlined function first, and
- * the function that physically contains the address last.  Callers of inlined
- * functions report the line of the call site.
- *
- * Returns an empty vector if the address has no DWARF information.
- */
-std::vector<dwarf_frame_info>
-dwarf_find_frames(dwst_module *module, const wchar_t *name, Dwarf_Addr image_base, Dwarf_Addr addr);
+typedef ARRAY(DwarfFrame) DwarfFrames;
+
+// All frames of an address, appended to frames with their strings in its arena: the innermost
+// inlined function first, the function that physically contains the address last. Callers of
+// inlined functions report the line of the call site. None when the address has no DWARF.
+[[nodiscard]] Err dwarf_find_frames(dwst_module *module, const wchar_t *name, Dwarf_Addr image_base,
+    Dwarf_Addr addr, DwarfFrames *frames);
