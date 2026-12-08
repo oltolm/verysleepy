@@ -97,7 +97,7 @@ endif()
 
 # The facts in a directory's .given files that changed from another's, by the check that reads
 # them and the name of the function they are about, `regions.name` or `stale.name`: each line is
-# `kind<TAB>name...`, G and E the regions check's, M, W, R and O regions-stale's.
+# `kind<TAB>name...`, G and E the regions check's, the others regions-stale's.
 function(changed_facts before after out)
   foreach(side before after)
     file(GLOB learned "${${side}}/*.given")
