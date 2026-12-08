@@ -33,7 +33,6 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.  */
 #include <config.h>
 
 #include <stdio.h>  /* printf() */
-#include <stdlib.h> /* free() malloc() */
 #include <string.h> /* memcpy() memset() strcmp() strdup() strlen() */
 #ifdef HAVE_STDINT_H
 #include <stdint.h> /* uintptr_t */

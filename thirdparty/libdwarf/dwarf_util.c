@@ -32,7 +32,6 @@
 #include <config.h>
 
 #include <stddef.h> /* NULL size_t */
-#include <stdlib.h> /* free() */
 #include <string.h> /* memset() strlen() */
 #include <stdio.h> /*  for debugging */
 
@@ -659,7 +658,7 @@ _dwarf_get_abbrev_for_code(Dwarf_CU_Context context,
         hash_table_base->tb_total_abbrev_count= 0;
         hash_table_base->tb_entries =
             (Dwarf_Abbrev_List *)
-            calloc(hash_table_base->tb_table_entry_count,
+            _dwarf_calloc(dbg, hash_table_base->tb_table_entry_count,
                 sizeof(Dwarf_Abbrev_List));
         if (!hash_table_base->tb_entries) {
             *highest_known_code =
@@ -670,7 +669,7 @@ _dwarf_get_abbrev_for_code(Dwarf_CU_Context context,
         (hash_table_base->tb_table_entry_count * HT_MULTIPLE)) {
         struct Dwarf_Hash_Table_s * newht = 0;
 
-        newht = (Dwarf_Hash_Table) calloc(1,
+        newht = (Dwarf_Hash_Table) _dwarf_calloc(dbg, 1,
             sizeof(struct Dwarf_Hash_Table_s));
         if (!newht) {
             _dwarf_error_string(dbg, error, DW_DLE_ALLOC_FAIL,
@@ -690,10 +689,10 @@ _dwarf_get_abbrev_for_code(Dwarf_CU_Context context,
         newht->tb_total_abbrev_count = 0;
         newht->tb_entries =
             (Dwarf_Abbrev_List *)
-            calloc(newht->tb_table_entry_count,
+            _dwarf_calloc(dbg, newht->tb_table_entry_count,
                 sizeof(Dwarf_Abbrev_List));
         if (!newht->tb_entries) {
-            free(newht);
+            _dwarf_free(dbg, newht);
             *highest_known_code =
                 context->cc_highest_known_code;
             return DW_DLV_NO_ENTRY;
@@ -701,11 +700,11 @@ _dwarf_get_abbrev_for_code(Dwarf_CU_Context context,
         /*  Copy the existing entries to the new table,
             rehashing each.  */
         copy_abbrev_table_to_new_table(hash_table_base, newht);
-        _dwarf_free_abbrev_hash_table_contents(hash_table_base,
+        _dwarf_free_abbrev_hash_table_contents(dbg, hash_table_base,
             TRUE /* keep abbrev content */);
         /*  Now overwrite the existing table pointer
             the new, newly valid, pointer. */
-        free(context->cc_abbrev_hash_table);
+        _dwarf_free(dbg, context->cc_abbrev_hash_table);
         context->cc_abbrev_hash_table = newht;
         hash_table_base = context->cc_abbrev_hash_table;
     } /* Else is ok as is */
@@ -807,7 +806,7 @@ _dwarf_get_abbrev_for_code(Dwarf_CU_Context context,
             return DW_DLV_ERROR;
         }
         inner_list_entry = (Dwarf_Abbrev_List)
-            calloc(1,sizeof(struct Dwarf_Abbrev_List_s));
+            _dwarf_calloc(dbg, 1,sizeof(struct Dwarf_Abbrev_List_s));
         if (!inner_list_entry) {
             _dwarf_error_string(dbg, error, DW_DLE_ALLOC_FAIL,
                 "DW_DLE_ALLOC_FAIL: Allocating an "
@@ -1123,7 +1122,8 @@ _dwarf_load_debug_types(Dwarf_Debug dbg, Dwarf_Error * error)
     return res;
 }
 void
-_dwarf_free_abbrev_hash_table_contents(Dwarf_Hash_Table hash_table,
+_dwarf_free_abbrev_hash_table_contents(Dwarf_Debug dbg,
+    Dwarf_Hash_Table hash_table,
     Dwarf_Bool keep_abbrev_list)
 {
     /*  A Hash Table is an array with tb_table_entry_count
@@ -1150,22 +1150,22 @@ _dwarf_free_abbrev_hash_table_contents(Dwarf_Hash_Table hash_table,
                 continue;
             }
             for (; abbrev; abbrev = nextabbrev) {
-                free(abbrev->abl_attr);
+                _dwarf_free(dbg, abbrev->abl_attr);
                 abbrev->abl_attr = 0;
-                free(abbrev->abl_form);
+                _dwarf_free(dbg, abbrev->abl_form);
                 abbrev->abl_form = 0;
-                free(abbrev->abl_implicit_const);
+                _dwarf_free(dbg, abbrev->abl_implicit_const);
                 abbrev->abl_implicit_const = 0;
                 nextabbrev = abbrev->abl_next;
                 abbrev->abl_next = 0;
                 /*  dealloc single list entry */
-                free(abbrev);
+                _dwarf_free(dbg, abbrev);
                 abbrev = 0;
             }
         }
     }
     /* Frees all the pointers at once: an array. */
-    free(hash_table->tb_entries);
+    _dwarf_free(dbg, hash_table->tb_entries);
     hash_table->tb_entries = 0;
 }
 

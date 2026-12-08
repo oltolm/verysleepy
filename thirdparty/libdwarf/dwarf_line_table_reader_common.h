@@ -440,22 +440,17 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
         Dwarf_Unsigned directories_count = 0;
         Dwarf_Unsigned directories_malloc = 5;
         line_context->lc_include_directories =
-            malloc(sizeof(Dwarf_Small *) * directories_malloc);
+            _dwarf_calloc(dbg, directories_malloc, sizeof(Dwarf_Small *));
         if (line_context->lc_include_directories == NULL) {
             _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
             return DW_DLV_ERROR;
         }
-        memset(line_context->lc_include_directories, 0,
-            sizeof(Dwarf_Small *) * directories_malloc);
 
         while ((*(char *) line_ptr) != '\0') {
             if (directories_count >= directories_malloc) {
                 Dwarf_Unsigned expand = 2 * directories_malloc;
-                Dwarf_Unsigned bytesalloc =
-                    sizeof(Dwarf_Small *) * expand;
                 Dwarf_Small **newdirs =
-                    realloc(line_context->lc_include_directories,
-                        bytesalloc);
+                    _dwarf_calloc(dbg, expand, sizeof(Dwarf_Small *));
 
                 if (!newdirs) {
                     _dwarf_error_string(dbg, err, DW_DLE_ALLOC_FAIL,
@@ -464,9 +459,9 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         " in a line table");
                     return DW_DLV_ERROR;
                 }
-                /* Doubled size, zero out second half. */
-                memset(newdirs + directories_malloc, 0,
+                memcpy(newdirs, line_context->lc_include_directories,
                     sizeof(Dwarf_Small *) * directories_malloc);
+                _dwarf_free(dbg, line_context->lc_include_directories);
                 directories_malloc = expand;
                 line_context->lc_include_directories = newdirs;
             }
@@ -516,7 +511,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             Dwarf_File_Entry currfile  = 0;
 
             currfile = (Dwarf_File_Entry)
-                malloc(sizeof(struct Dwarf_File_Entry_s));
+                _dwarf_calloc(dbg, 1, sizeof(struct Dwarf_File_Entry_s));
             if (currfile == NULL) {
                 _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
                 return DW_DLV_ERROR;
@@ -665,9 +660,9 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             directory_format_count;
         line_ptr = line_ptr + sizeof(Dwarf_Small);
         if (directory_format_count > 0) {
-            format_values = malloc(
-                sizeof(struct Dwarf_Unsigned_Pair_s) *
-                directory_format_count);
+            format_values = _dwarf_calloc(dbg,
+                directory_format_count,
+                sizeof(struct Dwarf_Unsigned_Pair_s));
             if (format_values == NULL) {
                 _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
                 return DW_DLV_ERROR;
@@ -677,7 +672,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                     &format_values[i].up_first,
                     dbg,err,line_ptr_end);
                 if (dres != DW_DLV_OK) {
-                    free(format_values);
+                    _dwarf_free(dbg, format_values);
                     format_values = 0;
                     return dres;
                 }
@@ -685,7 +680,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                     &format_values[i].up_second,
                     dbg,err,line_ptr_end);
                 if (dres != DW_DLV_OK) {
-                    free(format_values);
+                    _dwarf_free(dbg, format_values);
                     format_values = 0;
                     return dres;
                 }
@@ -696,14 +691,14 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
         dres = read_uword_de(&line_ptr,&directories_count,
             dbg,err,line_ptr_end);
         if (dres != DW_DLV_OK) {
-            free(format_values);
+            _dwarf_free(dbg, format_values);
             format_values = 0;
             return dres;
         }
         if (directories_count > total_length) {
             dwarfstring m;
 
-            free(format_values);
+            _dwarf_free(dbg, format_values);
             format_values = 0;
             dwarfstring_constructor(&m);
             dwarfstring_append_printf_u(&m,
@@ -718,16 +713,16 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             return DW_DLV_ERROR;
         }
         line_context->lc_include_directories =
-            malloc(sizeof(Dwarf_Small *) * directories_count);
+            _dwarf_calloc(dbg, directories_count, sizeof(Dwarf_Small *));
         if (line_context->lc_include_directories == NULL) {
-            free(format_values);
+            _dwarf_free(dbg, format_values);
             format_values = 0;
             _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
             return DW_DLV_ERROR;
         }
         if (directory_format_count == 0 &&
             directories_count > 0) {
-            free(format_values);
+            _dwarf_free(dbg, format_values);
             format_values = 0;
             _dwarf_error_string(dbg, err,
                 DW_DLE_DIRECTORY_FORMAT_COUNT_VS_DIRECTORIES_MISMATCH,
@@ -746,7 +741,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                 Dwarf_Unsigned lnform =
                     format_values[j].up_second;
                 if (line_ptr >= line_ptr_end) {
-                    free(format_values);
+                    _dwarf_free(dbg, format_values);
                     format_values = 0;
                     _dwarf_error_string(dbg, err,
                         DW_DLE_LINE_NUMBER_HEADER_ERROR,
@@ -765,7 +760,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         &inc_dir_ptr,
                         err);
                     if (res != DW_DLV_OK) {
-                        free(format_values);
+                        _dwarf_free(dbg, format_values);
                         format_values = 0;
                         return res;
                     }
@@ -774,7 +769,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                     break;
                 }
                 default:
-                    free(format_values);
+                    _dwarf_free(dbg, format_values);
                     format_values = 0;
                     _dwarf_error(dbg, err,
                         DW_DLE_LINE_NUMBER_HEADER_ERROR);
@@ -783,7 +778,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             }
             /* Later tests will deal with the == case as required. */
             if (line_ptr > line_ptr_end) {
-                free(format_values);
+                _dwarf_free(dbg, format_values);
                 format_values = 0;
                 _dwarf_error(dbg, err,
                     DW_DLE_LINE_NUMBER_HEADER_ERROR);
@@ -816,15 +811,15 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
         line_context->lc_file_name_format_count =
             filename_format_count;
         line_ptr = line_ptr + sizeof(Dwarf_Small);
-        filename_entry_pairs = malloc(
-            sizeof(struct Dwarf_Unsigned_Pair_s) *
-            filename_format_count);
+        filename_entry_pairs = _dwarf_calloc(dbg,
+            filename_format_count,
+            sizeof(struct Dwarf_Unsigned_Pair_s));
         if (!filename_entry_pairs) {
             _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
             return DW_DLV_ERROR;
         }
         if (line_ptr >= line_ptr_end) {
-            free(filename_entry_pairs);
+            _dwarf_free(dbg, filename_entry_pairs);
             _dwarf_error_string(dbg, err,
                 DW_DLE_LINE_NUMBER_HEADER_ERROR,
                 "DW_DLE_LINE_NUMBER_HEADER_ERROR: "
@@ -836,14 +831,14 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                 &filename_entry_pairs[i].up_first,
                 dbg,err,line_ptr_end);
             if (dres != DW_DLV_OK) {
-                free(filename_entry_pairs);
+                _dwarf_free(dbg, filename_entry_pairs);
                 return dres;
             }
             dres=read_uword_de(&line_ptr,
                 &filename_entry_pairs[i].
                 up_second, dbg,err,line_ptr_end);
             if (dres != DW_DLV_OK) {
-                free(filename_entry_pairs);
+                _dwarf_free(dbg, filename_entry_pairs);
                 return dres;
             }
             /*  FIXME: what would be appropriate tests
@@ -854,7 +849,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
         dres=read_uword_de(&line_ptr,&files_count,
             dbg,err,line_ptr_end);
         if (dres != DW_DLV_OK) {
-            free(filename_entry_pairs);
+            _dwarf_free(dbg, filename_entry_pairs);
             return dres;
         }
         if (files_count > total_length) {
@@ -870,16 +865,16 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                 DW_DLE_DEBUG_LINE_LENGTH_BAD,
                 dwarfstring_string(&m));
             dwarfstring_destructor(&m);
-            free(filename_entry_pairs);
+            _dwarf_free(dbg, filename_entry_pairs);
             return DW_DLV_ERROR;
         }
 
         for (i = 0; i < files_count; i++) {
             Dwarf_File_Entry curline = 0;
             curline = (Dwarf_File_Entry)
-                malloc(sizeof(struct Dwarf_File_Entry_s));
+                _dwarf_calloc(dbg, 1, sizeof(struct Dwarf_File_Entry_s));
             if (curline == NULL) {
-                free(filename_entry_pairs);
+                _dwarf_free(dbg, filename_entry_pairs);
                 _dwarf_error_string(dbg, err, DW_DLE_ALLOC_FAIL,
                     "DW_DLE_ALLOC_FAIL: "
                     "Unable to malloc Dwarf_File_Entry_s");
@@ -895,7 +890,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                     filename_entry_pairs[j].up_second;
 
                 if (line_ptr >= line_ptr_end) {
-                    free(filename_entry_pairs);
+                    _dwarf_free(dbg, filename_entry_pairs);
                     _dwarf_error_string(dbg, err,
                         DW_DLE_LINE_NUMBER_HEADER_ERROR,
                         "DW_DLE_LINE_NUMBER_HEADER_ERROR: "
@@ -918,7 +913,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         line_ptr_end,
                         err);
                     if (res != DW_DLV_OK) {
-                        free(filename_entry_pairs);
+                        _dwarf_free(dbg, filename_entry_pairs);
                         return res;
                     }
                     curline->fi_gnu_decl_file = dirindex;
@@ -932,7 +927,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         line_ptr_end,
                         err);
                     if (res != DW_DLV_OK) {
-                        free(filename_entry_pairs);
+                        _dwarf_free(dbg, filename_entry_pairs);
                         return res;
                     }
                     curline->fi_gnu_decl_line = dirindex;
@@ -948,7 +943,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         (char **)&curline->fi_file_name,
                         err);
                     if (res != DW_DLV_OK) {
-                        free(filename_entry_pairs);
+                        _dwarf_free(dbg, filename_entry_pairs);
                         return res;
                     }
                     }
@@ -962,7 +957,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         (char **)&curline->fi_gnu_subprogram_name,
                         err);
                     if (res != DW_DLV_OK) {
-                        free(filename_entry_pairs);
+                        _dwarf_free(dbg, filename_entry_pairs);
                         return res;
                     }
                     }
@@ -976,7 +971,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         (char **)&curline->fi_llvm_source,
                         err);
                     if (res != DW_DLV_OK) {
-                        free(filename_entry_pairs);
+                        _dwarf_free(dbg, filename_entry_pairs);
                         return res;
                     }
                     }
@@ -989,7 +984,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         line_ptr_end,
                         err);
                     if (res != DW_DLV_OK) {
-                        free(filename_entry_pairs);
+                        _dwarf_free(dbg, filename_entry_pairs);
                         return res;
                     }
                     curline->fi_dir_index = dirindex;
@@ -1003,7 +998,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         line_ptr_end,
                         err);
                     if (res != DW_DLV_OK) {
-                        free(filename_entry_pairs);
+                        _dwarf_free(dbg, filename_entry_pairs);
                         return res;
                     }
                     curline->fi_time_last_mod_present = TRUE;
@@ -1016,7 +1011,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         line_ptr_end,
                         err);
                     if (res != DW_DLV_OK) {
-                        free(filename_entry_pairs);
+                        _dwarf_free(dbg, filename_entry_pairs);
                         return res;
                     }
                     curline->fi_file_length_present = TRUE;
@@ -1024,7 +1019,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                 case DW_LNCT_MD5: { /* form DW_FORM_data16 */
                     if (filename_entry_pairs[j].up_second !=
                         DW_FORM_data16) {
-                        free(filename_entry_pairs);
+                        _dwarf_free(dbg, filename_entry_pairs);
                         _dwarf_error(dbg, err,
                             DW_DLE_LNCT_MD5_WRONG_FORM);
                         return  DW_DLV_ERROR;
@@ -1036,7 +1031,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         &curline->fi_md5_value,
                         err);
                     if (res != DW_DLV_OK) {
-                        free(filename_entry_pairs);
+                        _dwarf_free(dbg, filename_entry_pairs);
                         return res;
                     }
                     curline->fi_md5_present = TRUE;
@@ -1051,11 +1046,11 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         DW_DLE_LINE_NUMBER_HEADER_ERROR,
                         "DW_DLE_LINE_NUMBER_HEADER_ERROR",
                         err);
-                    free(filename_entry_pairs);
+                    _dwarf_free(dbg, filename_entry_pairs);
                     return DW_DLV_ERROR;
                 }
                 if (line_ptr > line_ptr_end) {
-                    free(filename_entry_pairs);
+                    _dwarf_free(dbg, filename_entry_pairs);
                     _dwarf_error_string(dbg, err,
                         DW_DLE_LINE_NUMBER_HEADER_ERROR,
                         "DW_DLE_LINE_NUMBER_HEADER_ERROR: "
@@ -1086,8 +1081,8 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
         }
         subprog_format_count = *(unsigned char *) line_ptr;
         line_ptr = line_ptr + sizeof(Dwarf_Small);
-        subprog_entry_types = malloc(sizeof(Dwarf_Unsigned) *
-            subprog_format_count);
+        subprog_entry_types = _dwarf_calloc(dbg,
+            subprog_format_count, sizeof(Dwarf_Unsigned));
         if (subprog_entry_types == NULL) {
             _dwarf_error_string(dbg, err, DW_DLE_ALLOC_FAIL,
                 "DW_DLE_ALLOC_FAIL allocating subprog_entry_types");
@@ -1098,11 +1093,11 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                 "Subprog format count Count too "
                 "large to be real",
                 subprog_format_count);
-            free(subprog_entry_types);
+            _dwarf_free(dbg, subprog_entry_types);
             return DW_DLV_ERROR;
         }
         if (line_ptr >= line_ptr_end) {
-            free(subprog_entry_types);
+            _dwarf_free(dbg, subprog_entry_types);
             _dwarf_error_string(dbg, err,
                 DW_DLE_LINE_NUMBER_HEADER_ERROR,
                 "DW_DLE_LINE_NUMBER_HEADER_ERROR: "
@@ -1110,10 +1105,10 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             return DW_DLV_ERROR;
         }
 
-        subprog_entry_forms = malloc(sizeof(Dwarf_Unsigned) *
-            subprog_format_count);
+        subprog_entry_forms = _dwarf_calloc(dbg,
+            subprog_format_count, sizeof(Dwarf_Unsigned));
         if (subprog_entry_forms == NULL) {
-            free(subprog_entry_types);
+            _dwarf_free(dbg, subprog_entry_types);
             _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
             _dwarf_error_string(dbg, err, DW_DLE_ALLOC_FAIL,
                 "DW_DLE_ALLOC_FAIL allocating subprog_entry_forms");
@@ -1125,8 +1120,8 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             dres=read_uword_de(&line_ptr,subprog_entry_types+i,
                 dbg,err,line_ptr_end);
             if (dres != DW_DLV_OK) {
-                free(subprog_entry_types);
-                free(subprog_entry_forms);
+                _dwarf_free(dbg, subprog_entry_types);
+                _dwarf_free(dbg, subprog_entry_forms);
                 return dres;
             }
             if (subprog_entry_types[i] > total_length) {
@@ -1134,15 +1129,15 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                     "Subprog entry_types[i] count Count too "
                     "large to be real",
                     subprog_entry_types[i]);
-                free(subprog_entry_types);
-                free(subprog_entry_forms);
+                _dwarf_free(dbg, subprog_entry_types);
+                _dwarf_free(dbg, subprog_entry_forms);
                 return DW_DLV_ERROR;
             }
             dres=read_uword_de(&line_ptr,subprog_entry_forms+i,
                 dbg,err,line_ptr_end);
             if (dres != DW_DLV_OK) {
-                free(subprog_entry_types);
-                free(subprog_entry_forms);
+                _dwarf_free(dbg, subprog_entry_types);
+                _dwarf_free(dbg, subprog_entry_forms);
                 return dres;
             }
             if (subprog_entry_forms[i] > total_length) {
@@ -1150,32 +1145,32 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                     "Subprog entry_forms[i] count Count too "
                     "large to be real",
                     subprog_entry_forms[i]);
-                free(subprog_entry_types);
-                free(subprog_entry_forms);
+                _dwarf_free(dbg, subprog_entry_types);
+                _dwarf_free(dbg, subprog_entry_forms);
                 return DW_DLV_ERROR;
             }
         }
         dres=read_uword_de(&line_ptr,&subprogs_count,
             dbg,err,line_ptr_end);
         if (dres != DW_DLV_OK) {
-            free(subprog_entry_types);
-            free(subprog_entry_forms);
+            _dwarf_free(dbg, subprog_entry_types);
+            _dwarf_free(dbg, subprog_entry_forms);
             return dres;
         }
         if (subprogs_count > total_length) {
             IssueExpError(dbg,err,
                 "Subprogs Count too large to be real",
                 subprogs_count);
-            free(subprog_entry_types);
-            free(subprog_entry_forms);
+            _dwarf_free(dbg, subprog_entry_types);
+            _dwarf_free(dbg, subprog_entry_forms);
             return DW_DLV_ERROR;
         }
         line_context->lc_subprogs =
-            malloc(sizeof(struct Dwarf_Subprog_Entry_s) *
-                subprogs_count);
+            _dwarf_calloc(dbg, subprogs_count,
+                sizeof(struct Dwarf_Subprog_Entry_s));
         if (line_context->lc_subprogs == NULL) {
-            free(subprog_entry_types);
-            free(subprog_entry_forms);
+            _dwarf_free(dbg, subprog_entry_types);
+            _dwarf_free(dbg, subprog_entry_forms);
             _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
             return DW_DLV_ERROR;
         }
@@ -1185,8 +1180,8 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             struct Dwarf_Subprog_Entry_s *curline =
                 line_context->lc_subprogs + i;
             if (line_ptr >= line_ptr_end) {
-                free(subprog_entry_types);
-                free(subprog_entry_forms);
+                _dwarf_free(dbg, subprog_entry_types);
+                _dwarf_free(dbg, subprog_entry_forms);
                 _dwarf_error_string(dbg, err,
                     DW_DLE_LINE_NUMBER_HEADER_ERROR,
                     "DW_DLE_LINE_NUMBER_HEADER_ERROR:"
@@ -1210,8 +1205,8 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         (char **)&curline->ds_subprog_name,
                         err);
                     if (res != DW_DLV_OK) {
-                        free(subprog_entry_types);
-                        free(subprog_entry_forms);
+                        _dwarf_free(dbg, subprog_entry_types);
+                        _dwarf_free(dbg, subprog_entry_forms);
                         return res;
                     }
                     break;
@@ -1223,8 +1218,8 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         line_ptr_end,
                         err);
                     if (res != DW_DLV_OK) {
-                        free(subprog_entry_forms);
-                        free(subprog_entry_types);
+                        _dwarf_free(dbg, subprog_entry_forms);
+                        _dwarf_free(dbg, subprog_entry_types);
                         return res;
                     }
                     break;
@@ -1236,14 +1231,14 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                         line_ptr_end,
                         err);
                     if (res != DW_DLV_OK) {
-                        free(subprog_entry_forms);
-                        free(subprog_entry_types);
+                        _dwarf_free(dbg, subprog_entry_forms);
+                        _dwarf_free(dbg, subprog_entry_types);
                         return res;
                     }
                     break;
                 default:
-                    free(subprog_entry_forms);
-                    free(subprog_entry_types);
+                    _dwarf_free(dbg, subprog_entry_forms);
+                    _dwarf_free(dbg, subprog_entry_types);
                     _dwarf_report_bad_lnct(dbg,
                         lntype,
                         DW_DLE_LINE_NUMBER_HEADER_ERROR,
@@ -1252,8 +1247,8 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                     return DW_DLV_ERROR;
                 }
                 if (line_ptr >= line_ptr_end) {
-                    free(subprog_entry_types);
-                    free(subprog_entry_forms);
+                    _dwarf_free(dbg, subprog_entry_types);
+                    _dwarf_free(dbg, subprog_entry_forms);
                     _dwarf_error_string(dbg, err,
                         DW_DLE_LINE_NUMBER_HEADER_ERROR,
                         "DW_DLE_LINE_NUMBER_HEADER_ERROR:"
@@ -1264,8 +1259,8 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             }
         }
 
-        free(subprog_entry_types);
-        free(subprog_entry_forms);
+        _dwarf_free(dbg, subprog_entry_types);
+        _dwarf_free(dbg, subprog_entry_forms);
         line_context->lc_subprogs_count = subprogs_count;
     }
     if (version == EXPERIMENTAL_LINE_TABLES_VERSION) {
@@ -2246,7 +2241,7 @@ read_line_table_program(Dwarf_Debug dbg,
                     Dwarf_Unsigned value = 0;
 
                     cur_file_entry = (Dwarf_File_Entry)
-                        malloc(sizeof(struct Dwarf_File_Entry_s));
+                        _dwarf_calloc(dbg, 1, sizeof(struct Dwarf_File_Entry_s));
                     if (cur_file_entry == NULL) {
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                         if (curr_line) {

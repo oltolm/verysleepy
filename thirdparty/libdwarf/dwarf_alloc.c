@@ -55,7 +55,6 @@
 #include "dwarf_abbrev.h"
 #include "dwarf_debugaddr.h"
 #include "dwarf_die_deliv.h"
-#include "dwarf_harmless.h"
 #include "dwarf_tsearch.h"
 #include "dwarf_gdbindex.h"
 #include "dwarf_xu_index.h"
@@ -72,7 +71,6 @@
     is 1, so MULTIPY_CT would work as well.  */
 #define MULTIPLY_NO 0
 #define MULTIPLY_CT 1
-#define MULTIPLY_SP 2
 /*  This translates into de_alloc_hdr into a per-instance size
     and allows room for a constructor/destructor pointer.
     Rearranging the DW_DLA values would break binary compatibility
@@ -82,7 +80,7 @@ struct ial_s {
     /*  In bytes, one struct instance.  */
     short ia_struct_size;
 
-    /*  Not a count, but a MULTIPLY{_NO,_CT,_SP} value. */
+    /*  Not a count, but a MULTIPLY{_NO,_CT} value. */
     short ia_multiply_count;
 
     /*  When we really need a constructor/destructor
@@ -181,44 +179,13 @@ release_no_dbg_error(void *space)
     }
 }
 
-/*  This function returns a pointer to a region
-    of memory.  For alloc_types that are not
-    strings or lists of pointers, only 1 struct
-    can be requested at a time.  This is indicated
-    by an input count of 1.  For strings, count
-    equals the length of the string it will
-    contain, i.e it the length of the string
-    plus 1 for the terminating null.  For lists
-    of pointers, count is equal to the number of
-    pointers.  For DW_DLA_FRAME_BLOCK, DW_DLA_RANGES, and
-    DW_DLA_LOC_BLOCK allocation types also, count
-    is the count of the number of structs needed.
-
-    This function cannot be used to allocate a
-    Dwarf_Debug_s struct.  */
-char *
-_dwarf_get_alloc(Dwarf_Debug dbg,
-    Dwarf_Small alloc_type, Dwarf_Unsigned count)
+/*  size bytes of zeroed space of type (0 for _dwarf_calloc), its
+    constructor run, in the live list; NULL when the arena is full. */
+static char *
+alloc_space(Dwarf_Debug dbg, unsigned type, Dwarf_Unsigned size)
 {
-    unsigned int type = alloc_type;
-
-    if (IS_INVALID_DBG(dbg) || type >= ALLOC_AREA_INDEX_TABLE_MAX) {
-        return NULL;
-    }
-    Dwarf_Unsigned basesize = alloc_instance_basics[type].ia_struct_size;
-    short action = alloc_instance_basics[type].ia_multiply_count;
-    Dwarf_Unsigned size = basesize;
-    if (action == MULTIPLY_CT) {
-        size = basesize * count;
-    } else if (action == MULTIPLY_SP) {
-        /* DW_DLA_ADDR.. count * largest size */
-        size = count *
-            (sizeof(Dwarf_Addr) > sizeof(Dwarf_Off) ?
-            sizeof(Dwarf_Addr) : sizeof(Dwarf_Off));
-    }
-    if (count > ((Dwarf_Unsigned)1 << 31) ||
-        size > ((Dwarf_Unsigned)1 << (CLASS_MIN_SHIFT +
-            CLASS_COUNT - 1)) - sizeof(AllocHeader)) {
+    if (size > ((Dwarf_Unsigned)1 << (CLASS_MIN_SHIFT +
+        CLASS_COUNT - 1)) - sizeof(AllocHeader)) {
         return NULL;
     }
     size_t total = sizeof(AllocHeader) + (size_t)size;
@@ -247,8 +214,48 @@ _dwarf_get_alloc(Dwarf_Debug dbg,
     return mem;
 }
 
-/*  The header of space if _dwarf_get_alloc() gave it out and it is
-    still live, else NULL. */
+/*  This function returns a pointer to a region
+    of memory.  For alloc_types that are not
+    strings or lists of pointers, only 1 struct
+    can be requested at a time.  This is indicated
+    by an input count of 1.  For strings, count
+    equals the length of the string it will
+    contain, i.e it the length of the string
+    plus 1 for the terminating null.  For lists
+    of pointers, count is equal to the number of
+    pointers.  For DW_DLA_RANGES also, count
+    is the count of the number of structs needed.
+
+    This function cannot be used to allocate a
+    Dwarf_Debug_s struct.  */
+char *
+_dwarf_get_alloc(Dwarf_Debug dbg,
+    Dwarf_Small alloc_type, Dwarf_Unsigned count)
+{
+    unsigned int type = alloc_type;
+
+    if (IS_INVALID_DBG(dbg) || type >= ALLOC_AREA_INDEX_TABLE_MAX ||
+        count > ((Dwarf_Unsigned)1 << 31)) {
+        return NULL;
+    }
+    Dwarf_Unsigned size = alloc_instance_basics[type].ia_struct_size;
+    if (alloc_instance_basics[type].ia_multiply_count == MULTIPLY_CT) {
+        size *= count;
+    }
+    return alloc_space(dbg, type, size);
+}
+
+void *
+_dwarf_calloc(Dwarf_Debug dbg, Dwarf_Unsigned count, size_t size)
+{
+    if (size && count > (Dwarf_Unsigned)-1 / size) {
+        return NULL;
+    }
+    return alloc_space(dbg, 0, count * size);
+}
+
+/*  The header of space if _dwarf_get_alloc() or _dwarf_calloc() gave
+    it out and it is still live, else NULL. */
 static AllocHeader *
 live_header(struct Dwarf_Alloc_s *al, void *space)
 {
@@ -259,6 +266,30 @@ live_header(struct Dwarf_Alloc_s *al, void *space)
     }
     AllocHeader *h = (AllocHeader *)space - 1;
     return h->payload == space ? h : NULL;
+}
+
+/*  Runs the destructor of live space and makes it reusable. */
+static void
+release_space(struct Dwarf_Alloc_s *al, AllocHeader *h)
+{
+    if (alloc_instance_basics[h->type].specialdestructor) {
+        alloc_instance_basics[h->type].specialdestructor(h->payload);
+    }
+    list_remove(&h->link);
+    h->payload = NULL;
+    pool_put(&al->pools[h->size_class], h);
+}
+
+void
+_dwarf_free(Dwarf_Debug dbg, void *p)
+{
+    if (!p) {
+        return;
+    }
+    AllocHeader *h = live_header(dbg->de_alloc, p);
+    if (h && h->type == 0) {
+        release_space(dbg->de_alloc, h);
+    }
 }
 
 static enum Dwarf_Sec_Alloc_Pref _dwarf_global_load_preference =
@@ -355,17 +386,10 @@ dwarf_dealloc(Dwarf_Debug dbg,
         }
         dbg = dbg->de_errors_dbg;
     }
-    struct Dwarf_Alloc_s *al = dbg->de_alloc;
-    AllocHeader *h = live_header(al, space);
-    if (!h || h->type != alloc_type) {
-        return;
+    AllocHeader *h = live_header(dbg->de_alloc, space);
+    if (h && h->type == alloc_type) {
+        release_space(dbg->de_alloc, h);
     }
-    if (alloc_instance_basics[h->type].specialdestructor) {
-        alloc_instance_basics[h->type].specialdestructor(space);
-    }
-    list_remove(&h->link);
-    h->payload = NULL;
-    pool_put(&al->pools[h->size_class], h);
 }
 
 /*  A Dwarf_Debug, zeroed, in an arena of its own. */

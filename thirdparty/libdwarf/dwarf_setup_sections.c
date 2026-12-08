@@ -31,7 +31,6 @@
 
 #include <config.h>
 
-#include <stdlib.h> /* calloc() free() */
 #include <string.h> /* memset() strcmp() strncmp() strlen() */
 #include <stdio.h> /* debugging */
 

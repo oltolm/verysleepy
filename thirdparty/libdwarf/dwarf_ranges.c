@@ -29,7 +29,6 @@
 
 #include <config.h>
 
-#include <stdlib.h> /* calloc() free() */
 #include <stdio.h> /* printf debugging */
 
 
@@ -53,13 +52,13 @@ struct ranges_entry {
 };
 
 static void
-free_allocated_ranges( struct ranges_entry *base)
+free_allocated_ranges(Dwarf_Debug dbg, struct ranges_entry *base)
 {
     struct ranges_entry *cur = 0;
     struct ranges_entry *next = 0;
     for ( cur = base ; cur ; cur = next ) {
         next = cur->next;
-        free(cur);
+        _dwarf_free(dbg, cur);
     }
 }
 
@@ -263,7 +262,7 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
         if (rangeptr  > section_end) {
             dwarfstring m;
 
-            free_allocated_ranges(base);
+            free_allocated_ranges(dbg, base);
             dwarfstring_constructor(&m);
             dwarfstring_append(&m,
                 "DW_DLE_DEBUG_RANGES_OFFSET_BAD: "
@@ -275,15 +274,15 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
             dwarfstring_destructor(&m);
             return DW_DLV_ERROR;
         }
-        re = calloc(1, sizeof(struct ranges_entry));
+        re = _dwarf_calloc(dbg, 1, sizeof(struct ranges_entry));
         if (!re) {
-            free_allocated_ranges(base);
+            free_allocated_ranges(dbg, base);
             _dwarf_error(dbg, error, DW_DLE_DEBUG_RANGES_OUT_OF_MEM);
             return DW_DLV_ERROR;
         }
         if ((rangeptr + (2*address_size)) > section_end) {
-            free(re);
-            free_allocated_ranges(base);
+            _dwarf_free(dbg, re);
+            free_allocated_ranges(dbg, base);
             _dwarf_error_string(dbg, error,
                 DW_DLE_DEBUG_RANGES_OFFSET_BAD,
                 "DW_DLE_DEBUG_RANGES_OFFSET_BAD: "
@@ -296,16 +295,16 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
         res = read_unaligned_addr_check(localdbg,&re->cur.dwr_addr1,
             rangeptr, address_size,error,section_end);
         if (res != DW_DLV_OK) {
-            free(re);
-            free_allocated_ranges(base);
+            _dwarf_free(dbg, re);
+            free_allocated_ranges(dbg, base);
             return res;
         }
         rangeptr +=  address_size;
         res = read_unaligned_addr_check(localdbg,&re->cur.dwr_addr2,
             rangeptr, address_size,error,section_end);
         if (res != DW_DLV_OK) {
-            free(re);
-            free_allocated_ranges(base);
+            _dwarf_free(dbg, re);
+            free_allocated_ranges(dbg, base);
             return res;
         }
         rangeptr +=  address_size;
@@ -331,7 +330,7 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
         _dwarf_get_alloc(dbg,DW_DLA_RANGES,entry_count);
     if (!ranges_data_out) {
         /* Error, apply to original, not local dbg. */
-        free_allocated_ranges(base);
+        free_allocated_ranges(dbg, base);
         _dwarf_error(dbg, error, DW_DLE_DEBUG_RANGES_OUT_OF_MEM);
         return DW_DLV_ERROR;
     }
@@ -343,7 +342,7 @@ int dwarf_get_ranges_b(Dwarf_Debug dbg,
         *ranges_data_out = curre->cur;
     }
     /* ASSERT: curre == NULL */
-    free_allocated_ranges(base);
+    free_allocated_ranges(dbg, base);
     base = 0;
     /* Callers will often not care about the bytes used. */
     if (actual_offset) {

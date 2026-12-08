@@ -17,7 +17,6 @@ add_library(dwarf STATIC
   ${libdwarf}/dwarf_form.c
   ${libdwarf}/dwarf_generic_init.c
   ${libdwarf}/dwarf_groups.c
-  ${libdwarf}/dwarf_harmless.c
   ${libdwarf}/dwarf_init_finish.c
   ${libdwarf}/dwarf_leb.c
   ${libdwarf}/dwarf_line.c
@@ -31,7 +30,6 @@ add_library(dwarf STATIC
   ${libdwarf}/dwarf_rnglists.c
   ${libdwarf}/dwarf_safe_strcpy.c
   ${libdwarf}/dwarf_secname_ck.c
-  ${libdwarf}/dwarf_seekr.c
   ${libdwarf}/dwarf_setup_sections.c
   ${libdwarf}/dwarf_string.c
   ${libdwarf}/dwarf_str_offsets.c

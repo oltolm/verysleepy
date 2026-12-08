@@ -34,6 +34,11 @@ extern "C" {
 #endif /* __cplusplus */
 
 char * _dwarf_get_alloc(Dwarf_Debug, Dwarf_Small, Dwarf_Unsigned);
+/*  count zeroed objects of size bytes in the Dwarf_Debug's arena,
+    NULL when it is full; _dwarf_free() or dwarf_finish() gives
+    them back. */
+void * _dwarf_calloc(Dwarf_Debug, Dwarf_Unsigned count, size_t size);
+void _dwarf_free(Dwarf_Debug, void *);
 Dwarf_Debug _dwarf_get_debug(void);
 void _dwarf_free_debug(Dwarf_Debug);
 struct Dwarf_Error_s * _dwarf_special_no_dbg_error_malloc(void);

@@ -32,7 +32,6 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <config.h>
 
-#include <stdlib.h> /* free() malloc() */
 #include <stdio.h> /* printf debugging */
 #include <string.h> /* memset() */
 
@@ -57,13 +56,13 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 static void
-free_loclists_context(Dwarf_Loclists_Context cx)
+free_loclists_context(Dwarf_Debug dbg, Dwarf_Loclists_Context cx)
 {
     if (cx) {
-        free(cx->lc_offset_value_array);
+        _dwarf_free(dbg, cx->lc_offset_value_array);
         cx->lc_offset_value_array = 0;
         cx->lc_magic = 0;
-        free(cx);
+        _dwarf_free(dbg, cx);
     }
 }
 
@@ -85,7 +84,7 @@ free_loclists_chain(Dwarf_Debug dbg, Dwarf_Chain head)
         if (cur->ch_item) {
             Dwarf_Loclists_Context cx =
                 (Dwarf_Loclists_Context)cur->ch_item;
-            free_loclists_context(cx);
+            free_loclists_context(dbg, cx);
             cur->ch_item = 0;
             dwarf_dealloc(dbg,cur,DW_DLA_CHAIN);
         }
@@ -212,7 +211,7 @@ _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
             Dwarf_Unsigned tabentrynum = 0;
 
             buildhere->lc_offset_value_array = (Dwarf_Unsigned *)
-                calloc(offset_entry_count, sizeof(Dwarf_Unsigned));
+                _dwarf_calloc(dbg, offset_entry_count, sizeof(Dwarf_Unsigned));
             if (!buildhere->lc_offset_value_array) {
                 _dwarf_error_string(dbg,error, DW_DLE_ALLOC_FAIL,
                     "dbg,DW_DLE_ALLOC_CAIL: "
@@ -228,7 +227,7 @@ _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
                 res = _dwarf_read_unaligned_ck_wrapper(dbg,
                     &entry,data,offset_size,end_data,error);
                 if (res != DW_DLV_OK) {
-                    free(buildhere->lc_offset_value_array);
+                    _dwarf_free(dbg, buildhere->lc_offset_value_array);
                     buildhere->lc_offset_value_array = 0;
                     return res;
                 }
@@ -277,7 +276,7 @@ internal_load_loclists_contexts(Dwarf_Debug dbg,
         Dwarf_Loclists_Context newcontext = 0;
 
         /* sizeof the context struct, not sizeof a pointer */
-        newcontext = malloc(sizeof(*newcontext));
+        newcontext = _dwarf_calloc(dbg, 1, sizeof(*newcontext));
         if (!newcontext) {
             free_loclists_chain(dbg,head_chain);
             _dwarf_error_string(dbg,error,
@@ -294,7 +293,7 @@ internal_load_loclists_contexts(Dwarf_Debug dbg,
             newcontext,&nextoffset,error);
         if (res == DW_DLV_ERROR) {
             free_loclists_chain(dbg,head_chain);
-            free_loclists_context(newcontext);
+            free_loclists_context(dbg, newcontext);
             newcontext = 0;
             return DW_DLV_ERROR;
         }
@@ -306,7 +305,7 @@ internal_load_loclists_contexts(Dwarf_Debug dbg,
                 "DW_DLE_ALLOC_FAIL: allocating Loclists_Context"
                 " chain entry");
             free_loclists_chain(dbg,head_chain);
-            free_loclists_context(newcontext);
+            free_loclists_context(dbg, newcontext);
             newcontext = 0;
             return DW_DLV_ERROR;
         }
@@ -316,8 +315,8 @@ internal_load_loclists_contexts(Dwarf_Debug dbg,
         plast = &(curr_chain->ch_next);
         offset = nextoffset;
     }
-    fullarray= (Dwarf_Loclists_Context *)malloc(
-        chainlength *sizeof(Dwarf_Loclists_Context /*pointer*/));
+    fullarray= (Dwarf_Loclists_Context *)_dwarf_calloc(dbg,
+        chainlength, sizeof(Dwarf_Loclists_Context /*pointer*/));
     if (!fullarray) {
         free_loclists_chain(dbg,head_chain);
         _dwarf_error_string(dbg,error,
@@ -410,10 +409,10 @@ _dwarf_dealloc_loclists_context(Dwarf_Debug dbg)
     loccon = dbg->de_loclists_context;
     for ( ; i < dbg->de_loclists_context_count; ++i) {
         Dwarf_Loclists_Context con = loccon[i];
-        free_loclists_context(con);
+        free_loclists_context(dbg, con);
         loccon[i] = 0;
     }
-    free(dbg->de_loclists_context);
+    _dwarf_free(dbg, dbg->de_loclists_context);
     dbg->de_loclists_context = 0;
     dbg->de_loclists_context_count = 0;
 }

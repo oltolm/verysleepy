@@ -31,7 +31,6 @@
 
 #include <config.h>
 
-#include <stdlib.h> /* calloc() free() */
 #include <string.h> /* memset() strcmp() strncmp() strlen() */
 #include <stdio.h> /* debugging */
 
@@ -47,7 +46,6 @@
 #include "dwarf_util.h"
 #include "dwarf_tsearch.h"
 #include "dwarf_memcpy_swap.h"
-#include "dwarf_harmless.h"
 #include "dwarf_string.h"
 #include "dwarf_secname_ck.h"
 #include "dwarf_setup_sections.h"
@@ -325,7 +323,7 @@ insert_sht_list_in_group_map(Dwarf_Debug dbg,
     secdata.dss_ignore_reloc_group_sec = TRUE;
     res = _dwarf_load_section(dbg,&secdata,error);
     if (res != DW_DLV_OK) {
-        _dwarf_malloc_section_free(&secdata);
+        _dwarf_malloc_section_free(dbg, &secdata);
         return res;
     }
     if (!secdata.dss_data) {
@@ -333,7 +331,7 @@ insert_sht_list_in_group_map(Dwarf_Debug dbg,
         return DW_DLV_ERROR;
     }
     if (doas->as_entrysize != 4) {
-        _dwarf_malloc_section_free(&secdata);
+        _dwarf_malloc_section_free(dbg, &secdata);
         _dwarf_error(dbg,error,DW_DLE_GROUP_INTERNAL_ERROR);
         return DW_DLV_ERROR;
     }
@@ -360,7 +358,7 @@ insert_sht_list_in_group_map(Dwarf_Debug dbg,
         if ((data+DWARF_32BIT_SIZE) > secend) {
             /* Duplicates the check in READ_UNALIGNED_CK
                 so we can free allocated memory bere. */
-            _dwarf_malloc_section_free(&secdata);
+            _dwarf_malloc_section_free(dbg, &secdata);
             _dwarf_error(dbg,error,DW_DLE_GROUP_INTERNAL_ERROR);
             return DW_DLV_ERROR;
         }
@@ -371,7 +369,7 @@ insert_sht_list_in_group_map(Dwarf_Debug dbg,
             secend);
         if (fval != 1 && fval != 0x1000000) {
             /*  Could be corrupted elf object. */
-            _dwarf_malloc_section_free(&secdata);
+            _dwarf_malloc_section_free(dbg, &secdata);
             _dwarf_error(dbg,error,DW_DLE_GROUP_INTERNAL_ERROR);
             return DW_DLV_ERROR;
         }
@@ -383,7 +381,7 @@ insert_sht_list_in_group_map(Dwarf_Debug dbg,
             if ((data+DWARF_32BIT_SIZE) > secend) {
                 /* Duplicates the check in READ_UNALIGNED_CK
                     so we can free allocated memory bere. */
-                _dwarf_malloc_section_free(&secdata);
+                _dwarf_malloc_section_free(dbg, &secdata);
                 _dwarf_error(dbg,error,DW_DLE_GROUP_INTERNAL_ERROR);
                 return DW_DLV_ERROR;
             }
@@ -400,7 +398,7 @@ insert_sht_list_in_group_map(Dwarf_Debug dbg,
                 _dwarf_memcpy_swap_bytes(&valr,&val,
                     DWARF_32BIT_SIZE);
                 if (valr > section_count) {
-                    _dwarf_malloc_section_free(&secdata);
+                    _dwarf_malloc_section_free(dbg, &secdata);
                     _dwarf_error(dbg,error,
                         DW_DLE_GROUP_INTERNAL_ERROR);
                     return DW_DLV_ERROR;
@@ -426,7 +424,7 @@ insert_sht_list_in_group_map(Dwarf_Debug dbg,
                     continue;
                 }
                 if (resx == DW_DLV_ERROR){
-                    _dwarf_malloc_section_free(&secdata);
+                    _dwarf_malloc_section_free(dbg, &secdata);
                     _dwarf_error(dbg,error,err);
                     return resx;
                 }
@@ -442,13 +440,13 @@ insert_sht_list_in_group_map(Dwarf_Debug dbg,
                     doasx.as_name,
                     error);
                 if (res != DW_DLV_OK) {
-                    _dwarf_malloc_section_free(&secdata);
+                    _dwarf_malloc_section_free(dbg, &secdata);
                     return res;
                 }
             }
         }
     }
-    _dwarf_malloc_section_free(&secdata);
+    _dwarf_malloc_section_free(dbg, &secdata);
     return DW_DLV_OK;
 }
 
@@ -672,8 +670,8 @@ _dwarf_setup(Dwarf_Debug dbg, Dwarf_Error * error)
     /*  Allocate space to record references to debug sections
         that can be referenced by RELA sections in
         the 'sh_info' field. */
-    sections = (struct Dwarf_Section_s **)calloc(section_count + 1,
-        sizeof(struct Dwarf_Section_s *));
+    sections = (struct Dwarf_Section_s **)_dwarf_calloc(dbg,
+        section_count + 1, sizeof(struct Dwarf_Section_s *));
     if (!sections) {
         /* Impossible case, we hope. Give up. */
         _dwarf_error(dbg, error, DW_DLE_SECTION_ERROR);
@@ -712,7 +710,7 @@ _dwarf_setup(Dwarf_Debug dbg, Dwarf_Error * error)
             /* groupnumber is set. Fall through */
             mapgroupnumber = groupnumber;
         } else if (res == DW_DLV_ERROR) {
-            free(sections);
+            _dwarf_free(dbg, sections);
             return res;
         } else { /* DW_DLV_NO_ENTRY */
             /* fall through, a BASE or DWO group, possibly */
@@ -723,11 +721,11 @@ _dwarf_setup(Dwarf_Debug dbg, Dwarf_Error * error)
             obj_section_index,
             &doas, &err);
         if (res == DW_DLV_NO_ENTRY){
-            free(sections);
+            _dwarf_free(dbg, sections);
             return res;
         }
         if (res == DW_DLV_ERROR){
-            free(sections);
+            _dwarf_free(dbg, sections);
             DWARF_DBG_ERROR(dbg, err, DW_DLV_ERROR);
         }
         scn_name = doas.as_name;
@@ -781,7 +779,7 @@ _dwarf_setup(Dwarf_Debug dbg, Dwarf_Error * error)
                 continue;
             }
             if (res == DW_DLV_ERROR) {
-                free(sections);
+                _dwarf_free(dbg, sections);
                 DWARF_DBG_ERROR(dbg, err, DW_DLV_ERROR);
             }
             /* No entry: new-to-us section, the normal case. */
@@ -798,7 +796,7 @@ _dwarf_setup(Dwarf_Debug dbg, Dwarf_Error * error)
                     section->ds_duperr,
                     section->ds_emptyerr);
                 if (res != DW_DLV_OK) {
-                    free(sections);
+                    _dwarf_free(dbg, sections);
                     return res;
                 }
                 sections[obj_section_index] = section->ds_secdata;
@@ -810,7 +808,7 @@ _dwarf_setup(Dwarf_Debug dbg, Dwarf_Error * error)
                 /*  We get here for relocation sections.
                     Fall through. */
             } else {
-                free(sections);
+                _dwarf_free(dbg, sections);
                 DWARF_DBG_ERROR(dbg, err, DW_DLV_ERROR);
             }
 
@@ -834,7 +832,7 @@ _dwarf_setup(Dwarf_Debug dbg, Dwarf_Error * error)
                         }
                     } else {
                         /* Something is wrong with the object file. */
-                        free(sections);
+                        _dwarf_free(dbg, sections);
                         DWARF_DBG_ERROR(dbg, DW_DLE_ELF_SECT_ERR,
                             DW_DLV_ERROR);
                     }
@@ -845,7 +843,7 @@ _dwarf_setup(Dwarf_Debug dbg, Dwarf_Error * error)
     }
 
     /* Free table with section information. */
-    free(sections);
+    _dwarf_free(dbg, sections);
     if (foundDwarf) {
         return DW_DLV_OK;
     }
@@ -917,11 +915,10 @@ load_debugfission_tables(Dwarf_Debug dbg,Dwarf_Error *error)
     space (to ensure it is read-write or to decompress it
     respectively, or both). In that case, free the space. */
 void
-_dwarf_malloc_section_free(struct Dwarf_Section_s * sec)
+_dwarf_malloc_section_free(Dwarf_Debug dbg, struct Dwarf_Section_s * sec)
 {
-    if (sec->dss_actual_load_type == Dwarf_Alloc_Malloc &&
-        sec->dss_was_alloc) {
-        free(sec->dss_data);
+    if (sec->dss_was_alloc) {
+        _dwarf_free(dbg, sec->dss_data);
     }
     sec->dss_data = 0;
     sec->dss_was_alloc = FALSE;
@@ -941,14 +938,14 @@ freecontextlist(Dwarf_Debug dbg, Dwarf_Debug_InfoTypes dis)
 
         hash_table = context->cc_abbrev_hash_table;
 
-        _dwarf_free_abbrev_hash_table_contents(hash_table,
+        _dwarf_free_abbrev_hash_table_contents(dbg, hash_table,
             FALSE);
         hash_table->tb_entries = 0;
         nextcontext = context->cc_next;
         context->cc_next = 0;
         /*  See also  local_dealloc_cu_context() in
             dwarf_die_deliv.c */
-        free(hash_table);
+        _dwarf_free(dbg, hash_table);
         context->cc_abbrev_hash_table = 0;
         dwarf_dealloc(dbg, context, DW_DLA_CU_CONTEXT);
     }
@@ -960,8 +957,6 @@ freecontextlist(Dwarf_Debug dbg, Dwarf_Debug_InfoTypes dis)
 static int
 free_all_of_one_debug(Dwarf_Debug dbg)
 {
-    unsigned g = 0;
-
     if (IS_INVALID_DBG(dbg)) {
         return DW_DLV_NO_ENTRY;
     }
@@ -975,37 +970,36 @@ free_all_of_one_debug(Dwarf_Debug dbg)
     }
     freecontextlist(dbg,&dbg->de_info_reading);
     freecontextlist(dbg,&dbg->de_types_reading);
-    _dwarf_malloc_section_free(&dbg->de_debug_info);
-    _dwarf_malloc_section_free(&dbg->de_debug_types);
-    _dwarf_malloc_section_free(&dbg->de_debug_abbrev);
-    _dwarf_malloc_section_free(&dbg->de_debug_line);
-    _dwarf_malloc_section_free(&dbg->de_debug_line_str);
-    _dwarf_malloc_section_free(&dbg->de_debug_loc);
-    _dwarf_malloc_section_free(&dbg->de_debug_aranges);
-    _dwarf_malloc_section_free(&dbg->de_debug_macinfo);
-    _dwarf_malloc_section_free(&dbg->de_debug_macro);
-    _dwarf_malloc_section_free(&dbg->de_debug_names);
-    _dwarf_malloc_section_free(&dbg->de_debug_pubnames);
-    _dwarf_malloc_section_free(&dbg->de_debug_str);
-    _dwarf_malloc_section_free(&dbg->de_debug_sup);
-    _dwarf_malloc_section_free(&dbg->de_debug_frame);
-    _dwarf_malloc_section_free(&dbg->de_debug_frame_eh_gnu);
-    _dwarf_malloc_section_free(&dbg->de_debug_pubtypes);
-    _dwarf_malloc_section_free(&dbg->de_debug_funcnames);
-    _dwarf_malloc_section_free(&dbg->de_debug_typenames);
-    _dwarf_malloc_section_free(&dbg->de_debug_varnames);
-    _dwarf_malloc_section_free(&dbg->de_debug_weaknames);
-    _dwarf_malloc_section_free(&dbg->de_debug_ranges);
-    _dwarf_malloc_section_free(&dbg->de_debug_str_offsets);
-    _dwarf_malloc_section_free(&dbg->de_debug_addr);
-    _dwarf_malloc_section_free(&dbg->de_debug_gdbindex);
-    _dwarf_malloc_section_free(&dbg->de_debug_cu_index);
-    _dwarf_malloc_section_free(&dbg->de_debug_tu_index);
-    _dwarf_malloc_section_free(&dbg->de_debug_loclists);
-    _dwarf_malloc_section_free(&dbg->de_debug_rnglists);
-    _dwarf_malloc_section_free(&dbg->de_gnu_debuglink);
-    _dwarf_malloc_section_free(&dbg->de_note_gnu_buildid);
-    _dwarf_harmless_cleanout(&dbg->de_harmless_errors);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_info);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_types);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_abbrev);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_line);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_line_str);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_loc);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_aranges);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_macinfo);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_macro);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_names);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_pubnames);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_str);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_sup);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_frame);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_frame_eh_gnu);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_pubtypes);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_funcnames);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_typenames);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_varnames);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_weaknames);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_ranges);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_str_offsets);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_addr);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_gdbindex);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_cu_index);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_tu_index);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_loclists);
+    _dwarf_malloc_section_free(dbg, &dbg->de_debug_rnglists);
+    _dwarf_malloc_section_free(dbg, &dbg->de_gnu_debuglink);
+    _dwarf_malloc_section_free(dbg, &dbg->de_note_gnu_buildid);
 
     _dwarf_dealloc_rnglists_context(dbg);
     _dwarf_dealloc_loclists_context(dbg);
@@ -1015,15 +1009,6 @@ free_all_of_one_debug(Dwarf_Debug dbg)
             _dwarf_tied_destroy_free_node);
         dbg->de_tied_data.td_tied_search = 0;
     }
-    free((void *)dbg->de_path);
-    dbg->de_path = 0;
-    for (g = 0; g < dbg->de_gnu_global_path_count; ++g) {
-        free((char *)dbg->de_gnu_global_paths[g]);
-        dbg->de_gnu_global_paths[g] = 0;
-    }
-    free((void*)dbg->de_gnu_global_paths);
-    dbg->de_gnu_global_paths = 0;
-    dbg->de_gnu_global_path_count = 0;
     _dwarf_free_debug(dbg);
     return DW_DLV_OK;
 }
@@ -1092,10 +1077,6 @@ dwarf_object_init_b(Dwarf_Obj_Access_Interface_a* obj,
             setup_result = fission_result;
         }
         if (setup_result == DW_DLV_OK) {
-            /*  Defaults OFF as of 25 Nov 2025. V2.2.1 */
-            dbg->de_harmless_errors_on = 0;
-            _dwarf_harmless_init(&dbg->de_harmless_errors,
-                DW_HARMLESS_ERROR_CIRCULAR_LIST_DEFAULT_SIZE);
             *ret_dbg = dbg;
             /*  This is the normal return. */
             return setup_result;
@@ -1169,7 +1150,6 @@ dwarf_object_finish(Dwarf_Debug dbg)
 {
     int res = 0;
     /* do not use CHECK_DBG */
-    _dwarf_harmless_cleanout(&dbg->de_harmless_errors);
     res = free_all_of_one_debug(dbg);
     /*  see dwarf_error.h dwarf_error.c  Relevant
         to trying and failing to open/read corrupt
@@ -1300,7 +1280,7 @@ do_decompress(Dwarf_Debug dbg,
         return DW_DLV_ERROR;
     }
     destlen = uncompressed_len;
-    dest = malloc(destlen);
+    dest = _dwarf_calloc(dbg, destlen, 1);
     if (!dest) {
         _dwarf_error_string(dbg, error,
             DW_DLE_ALLOC_FAIL,
@@ -1316,20 +1296,20 @@ do_decompress(Dwarf_Debug dbg,
 
         res = uncompress(dest,&dlen,src,srclen);
         if (res == Z_BUF_ERROR) {
-            free(dest);
+            _dwarf_free(dbg, dest);
             DWARF_DBG_ERROR(dbg, DW_DLE_ZLIB_BUF_ERROR, DW_DLV_ERROR);
         } else if (res == Z_MEM_ERROR) {
-            free(dest);
+            _dwarf_free(dbg, dest);
             DWARF_DBG_ERROR(dbg, DW_DLE_ALLOC_FAIL, DW_DLV_ERROR);
         } else if (res != Z_OK) {
-            free(dest);
+            _dwarf_free(dbg, dest);
             /* Probably Z_DATA_ERROR. */
             DWARF_DBG_ERROR(dbg, DW_DLE_ZLIB_DATA_ERROR,
                 DW_DLV_ERROR);
         }
     }
     if (zstdcompress) {
-        free(dest);
+        _dwarf_free(dbg, dest);
         _dwarf_error_string(dbg, error,
             DW_DLE_ZLIB_DATA_ERROR,
             "DW_DLE_ZLIB_DATA_ERROR"
@@ -1337,7 +1317,7 @@ do_decompress(Dwarf_Debug dbg,
         return DW_DLV_ERROR;
     }
     /* Z_OK */
-    _dwarf_malloc_section_free(section);
+    _dwarf_malloc_section_free(dbg, section);
     section->dss_data = dest;
     section->dss_size = destlen;
     section->dss_was_alloc= TRUE;

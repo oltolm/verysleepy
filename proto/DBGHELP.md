@@ -87,9 +87,11 @@ The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is un
    without a `Dwarf_Debug` take one of a few static slots.
    Dead code is gone: what the linker's section GC drops from the DLL, declarations without a
    definition, and `#if` branches no build takes (`PRINTING_DETAILS`, big-endian, MSVC, the
-   debug switches), with the printf callback and verbose mode nothing can turn on. Next: the direct
-   `malloc`s of what a `Dwarf_Debug` owns go to its pools; then tsearch to the base hash table,
-   and error messages into the arena; then, if it pays, scoped scratch for the temporaries.
+   debug switches), with the printf callback and verbose mode nothing can turn on. What a
+   `Dwarf_Debug` owns comes from its pools (`_dwarf_calloc`, `_dwarf_free`): abbreviations, sections,
+   ranges, loclists, rnglists, line tables. Next: tsearch to the base hash table, with groups and tied
+   data; error messages and `dwarfstring` into the arena; then, if it pays, scoped scratch for the
+   temporaries.
 
 Each stage: golden, ctest (the capture tests resolve DWARF frames, 32-bit targets too), `--auto`
 dark and light, a commit.

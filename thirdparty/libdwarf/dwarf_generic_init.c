@@ -33,7 +33,6 @@
 #include <config.h>
 
 #include <stddef.h> /* size_t */
-#include <stdlib.h> /* free() */
 #include <string.h> /* strdup() */
 #include <stdio.h> /* debugging */
 
@@ -82,20 +81,6 @@ dwarf_finish(Dwarf_Debug dbg)
             break;
         }
     }
-    if (dbg->de_owns_fd) {
-        _dwarf_closer(dbg->de_fd);
-        dbg->de_owns_fd = FALSE;
-    }
-    free((void *)dbg->de_path);
-    dbg->de_path = 0;
-    /*  dwarf_object_finish() also frees de_path,
-        but that is safe because we set it to zero
-        here so no duplicate free will occur.
-        It never returns DW_DLV_ERROR.
-        Not all code uses libdwarf exactly as we do
-        hence the free() there.
-        This free/munmap as appropriate from the
-        DWARF data point of view independent of
-        object details. */
+    /*  It never returns DW_DLV_ERROR. */
     return dwarf_object_finish(dbg);
 }

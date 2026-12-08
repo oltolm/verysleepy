@@ -3733,39 +3733,6 @@ DW_API int dwarf_get_debugfission_for_key(Dwarf_Debug dw_dbg,
 
 /*! @} endgroup gnudebuglink */
 
-/*! @defgroup harmless Harmless Error recording
-
-    @{
-    The harmless error list is a fixed size circular buffer of
-    errors we note but which do not stop us from processing
-    the object.  Created so dwarfdump or other tools
-    can report such inconsequential errors without causing
-    anything to stop early.
-
-    You can change the list size from the default of
-    DW_HARMLESS_ERROR_CIRCULAR_LIST_DEFAULT_SIZE
-    at any time for a Dwarf_Debug dbg.
-
-    Harmless error data is dealloc'd by dwarf_finish().
-*/
-/*! @brief Default size of the libdwarf-internal circular list */
-#define DW_HARMLESS_ERROR_CIRCULAR_LIST_DEFAULT_SIZE 4
-
-/*! @brief Harmless Error Insertion is only for testing
-
-    Useful for testing the harmless error mechanism.
-
-    @param dw_dbg
-    Pass in an open Dwarf_Debug
-    @param dw_newerror
-    Pass in a string whose content the function
-    inserts as a harmless error (which
-    dwarf_get_harmless_error_list will retrieve).
-*/
-DW_API void dwarf_insert_harmless_error(Dwarf_Debug dw_dbg,
-    char * dw_newerror);
-/*! @} endgroup harmless */
-
 /*! @defgroup Naming Names DW_TAG_member etc as strings
 
     @{

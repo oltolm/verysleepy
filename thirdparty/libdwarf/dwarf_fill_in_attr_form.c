@@ -31,7 +31,6 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "config.h"
 #include <stddef.h> /* NULL size_t */
-#include <stdlib.h> /* calloc() free() malloc() */
 
 #include "dwarf.h"
 #include "libdwarf.h"
@@ -84,7 +83,7 @@ _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
 
     dbg = context->cc_dbg;
     abbrev_list->abl_attr = (Dwarf_Half*)
-        calloc(abbrev_list->abl_abbrev_count,
+        _dwarf_calloc(dbg, abbrev_list->abl_abbrev_count,
             SIZEOFT16);
     if (!abbrev_list->abl_attr) {
         build_alloc_ab_error(dbg,abbrev_list->abl_abbrev_count,
@@ -92,7 +91,7 @@ _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
         return DW_DLV_ERROR;
     }
     abbrev_list->abl_form = (Dwarf_Half *)
-        calloc(abbrev_list->abl_abbrev_count,
+        _dwarf_calloc(dbg, abbrev_list->abl_abbrev_count,
             SIZEOFT16);
     if (!abbrev_list->abl_form) {
         build_alloc_ab_error(dbg,abbrev_list->abl_abbrev_count,
@@ -101,7 +100,7 @@ _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
     }
     if (abbrev_list->abl_implicit_const_count > 0) {
         abbrev_list->abl_implicit_const = (Dwarf_Signed *)
-        calloc(abbrev_list->abl_abbrev_count,
+        _dwarf_calloc(dbg, abbrev_list->abl_abbrev_count,
             sizeof(Dwarf_Signed));
         if (!abbrev_list->abl_implicit_const) {
             build_alloc_ab_error(dbg,abbrev_list->abl_abbrev_count,

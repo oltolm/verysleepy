@@ -500,17 +500,6 @@ struct Dwarf_Section_s {
     char dss_is_rela;
 };
 
-/*  Overview: if next_to_use== first, no error slots are used.
-    If next_to_use+1 (mod maxcount) == first the slots are all used
-*/
-struct Dwarf_Harmless_s {
-    unsigned dh_maxcount;
-    unsigned dh_next_to_use;
-    unsigned dh_first;
-    unsigned dh_errs_count;
-    char **  dh_errors;
-};
-
 /*  Data needed separately for debug_info and debug_types
     as we may be reading both interspersed.  So we always
     select the one we need. */
@@ -648,27 +637,11 @@ struct Dwarf_Debug_s {
     Dwarf_Handler de_errhand;
     Dwarf_Ptr de_errarg;
 
-    /*  Enabling us to close an fd if we own it,
-        as in the case of dwarf_init_path().
-        de_fd is only meaningful
-        if de_owns_fd is set.  Each object
-        file type has any necessary fd recorded
-        under de_obj_file. */
-    int  de_fd;
-    char de_owns_fd;
     Dwarf_Small de_ftype; /* DW_FTYPE_PE, ... */
     char de_in_tdestroy; /* in _dwarf_free_debug  DW202309-001 */
     /* DW_PATHSOURCE_BASIC or MACOS or DEBUGLINK */
     Dwarf_Small de_path_source;
     Dwarf_Small de_preferred_load_type; /* DW_LOAD_PREF_MALLOC etc*/
-    /*  de_path is only set automatically if dwarf_init_path()
-        was used to initialize things.
-        Used with the .gnu_debuglink section. */
-    const char *de_path;
-
-    const char ** de_gnu_global_paths;
-    unsigned      de_gnu_global_path_count;
-
     struct Dwarf_Debug_InfoTypes_s de_info_reading;
     struct Dwarf_Debug_InfoTypes_s de_types_reading;
 
@@ -874,14 +847,6 @@ struct Dwarf_Debug_s {
 
     /* Number actually used. */
     unsigned de_debug_sections_total_entries;
-
-    struct Dwarf_Harmless_s de_harmless_errors;
-
-    /*  Non-zero (the default) if harmless errors are tracked
-        normally. If zero, then harmless errors are not tracked,
-        which can improve performance by avoiding string copies
-        in various error paths. */
-    unsigned char de_harmless_errors_on;
 
     /*  Used in a tied dbg  to hold global info
         on the tied object (DW_AT_dwo_id).
@@ -1097,10 +1062,10 @@ Dwarf_Byte_Ptr _dwarf_calculate_info_section_end_ptr(
 Dwarf_Byte_Ptr _dwarf_calculate_abbrev_section_end_ptr(
     Dwarf_CU_Context context);
 
-void _dwarf_closer(int fd);
 
 /*   This does free or munmap as appropriate. */
-void _dwarf_malloc_section_free(struct Dwarf_Section_s * sec);
+void _dwarf_malloc_section_free(Dwarf_Debug dbg,
+    struct Dwarf_Section_s * sec);
 
 enum Dwarf_Sec_Alloc_Pref
     _dwarf_determine_section_allocation_type(void);
