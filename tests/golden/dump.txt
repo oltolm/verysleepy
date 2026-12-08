@@ -1,0 +1,1226 @@
+target C:\src\verysleepy\build-gcc64\tests\spinsleep.exe
+duration 3.0175749999999999
+minidump 0
+stat Filename: C:\src\verysleepy\build-gcc64\tests\spinsleep.exe
+stat Duration: 3.017575
+stat Date: Mon Dec  7 20:09:54 2026
+stat Samples: 4018
+name function __tmainCRTStartup
+name function mainCRTStartup
+name function spinUnnamed
+name function callPlugin
+name function spin
+name function sleep1
+name function plugin
+name function blocked
+name function half
+name function main
+name function pluginSpin
+name function WaitForSingleObjectEx
+name function SleepEx
+name function GetTickCount64
+name function BaseThreadInitThunk
+name function TpCallbackMayRunLong
+name function RtlUserThreadStart
+name function RtlDelayExecution
+name function NtWaitForSingleObject
+name function ZwDelayExecution
+name function NtWaitForWorkViaWorkerFactory
+name module spinsleep
+name module spinlib
+name module KERNELBASE
+name module KERNEL32
+name module ntdll
+name file [unknown]
+name file C:/src/verysleepy/tests/spinsleep.cpp
+name file C:/src/verysleepy/tests/spinlib.cpp
+thread 1432 blocked 3.0175800000000002
+thread 4936 main 3.0175710000000002
+thread 14696 plugin 1.0612684999999999
+thread 25884 spin 3.0175800000000002
+thread 29736 late 2.0677400000000001
+thread 29764 sleep1 3.0175800000000002
+thread 30864 half 3.0175734000000003
+thread 32856 - 3.0175800000000002
+functions: 21, total 21.2344729
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 7.2686907000000005 7.2686907000000005 34.230615161631825 34.230615161631825 collapsed
+  7ffeafeb9c5b 7ffeafeb9c5b RtlUserThreadStart | ntdll | [unknown]:0 | 3.0175800000000002 21.2344729 14.210760089081374 100 collapsed
+  7ffead4f427e 7ffead4f427e WaitForSingleObjectEx | KERNELBASE | [unknown]:0 | 3.0175800000000002 3.0175800000000002 14.210760089081374 14.210760089081374 collapsed
+  7ff7abf01388 7ff7abf01388 spin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:9 | 3.0175800000000002 3.0175800000000002 14.210760089081374 14.210760089081374
+  7ff7abf01358 7ff7abf01358 spinUnnamed | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:15 | 2.0677400000000001 2.0677400000000001 9.7376563559531544 9.7376563559531544
+  7ff7abf014a0 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 1.7966629000000003 3.0175734000000003 8.4610666271824453 14.210729007546972
+  7ffe568f1308 7ffe568f1308 pluginSpin | spinlib | C:/src/verysleepy/tests/spinlib.cpp:8 | 1.0146288000000001 1.0146288000000001 4.7782151446763725 4.7782151446763725
+  7ffeaf192b17 7ffeaf192b17 GetTickCount64 | KERNEL32 | [unknown]:0 | 0.034010499999999999 0.034010499999999999 0.16016644331209182 0.16016644331209182 collapsed
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 0 18.216892900000005 0 85.789239910918653 collapsed
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 0 3.0175800000000002 0 14.210760089081374
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 0 3.0175800000000002 0 14.210760089081374
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0 3.0175710000000002 0 14.210717705170824
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 14.210717705170824
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 14.210717705170824
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 0 1.0612684999999999 0 4.9978565750035635
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 0 1.0146288000000001 0 4.7782151446763725
+  7ffeaff5a0b4 7ffeaff5a0b4 NtWaitForWorkViaWorkerFactory | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeaff56a64 7ffeaff56a64 ZwDelayExecution | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeaff56464 7ffeaff56464 NtWaitForSingleObject | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeafec3193 7ffeafec3193 RtlDelayExecution | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeafe14d0d 7ffeafe14d0d TpCallbackMayRunLong | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+order name desc: 7ff7abf01358 7ff7abf01388 7ff7abf013b2 7ffe568f1308 7ff7abf013d4 7ff7abf01312 7ff7abf015be 7ff7abf014a0 7ff7abf01363 7ff7abf0145c 7ff7abf012ce 7ffeaff56a64 7ffead4f427e 7ffeafe14d0d 7ffead56cca0 7ffeafeb9c5b 7ffeafec3193 7ffeaff5a0b4 7ffeaff56464 7ffeaf192b17 7ffeaf1adda6
+order name asc: 7ffeaf1adda6 7ffeaf192b17 7ffeaff56464 7ffeaff5a0b4 7ffeafec3193 7ffeafeb9c5b 7ffead56cca0 7ffeafe14d0d 7ffead4f427e 7ffeaff56a64 7ff7abf012ce 7ff7abf0145c 7ff7abf01363 7ff7abf014a0 7ff7abf015be 7ff7abf01312 7ff7abf013d4 7ffe568f1308 7ff7abf013b2 7ff7abf01388 7ff7abf01358
+order exclusive desc: 7ffead56cca0 7ffeafeb9c5b 7ffead4f427e 7ff7abf01388 7ff7abf01358 7ff7abf014a0 7ffe568f1308 7ffeaf192b17 7ffeaf1adda6 7ff7abf0145c 7ff7abf013b2 7ff7abf015be 7ff7abf01312 7ff7abf012ce 7ff7abf013d4 7ff7abf01363 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafe14d0d
+order exclusive asc: 7ffeafe14d0d 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ff7abf01363 7ff7abf013d4 7ff7abf012ce 7ff7abf01312 7ff7abf015be 7ff7abf013b2 7ff7abf0145c 7ffeaf1adda6 7ffeaf192b17 7ffe568f1308 7ff7abf014a0 7ff7abf01358 7ff7abf01388 7ffead4f427e 7ffeafeb9c5b 7ffead56cca0
+order inclusive desc: 7ffeafeb9c5b 7ffeaf1adda6 7ffead56cca0 7ffead4f427e 7ff7abf01388 7ff7abf0145c 7ff7abf013b2 7ff7abf014a0 7ff7abf015be 7ff7abf01312 7ff7abf012ce 7ff7abf01358 7ff7abf013d4 7ffe568f1308 7ff7abf01363 7ffeaf192b17 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafe14d0d
+order inclusive asc: 7ffeafe14d0d 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ffeaf192b17 7ff7abf01363 7ffe568f1308 7ff7abf013d4 7ff7abf01358 7ff7abf012ce 7ff7abf01312 7ff7abf015be 7ff7abf014a0 7ff7abf013b2 7ff7abf0145c 7ff7abf01388 7ffead4f427e 7ffead56cca0 7ffeaf1adda6 7ffeafeb9c5b
+order module desc: 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce 7ffe568f1308 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffead56cca0 7ffead4f427e 7ffeaf1adda6 7ffeaf192b17
+order module asc: 7ffeaf192b17 7ffeaf1adda6 7ffead4f427e 7ffead56cca0 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ffe568f1308 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be
+order source_file desc: 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ff7abf01312 7ff7abf012ce 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ffe568f1308
+order source_file asc: 7ffe568f1308 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be 7ff7abf012ce 7ff7abf01312 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4
+order source_line desc: 7ff7abf015be 7ff7abf013d4 7ff7abf01363 7ff7abf0145c 7ff7abf013b2 7ff7abf014a0 7ff7abf01358 7ff7abf01388 7ffe568f1308 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ff7abf01312 7ff7abf012ce
+order source_line asc: 7ff7abf012ce 7ff7abf01312 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ffe568f1308 7ff7abf01388 7ff7abf01358 7ff7abf014a0 7ff7abf013b2 7ff7abf0145c 7ff7abf01363 7ff7abf013d4 7ff7abf015be
+order address desc: 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ffe568f1308 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce
+order address asc: 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be 7ffe568f1308 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4
+function 7ff7abf012ce
+ self: 1, total 0
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 14.210717705170824
+ callers: 1, total 3.0175710000000002
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100
+ callees: 1, total 3.0175710000000002
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 3.0175710000000002 3.0175710000000002 100 100
+ threads: 1, total 3.0175710000000002
+  4936 main 0 3.0175710000000002 0 100
+ callstacks: 3
+  1.07684 5.0711878042425997: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701867: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580356: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf01312
+ self: 1, total 0
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 14.210717705170824
+ callers: 1, total 3.0175710000000002
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100 collapsed
+ callees: 1, total 3.0175710000000002
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100
+ threads: 1, total 3.0175710000000002
+  4936 main 0 3.0175710000000002 0 100
+ callstacks: 3
+  1.07684 5.0711878042425997: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701867: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580356: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf01358
+ self: 1, total 0
+  7ff7abf01358 7ff7abf01358 spinUnnamed | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:15 | 2.0677400000000001 2.0677400000000001 9.7376563559531544 9.7376563559531544
+ callers: 1, total 2.0677400000000001
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 2.0677400000000001 2.0677400000000001 100 100 collapsed
+ callees: 0, total 0
+ threads: 1, total 2.0677400000000001
+  29736 late 2.0677400000000001 2.0677400000000001 100 100
+ callstacks: 1
+  2.0677400000000001 9.7376563559531544: 7ff7abf01358/7ff7abf01358 spinUnnamed spinsleep C:/src/verysleepy/tests/spinsleep.cpp:15 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf01363
+ self: 1, total 0
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 0 1.0146288000000001 0 4.7782151446763725
+ callers: 1, total 1.0146288000000001
+  7ff7abf01417 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:70 | 1.0146288000000001 1.0146288000000001 100 100
+ callees: 1, total 1.0146288000000001
+  7ffe568f1308 7ffe568f1308 pluginSpin | spinlib | C:/src/verysleepy/tests/spinlib.cpp:8 | 1.0146288000000001 1.0146288000000001 100 100
+ threads: 1, total 1.0146288000000001
+  14696 plugin 0 1.0146288000000001 0 100
+ callstacks: 2
+  0.99859200000000004 4.7026926672618279: 7ffe568f1308/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0160368 0.075522477414544154: 7ffe568f130b/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf01388
+ self: 1, total 0
+  7ff7abf01388 7ff7abf01388 spin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:9 | 3.0175800000000002 3.0175800000000002 14.210760089081374 14.210760089081374
+ callers: 1, total 3.0175800000000002
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ callees: 0, total 0
+ threads: 1, total 3.0175800000000002
+  25884 spin 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 14.210760089081374: 7ff7abf01388/7ff7abf01388 spin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:9 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf013b2
+ self: 1, total 0
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 0 3.0175800000000002 0 14.210760089081374
+ callers: 1, total 3.0175800000000002
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ callees: 1, total 3.0175800000000002
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ threads: 1, total 3.0175800000000002
+  29764 sleep1 0 3.0175800000000002 0 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 14.210760089081374: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013b2/7ff7abf013b2 sleep1 spinsleep C:/src/verysleepy/tests/spinsleep.cpp:37 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf013d4
+ self: 1, total 0
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 0 1.0612684999999999 0 4.9978565750035635
+ callers: 1, total 1.0612684999999999
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 1.0612684999999999 1.0612684999999999 100 100 collapsed
+ callees: 2, total 1.0612684999999999
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 1.0146288000000001 1.0146288000000001 95.605287446108136 95.605287446108136
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 0.046639699999999999 0.046639699999999999 4.3947125538918757 4.3947125538918757 collapsed
+ threads: 1, total 1.0612684999999999
+  14696 plugin 0 1.0612684999999999 0 100
+ callstacks: 3
+  0.99859200000000004 4.7026926672618279: 7ffe568f1308/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.046639699999999999 0.21964143032719216: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013d4/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:66 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0160368 0.075522477414544154: 7ffe568f130b/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf0145c
+ self: 1, total 0
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 0 3.0175800000000002 0 14.210760089081374
+ callers: 1, total 3.0175800000000002
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ callees: 1, total 3.0175800000000002
+  7ffead4f427e 7ffead4f427e WaitForSingleObjectEx | KERNELBASE | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ threads: 1, total 3.0175800000000002
+  1432 blocked 0 3.0175800000000002 0 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 14.210760089081374: 7ffead4f427e/7ffead4f427e WaitForSingleObjectEx KERNELBASE [unknown]:0 collapsed 7ff7abf0145c/7ff7abf0145c blocked spinsleep C:/src/verysleepy/tests/spinsleep.cpp:44 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf014a0
+ self: 1, total 0
+  7ff7abf014a0 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 1.7966629000000003 3.0175734000000003 8.4610666271824453 14.210729007546972
+ callers: 1, total 3.0175734000000003
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 3.0175734000000003 3.0175734000000003 100.00000000000001 100.00000000000001 collapsed
+ callees: 2, total 1.2209105
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 1.1869000000000001 1.1869000000000001 97.214333073554542 97.214333073554542 collapsed
+  7ffeaf192b17 7ffeaf192b17 GetTickCount64 | KERNEL32 | [unknown]:0 | 0.034010499999999999 0.034010499999999999 2.7856669264454679 2.7856669264454679 collapsed
+ threads: 1, total 3.0175734000000003
+  30864 half 1.7966629000000003 3.0175734000000003 59.539989980028331 100.00000000000001
+ callstacks: 7
+  1.71214 8.0630209568328866: 7ff7abf014a0/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.1869000000000001 5.5894959370524342: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf014b1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:28 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.041979200000000001 0.19769362864665221: 7ff7abf014a2/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.027027300000000001 0.12728029618291112: 7ff7abf014a9/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.018508400000000001 0.08716204111664104: 7ffeaf192b17/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155164 0.073071745519993569: 7ff7abf014a5/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155021 0.073004402195450763: 7ffeaf192b1a/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf015be
+ self: 1, total 0
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0 3.0175710000000002 0 14.210717705170824
+ callers: 1, total 3.0175710000000002
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100
+ callees: 1, total 3.0175710000000002
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100 collapsed
+ threads: 1, total 3.0175710000000002
+  4936 main 0 3.0175710000000002 0 100
+ callstacks: 3
+  1.07684 5.0711878042425997: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701867: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580356: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffe568f1308
+ self: 1, total 0
+  7ffe568f1308 7ffe568f1308 pluginSpin | spinlib | C:/src/verysleepy/tests/spinlib.cpp:8 | 1.0146288000000001 1.0146288000000001 4.7782151446763725 4.7782151446763725
+ callers: 1, total 1.0146288000000001
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 1.0146288000000001 1.0146288000000001 100 100
+ callees: 0, total 0
+ threads: 1, total 1.0146288000000001
+  14696 plugin 1.0146288000000001 1.0146288000000001 100 100
+ callstacks: 2
+  0.99859200000000004 4.7026926672618279: 7ffe568f1308/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0160368 0.075522477414544154: 7ffe568f130b/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffead4f427e
+ self: 1, total 0
+  7ffead4f427e 7ffead4f427e WaitForSingleObjectEx | KERNELBASE | [unknown]:0 | 3.0175800000000002 3.0175800000000002 14.210760089081374 14.210760089081374 collapsed
+ callers: 1, total 3.0175800000000002
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001
+ callees: 0, total 0
+ threads: 1, total 3.0175800000000002
+  1432 blocked 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 14.210760089081374: 7ffead4f427e/7ffead4f427e WaitForSingleObjectEx KERNELBASE [unknown]:0 collapsed 7ff7abf0145c/7ff7abf0145c blocked spinsleep C:/src/verysleepy/tests/spinsleep.cpp:44 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffead56cca0
+ self: 1, total 0
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 7.2686907000000005 7.2686907000000005 34.230615161631825 34.230615161631825 collapsed
+ callers: 6, total 7.2686907000000005
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 3.0175800000000002 3.0175800000000002 41.514766889173039 41.514766889173039
+  7ff7abf014b1 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:28 | 1.1869000000000001 1.1869000000000001 16.328938030063654 16.328938030063654
+  7ff7abf01638 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:95 | 1.07684 1.07684 14.814772624731438 14.814772624731438
+  7ff7abf01607 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:92 | 0.99089400000000005 0.99089400000000005 13.632358851092674 13.632358851092674
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0.94983700000000004 0.94983700000000004 13.067511594625975 13.067511594625975
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 0.046639699999999999 0.046639699999999999 0.64165201031321906 0.64165201031321906
+ callees: 0, total 0
+ threads: 4, total 7.2686907000000005
+  29764 sleep1 3.0175800000000002 3.0175800000000002 41.514766889173039 41.514766889173039
+  4936 main 3.0175710000000002 3.0175710000000002 41.514643070450091 41.514643070450091
+  30864 half 1.1869000000000001 1.1869000000000001 16.328938030063654 16.328938030063654
+  14696 plugin 0.046639699999999999 0.046639699999999999 0.64165201031321906 0.64165201031321906
+ callstacks: 6
+  3.0175800000000002 14.210760089081374: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013b2/7ff7abf013b2 sleep1 spinsleep C:/src/verysleepy/tests/spinsleep.cpp:37 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.1869000000000001 5.5894959370524342: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf014b1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:28 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.07684 5.0711878042425997: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701867: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580356: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.046639699999999999 0.21964143032719216: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013d4/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:66 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeaf192b17
+ self: 1, total 0
+  7ffeaf192b17 7ffeaf192b17 GetTickCount64 | KERNEL32 | [unknown]:0 | 0.034010499999999999 0.034010499999999999 0.16016644331209182 0.16016644331209182 collapsed
+ callers: 1, total 0.034010499999999999
+  7ff7abf014a1 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 0.034010499999999999 0.034010499999999999 100 100
+ callees: 0, total 0
+ threads: 1, total 0.034010499999999999
+  30864 half 0.034010499999999999 0.034010499999999999 100 100
+ callstacks: 2
+  0.018508400000000001 0.08716204111664104: 7ffeaf192b17/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155021 0.073004402195450763: 7ffeaf192b1a/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeaf1adda6
+ self: 1, total 0
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 0 18.216892900000005 0 85.789239910918653 collapsed
+ callers: 1, total 18.216892900000005
+  7ffeafeb9c5b 7ffeafeb9c5b RtlUserThreadStart | ntdll | [unknown]:0 | 18.216892900000005 18.216892900000005 100 100 collapsed
+ callees: 7, total 18.216892900000005
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 3.0175800000000002 3.0175800000000002 16.564734812707822 16.564734812707822
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 3.0175800000000002 3.0175800000000002 16.564734812707822 16.564734812707822
+  7ff7abf01388 7ff7abf01388 spin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:9 | 3.0175800000000002 3.0175800000000002 16.564734812707822 16.564734812707822
+  7ff7abf014a0 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 3.0175734000000003 3.0175734000000003 16.564698582599668 16.564698582599668
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 3.0175710000000002 3.0175710000000002 16.564685408014885 16.564685408014885
+  7ff7abf01358 7ff7abf01358 spinUnnamed | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:15 | 2.0677400000000001 2.0677400000000001 11.350673308289579 11.350673308289579
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 1.0612684999999999 1.0612684999999999 5.8257382629723846 5.8257382629723846
+ threads: 7, total 18.216892900000001
+  1432 blocked 0 3.0175800000000002 0 16.564734812707826
+  25884 spin 0 3.0175800000000002 0 16.564734812707826
+  29764 sleep1 0 3.0175800000000002 0 16.564734812707826
+  30864 half 0 3.0175734000000003 0 16.564698582599672
+  4936 main 0 3.0175710000000002 0 16.564685408014888
+  29736 late 0 2.0677400000000001 0 11.350673308289581
+  14696 plugin 0 1.0612684999999999 0 5.8257382629723855
+ callstacks: 17
+  3.0175800000000002 14.210760089081374: 7ff7abf01388/7ff7abf01388 spin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:9 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  3.0175800000000002 14.210760089081374: 7ffead4f427e/7ffead4f427e WaitForSingleObjectEx KERNELBASE [unknown]:0 collapsed 7ff7abf0145c/7ff7abf0145c blocked spinsleep C:/src/verysleepy/tests/spinsleep.cpp:44 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  3.0175800000000002 14.210760089081374: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013b2/7ff7abf013b2 sleep1 spinsleep C:/src/verysleepy/tests/spinsleep.cpp:37 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  2.0677400000000001 9.7376563559531544: 7ff7abf01358/7ff7abf01358 spinUnnamed spinsleep C:/src/verysleepy/tests/spinsleep.cpp:15 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.71214 8.0630209568328866: 7ff7abf014a0/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.1869000000000001 5.5894959370524342: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf014b1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:28 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.07684 5.0711878042425997: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99859200000000004 4.7026926672618279: 7ffe568f1308/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701867: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580356: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.046639699999999999 0.21964143032719216: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013d4/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:66 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.041979200000000001 0.19769362864665221: 7ff7abf014a2/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.027027300000000001 0.12728029618291112: 7ff7abf014a9/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.018508400000000001 0.08716204111664104: 7ffeaf192b17/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0160368 0.075522477414544154: 7ffe568f130b/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155164 0.073071745519993569: 7ff7abf014a5/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155021 0.073004402195450763: 7ffeaf192b1a/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeafe14d0d
+ self: 1, total 0
+  7ffeafe14d0d 7ffeafe14d0d TpCallbackMayRunLong | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeafeb9c5b
+ self: 1, total 0
+  7ffeafeb9c5b 7ffeafeb9c5b RtlUserThreadStart | ntdll | [unknown]:0 | 3.0175800000000002 21.2344729 14.210760089081374 100 collapsed
+ callers: 0, total 0
+ callees: 1, total 18.216892900000005
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 18.216892900000005 18.216892900000005 100 100 collapsed
+ threads: 8, total 21.2344729
+  32856 - 3.0175800000000002 3.0175800000000002 14.210760089081374 14.210760089081374
+  1432 blocked 0 3.0175800000000002 0 14.210760089081374
+  25884 spin 0 3.0175800000000002 0 14.210760089081374
+  29764 sleep1 0 3.0175800000000002 0 14.210760089081374
+  30864 half 0 3.0175734000000003 0 14.210729007546972
+  4936 main 0 3.0175710000000002 0 14.210717705170824
+  29736 late 0 2.0677400000000001 0 9.7376563559531544
+  14696 plugin 0 1.0612684999999999 0 4.9978565750035635
+ callstacks: 18
+  3.0175800000000002 14.210760089081374: 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  3.0175800000000002 14.210760089081374: 7ff7abf01388/7ff7abf01388 spin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:9 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  3.0175800000000002 14.210760089081374: 7ffead4f427e/7ffead4f427e WaitForSingleObjectEx KERNELBASE [unknown]:0 collapsed 7ff7abf0145c/7ff7abf0145c blocked spinsleep C:/src/verysleepy/tests/spinsleep.cpp:44 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  3.0175800000000002 14.210760089081374: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013b2/7ff7abf013b2 sleep1 spinsleep C:/src/verysleepy/tests/spinsleep.cpp:37 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  2.0677400000000001 9.7376563559531544: 7ff7abf01358/7ff7abf01358 spinUnnamed spinsleep C:/src/verysleepy/tests/spinsleep.cpp:15 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.71214 8.0630209568328866: 7ff7abf014a0/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.1869000000000001 5.5894959370524342: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf014b1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:28 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.07684 5.0711878042425997: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99859200000000004 4.7026926672618279: 7ffe568f1308/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701867: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580356: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.046639699999999999 0.21964143032719216: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013d4/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:66 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.041979200000000001 0.19769362864665221: 7ff7abf014a2/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.027027300000000001 0.12728029618291112: 7ff7abf014a9/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.018508400000000001 0.08716204111664104: 7ffeaf192b17/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0160368 0.075522477414544154: 7ffe568f130b/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155164 0.073071745519993569: 7ff7abf014a5/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155021 0.073004402195450763: 7ffeaf192b1a/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeafec3193
+ self: 1, total 0
+  7ffeafec3193 7ffeafec3193 RtlDelayExecution | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeaff56464
+ self: 1, total 0
+  7ffeaff56464 7ffeaff56464 NtWaitForSingleObject | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeaff56a64
+ self: 1, total 0
+  7ffeaff56a64 7ffeaff56a64 ZwDelayExecution | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeaff5a0b4
+ self: 1, total 0
+  7ffeaff5a0b4 7ffeaff5a0b4 NtWaitForWorkViaWorkerFactory | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+lines [unknown]: 0=13.337861200000003
+lines C:/src/verysleepy/tests/spinsleep.cpp: 9=3.0175800000000002 15=2.0677400000000001 26=1.7966629000000003
+lines C:/src/verysleepy/tests/spinlib.cpp: 8=1.0146288000000001
+root spin: 21, total 3.0175800000000002
+  7ff7abf01388 7ff7abf01388 spin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:9 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001
+  7ffeaff5a0b4 7ffeaff5a0b4 NtWaitForWorkViaWorkerFactory | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeaff56a64 7ffeaff56a64 ZwDelayExecution | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeaff56464 7ffeaff56464 NtWaitForSingleObject | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeafec3193 7ffeafec3193 RtlDelayExecution | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeafeb9c5b 7ffeafeb9c5b RtlUserThreadStart | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeafe14d0d 7ffeafe14d0d TpCallbackMayRunLong | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeaf192b17 7ffeaf192b17 GetTickCount64 | KERNEL32 | [unknown]:0 | 0 0 0 0 collapsed
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 0 0 0 0 collapsed
+  7ffead4f427e 7ffead4f427e WaitForSingleObjectEx | KERNELBASE | [unknown]:0 | 0 0 0 0 collapsed
+  7ffe568f1308 7ffe568f1308 pluginSpin | spinlib | C:/src/verysleepy/tests/spinlib.cpp:8 | 0 0 0 0
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0 0 0 0
+  7ff7abf014a0 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 0 0 0 0
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 0 0 0 0
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 0 0 0 0
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 0 0 0 0
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 0 0 0 0
+  7ff7abf01358 7ff7abf01358 spinUnnamed | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:15 | 0 0 0 0
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 0 0 0 0
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 0 0 0 0
+order name desc: 7ff7abf01358 7ff7abf01388 7ff7abf013b2 7ffe568f1308 7ff7abf013d4 7ff7abf01312 7ff7abf015be 7ff7abf014a0 7ff7abf01363 7ff7abf0145c 7ff7abf012ce 7ffeaff56a64 7ffead4f427e 7ffeafe14d0d 7ffead56cca0 7ffeafeb9c5b 7ffeafec3193 7ffeaff5a0b4 7ffeaff56464 7ffeaf192b17 7ffeaf1adda6
+order name asc: 7ffeaf1adda6 7ffeaf192b17 7ffeaff56464 7ffeaff5a0b4 7ffeafec3193 7ffeafeb9c5b 7ffead56cca0 7ffeafe14d0d 7ffead4f427e 7ffeaff56a64 7ff7abf012ce 7ff7abf0145c 7ff7abf01363 7ff7abf014a0 7ff7abf015be 7ff7abf01312 7ff7abf013d4 7ffe568f1308 7ff7abf013b2 7ff7abf01388 7ff7abf01358
+order exclusive desc: 7ff7abf01388 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ffe568f1308 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce
+order exclusive asc: 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be 7ffe568f1308 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ff7abf01388
+order inclusive desc: 7ff7abf01388 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ffe568f1308 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce
+order inclusive asc: 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be 7ffe568f1308 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ff7abf01388
+order module desc: 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce 7ffe568f1308 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffead56cca0 7ffead4f427e 7ffeaf1adda6 7ffeaf192b17
+order module asc: 7ffeaf192b17 7ffeaf1adda6 7ffead4f427e 7ffead56cca0 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ffe568f1308 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be
+order source_file desc: 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ff7abf01312 7ff7abf012ce 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ffe568f1308
+order source_file asc: 7ffe568f1308 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be 7ff7abf012ce 7ff7abf01312 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4
+order source_line desc: 7ff7abf015be 7ff7abf013d4 7ff7abf01363 7ff7abf0145c 7ff7abf013b2 7ff7abf014a0 7ff7abf01358 7ff7abf01388 7ffe568f1308 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ff7abf01312 7ff7abf012ce
+order source_line asc: 7ff7abf012ce 7ff7abf01312 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ffe568f1308 7ff7abf01388 7ff7abf01358 7ff7abf014a0 7ff7abf013b2 7ff7abf0145c 7ff7abf01363 7ff7abf013d4 7ff7abf015be
+order address desc: 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ffe568f1308 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce
+order address asc: 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be 7ffe568f1308 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4
+function 7ff7abf012ce
+ self: 1, total 0
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf01312
+ self: 1, total 0
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf01358
+ self: 1, total 0
+  7ff7abf01358 7ff7abf01358 spinUnnamed | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:15 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf01363
+ self: 1, total 0
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf01388
+ self: 1, total 0
+  7ff7abf01388 7ff7abf01388 spin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:9 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 1, total 3.0175800000000002
+  25884 spin 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 100.00000000000001: 7ff7abf01388/7ff7abf01388 spin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:9 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf013b2
+ self: 1, total 0
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf013d4
+ self: 1, total 0
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf0145c
+ self: 1, total 0
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf014a0
+ self: 1, total 0
+  7ff7abf014a0 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf015be
+ self: 1, total 0
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffe568f1308
+ self: 1, total 0
+  7ffe568f1308 7ffe568f1308 pluginSpin | spinlib | C:/src/verysleepy/tests/spinlib.cpp:8 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffead4f427e
+ self: 1, total 0
+  7ffead4f427e 7ffead4f427e WaitForSingleObjectEx | KERNELBASE | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffead56cca0
+ self: 1, total 0
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeaf192b17
+ self: 1, total 0
+  7ffeaf192b17 7ffeaf192b17 GetTickCount64 | KERNEL32 | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeaf1adda6
+ self: 1, total 0
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 1
+  3.0175800000000002 100.00000000000001: 7ff7abf01388/7ff7abf01388 spin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:9 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeafe14d0d
+ self: 1, total 0
+  7ffeafe14d0d 7ffeafe14d0d TpCallbackMayRunLong | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeafeb9c5b
+ self: 1, total 0
+  7ffeafeb9c5b 7ffeafeb9c5b RtlUserThreadStart | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 1
+  3.0175800000000002 100.00000000000001: 7ff7abf01388/7ff7abf01388 spin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:9 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeafec3193
+ self: 1, total 0
+  7ffeafec3193 7ffeafec3193 RtlDelayExecution | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeaff56464
+ self: 1, total 0
+  7ffeaff56464 7ffeaff56464 NtWaitForSingleObject | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeaff56a64
+ self: 1, total 0
+  7ffeaff56a64 7ffeaff56a64 ZwDelayExecution | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeaff5a0b4
+ self: 1, total 0
+  7ffeaff5a0b4 7ffeaff5a0b4 NtWaitForWorkViaWorkerFactory | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+two threads: 21, total 6.0351509999999999
+  7ffead4f427e 7ffead4f427e WaitForSingleObjectEx | KERNELBASE | [unknown]:0 | 3.0175800000000002 3.0175800000000002 50.000074563171665 50.000074563171665 collapsed
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 3.0175710000000002 3.0175710000000002 49.999925436828349 49.999925436828349 collapsed
+  7ffeafeb9c5b 7ffeafeb9c5b RtlUserThreadStart | ntdll | [unknown]:0 | 0 6.0351509999999999 0 100 collapsed
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 0 6.0351509999999999 0 100 collapsed
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 0 3.0175800000000002 0 50.000074563171665
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0 3.0175710000000002 0 49.999925436828349
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 49.999925436828349
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 49.999925436828349
+  7ffeaff5a0b4 7ffeaff5a0b4 NtWaitForWorkViaWorkerFactory | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeaff56a64 7ffeaff56a64 ZwDelayExecution | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeaff56464 7ffeaff56464 NtWaitForSingleObject | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeafec3193 7ffeafec3193 RtlDelayExecution | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeafe14d0d 7ffeafe14d0d TpCallbackMayRunLong | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+  7ffeaf192b17 7ffeaf192b17 GetTickCount64 | KERNEL32 | [unknown]:0 | 0 0 0 0 collapsed
+  7ffe568f1308 7ffe568f1308 pluginSpin | spinlib | C:/src/verysleepy/tests/spinlib.cpp:8 | 0 0 0 0
+  7ff7abf014a0 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 0 0 0 0
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 0 0 0 0
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 0 0 0 0
+  7ff7abf01388 7ff7abf01388 spin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:9 | 0 0 0 0
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 0 0 0 0
+  7ff7abf01358 7ff7abf01358 spinUnnamed | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:15 | 0 0 0 0
+order name desc: 7ff7abf01358 7ff7abf01388 7ff7abf013b2 7ffe568f1308 7ff7abf013d4 7ff7abf01312 7ff7abf015be 7ff7abf014a0 7ff7abf01363 7ff7abf0145c 7ff7abf012ce 7ffeaff56a64 7ffead4f427e 7ffeafe14d0d 7ffead56cca0 7ffeafeb9c5b 7ffeafec3193 7ffeaff5a0b4 7ffeaff56464 7ffeaf192b17 7ffeaf1adda6
+order name asc: 7ffeaf1adda6 7ffeaf192b17 7ffeaff56464 7ffeaff5a0b4 7ffeafec3193 7ffeafeb9c5b 7ffead56cca0 7ffeafe14d0d 7ffead4f427e 7ffeaff56a64 7ff7abf012ce 7ff7abf0145c 7ff7abf01363 7ff7abf014a0 7ff7abf015be 7ff7abf01312 7ff7abf013d4 7ffe568f1308 7ff7abf013b2 7ff7abf01388 7ff7abf01358
+order exclusive desc: 7ffead4f427e 7ffead56cca0 7ffeafeb9c5b 7ffeaf1adda6 7ff7abf0145c 7ff7abf015be 7ff7abf01312 7ff7abf012ce 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafe14d0d 7ffeaf192b17 7ffe568f1308 7ff7abf014a0 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358
+order exclusive asc: 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf014a0 7ffe568f1308 7ffeaf192b17 7ffeafe14d0d 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ff7abf012ce 7ff7abf01312 7ff7abf015be 7ff7abf0145c 7ffeaf1adda6 7ffeafeb9c5b 7ffead56cca0 7ffead4f427e
+order inclusive desc: 7ffeafeb9c5b 7ffeaf1adda6 7ffead4f427e 7ff7abf0145c 7ffead56cca0 7ff7abf015be 7ff7abf01312 7ff7abf012ce 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafe14d0d 7ffeaf192b17 7ffe568f1308 7ff7abf014a0 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358
+order inclusive asc: 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf014a0 7ffe568f1308 7ffeaf192b17 7ffeafe14d0d 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ff7abf012ce 7ff7abf01312 7ff7abf015be 7ffead56cca0 7ff7abf0145c 7ffead4f427e 7ffeaf1adda6 7ffeafeb9c5b
+order module desc: 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce 7ffe568f1308 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffead56cca0 7ffead4f427e 7ffeaf1adda6 7ffeaf192b17
+order module asc: 7ffeaf192b17 7ffeaf1adda6 7ffead4f427e 7ffead56cca0 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ffe568f1308 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be
+order source_file desc: 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ff7abf01312 7ff7abf012ce 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ffe568f1308
+order source_file asc: 7ffe568f1308 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be 7ff7abf012ce 7ff7abf01312 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4
+order source_line desc: 7ff7abf015be 7ff7abf013d4 7ff7abf01363 7ff7abf0145c 7ff7abf013b2 7ff7abf014a0 7ff7abf01358 7ff7abf01388 7ffe568f1308 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ff7abf01312 7ff7abf012ce
+order source_line asc: 7ff7abf012ce 7ff7abf01312 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ffe568f1308 7ff7abf01388 7ff7abf01358 7ff7abf014a0 7ff7abf013b2 7ff7abf0145c 7ff7abf01363 7ff7abf013d4 7ff7abf015be
+order address desc: 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ffe568f1308 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce
+order address asc: 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be 7ffe568f1308 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4
+function 7ff7abf012ce
+ self: 1, total 0
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 49.999925436828349
+ callers: 1, total 3.0175710000000002
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100
+ callees: 1, total 3.0175710000000002
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 3.0175710000000002 3.0175710000000002 100 100
+ threads: 1, total 3.0175710000000002
+  4936 main 0 3.0175710000000002 0 100
+ callstacks: 3
+  1.07684 17.842801282022602: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 16.418710981713634: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 15.738413173092107: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf01312
+ self: 1, total 0
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 49.999925436828349
+ callers: 1, total 3.0175710000000002
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100 collapsed
+ callees: 1, total 3.0175710000000002
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100
+ threads: 1, total 3.0175710000000002
+  4936 main 0 3.0175710000000002 0 100
+ callstacks: 3
+  1.07684 17.842801282022602: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 16.418710981713634: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 15.738413173092107: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf01358
+ self: 1, total 0
+  7ff7abf01358 7ff7abf01358 spinUnnamed | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:15 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf01363
+ self: 1, total 0
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf01388
+ self: 1, total 0
+  7ff7abf01388 7ff7abf01388 spin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:9 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf013b2
+ self: 1, total 0
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf013d4
+ self: 1, total 0
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf0145c
+ self: 1, total 0
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 0 3.0175800000000002 0 50.000074563171665
+ callers: 1, total 3.0175800000000002
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ callees: 1, total 3.0175800000000002
+  7ffead4f427e 7ffead4f427e WaitForSingleObjectEx | KERNELBASE | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ threads: 1, total 3.0175800000000002
+  1432 blocked 0 3.0175800000000002 0 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 50.000074563171665: 7ffead4f427e/7ffead4f427e WaitForSingleObjectEx KERNELBASE [unknown]:0 collapsed 7ff7abf0145c/7ff7abf0145c blocked spinsleep C:/src/verysleepy/tests/spinsleep.cpp:44 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf014a0
+ self: 1, total 0
+  7ff7abf014a0 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ff7abf015be
+ self: 1, total 0
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0 3.0175710000000002 0 49.999925436828349
+ callers: 1, total 3.0175710000000002
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100
+ callees: 1, total 3.0175710000000002
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100 collapsed
+ threads: 1, total 3.0175710000000002
+  4936 main 0 3.0175710000000002 0 100
+ callstacks: 3
+  1.07684 17.842801282022602: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 16.418710981713634: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 15.738413173092107: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffe568f1308
+ self: 1, total 0
+  7ffe568f1308 7ffe568f1308 pluginSpin | spinlib | C:/src/verysleepy/tests/spinlib.cpp:8 | 0 0 0 0
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffead4f427e
+ self: 1, total 0
+  7ffead4f427e 7ffead4f427e WaitForSingleObjectEx | KERNELBASE | [unknown]:0 | 3.0175800000000002 3.0175800000000002 50.000074563171665 50.000074563171665 collapsed
+ callers: 1, total 3.0175800000000002
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001
+ callees: 0, total 0
+ threads: 1, total 3.0175800000000002
+  1432 blocked 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 50.000074563171665: 7ffead4f427e/7ffead4f427e WaitForSingleObjectEx KERNELBASE [unknown]:0 collapsed 7ff7abf0145c/7ff7abf0145c blocked spinsleep C:/src/verysleepy/tests/spinsleep.cpp:44 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffead56cca0
+ self: 1, total 0
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 3.0175710000000002 3.0175710000000002 49.999925436828349 49.999925436828349 collapsed
+ callers: 3, total 3.0175710000000002
+  7ff7abf01638 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:95 | 1.07684 1.07684 35.685655780758758 35.685655780758758
+  7ff7abf01607 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:92 | 0.99089400000000005 0.99089400000000005 32.837470932746903 32.837470932746903
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0.94983700000000004 0.94983700000000004 31.476873286494332 31.476873286494332
+ callees: 0, total 0
+ threads: 1, total 3.0175710000000002
+  4936 main 3.0175710000000002 3.0175710000000002 100 100
+ callstacks: 3
+  1.07684 17.842801282022602: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 16.418710981713634: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 15.738413173092107: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeaf192b17
+ self: 1, total 0
+  7ffeaf192b17 7ffeaf192b17 GetTickCount64 | KERNEL32 | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeaf1adda6
+ self: 1, total 0
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 0 6.0351509999999999 0 100 collapsed
+ callers: 1, total 6.0351509999999999
+  7ffeafeb9c5b 7ffeafeb9c5b RtlUserThreadStart | ntdll | [unknown]:0 | 6.0351509999999999 6.0351509999999999 100 100 collapsed
+ callees: 2, total 6.0351509999999999
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 3.0175800000000002 3.0175800000000002 50.000074563171665 50.000074563171665
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 3.0175710000000002 3.0175710000000002 49.999925436828349 49.999925436828349
+ threads: 2, total 6.0351510000000008
+  1432 blocked 0 3.0175800000000002 0 50.000074563171658
+  4936 main 0 3.0175710000000002 0 49.999925436828342
+ callstacks: 4
+  3.0175800000000002 50.000074563171665: 7ffead4f427e/7ffead4f427e WaitForSingleObjectEx KERNELBASE [unknown]:0 collapsed 7ff7abf0145c/7ff7abf0145c blocked spinsleep C:/src/verysleepy/tests/spinsleep.cpp:44 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.07684 17.842801282022602: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 16.418710981713634: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 15.738413173092107: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeafe14d0d
+ self: 1, total 0
+  7ffeafe14d0d 7ffeafe14d0d TpCallbackMayRunLong | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeafeb9c5b
+ self: 1, total 0
+  7ffeafeb9c5b 7ffeafeb9c5b RtlUserThreadStart | ntdll | [unknown]:0 | 0 6.0351509999999999 0 100 collapsed
+ callers: 0, total 0
+ callees: 1, total 6.0351509999999999
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 6.0351509999999999 6.0351509999999999 100 100 collapsed
+ threads: 2, total 6.0351510000000008
+  1432 blocked 0 3.0175800000000002 0 50.000074563171658
+  4936 main 0 3.0175710000000002 0 49.999925436828342
+ callstacks: 4
+  3.0175800000000002 50.000074563171665: 7ffead4f427e/7ffead4f427e WaitForSingleObjectEx KERNELBASE [unknown]:0 collapsed 7ff7abf0145c/7ff7abf0145c blocked spinsleep C:/src/verysleepy/tests/spinsleep.cpp:44 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.07684 17.842801282022602: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 16.418710981713634: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 15.738413173092107: 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeafec3193
+ self: 1, total 0
+  7ffeafec3193 7ffeafec3193 RtlDelayExecution | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeaff56464
+ self: 1, total 0
+  7ffeaff56464 7ffeaff56464 NtWaitForSingleObject | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeaff56a64
+ self: 1, total 0
+  7ffeaff56a64 7ffeaff56a64 ZwDelayExecution | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+function 7ffeaff5a0b4
+ self: 1, total 0
+  7ffeaff5a0b4 7ffeaff5a0b4 NtWaitForWorkViaWorkerFactory | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+ callers: 0, total 0
+ callees: 0, total 0
+ threads: 0, total 0
+ callstacks: 0
+filter 0: 10, total 21.2344729
+  7ffead4f427e 7ffead4f427e WaitForSingleObjectEx | KERNELBASE | [unknown]:0 | 3.0175800000000002 3.0175800000000002 14.210760089081374 14.210760089081374 collapsed
+  7ff7abf01388 7ff7abf01388 spin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:9 | 3.0175800000000002 3.0175800000000002 14.210760089081374 14.210760089081374
+  7ff7abf01358 7ff7abf01358 spinUnnamed | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:15 | 2.0677400000000001 2.0677400000000001 9.7376563559531544 9.7376563559531544
+  7ffe568f1308 7ffe568f1308 pluginSpin | spinlib | C:/src/verysleepy/tests/spinlib.cpp:8 | 1.0146288000000001 1.0146288000000001 4.7782151446763725 4.7782151446763725
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0 3.0175710000000002 0 14.210717705170824
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 14.210717705170824
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 14.210717705170824
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 0 1.0612684999999999 0 4.9978565750035635
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 0 1.0146288000000001 0 4.7782151446763725
+  7ffeaff56464 7ffeaff56464 NtWaitForSingleObject | ntdll | [unknown]:0 | 0 0 0 0 collapsed
+order name desc: 7ff7abf01358 7ff7abf01388 7ffe568f1308 7ff7abf013d4 7ff7abf01312 7ff7abf015be 7ff7abf01363 7ff7abf012ce 7ffead4f427e 7ffeaff56464
+order name asc: 7ffeaff56464 7ffead4f427e 7ff7abf012ce 7ff7abf01363 7ff7abf015be 7ff7abf01312 7ff7abf013d4 7ffe568f1308 7ff7abf01388 7ff7abf01358
+order exclusive desc: 7ffead4f427e 7ff7abf01388 7ff7abf01358 7ffe568f1308 7ff7abf015be 7ff7abf01312 7ff7abf012ce 7ff7abf013d4 7ff7abf01363 7ffeaff56464
+order exclusive asc: 7ffeaff56464 7ff7abf01363 7ff7abf013d4 7ff7abf012ce 7ff7abf01312 7ff7abf015be 7ffe568f1308 7ff7abf01358 7ff7abf01388 7ffead4f427e
+order inclusive desc: 7ffead4f427e 7ff7abf01388 7ff7abf015be 7ff7abf01312 7ff7abf012ce 7ff7abf01358 7ff7abf013d4 7ffe568f1308 7ff7abf01363 7ffeaff56464
+order inclusive asc: 7ffeaff56464 7ff7abf01363 7ffe568f1308 7ff7abf013d4 7ff7abf01358 7ff7abf012ce 7ff7abf01312 7ff7abf015be 7ff7abf01388 7ffead4f427e
+order module desc: 7ff7abf015be 7ff7abf013d4 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce 7ffe568f1308 7ffeaff56464 7ffead4f427e
+order module asc: 7ffead4f427e 7ffeaff56464 7ffe568f1308 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013d4 7ff7abf015be
+order source_file desc: 7ffeaff56464 7ffead4f427e 7ff7abf01312 7ff7abf012ce 7ff7abf015be 7ff7abf013d4 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ffe568f1308
+order source_file asc: 7ffe568f1308 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013d4 7ff7abf015be 7ff7abf012ce 7ff7abf01312 7ffead4f427e 7ffeaff56464
+order source_line desc: 7ff7abf015be 7ff7abf013d4 7ff7abf01363 7ff7abf01358 7ff7abf01388 7ffe568f1308 7ffeaff56464 7ffead4f427e 7ff7abf01312 7ff7abf012ce
+order source_line asc: 7ff7abf012ce 7ff7abf01312 7ffead4f427e 7ffeaff56464 7ffe568f1308 7ff7abf01388 7ff7abf01358 7ff7abf01363 7ff7abf013d4 7ff7abf015be
+order address desc: 7ffeaff56464 7ffead4f427e 7ffe568f1308 7ff7abf015be 7ff7abf013d4 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce
+order address asc: 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013d4 7ff7abf015be 7ffe568f1308 7ffead4f427e 7ffeaff56464
+filter 1: 11, total 21.2344729
+  7ff7abf01388 7ff7abf01388 spin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:9 | 3.0175800000000002 3.0175800000000002 14.210760089081374 14.210760089081374
+  7ff7abf01358 7ff7abf01358 spinUnnamed | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:15 | 2.0677400000000001 2.0677400000000001 9.7376563559531544 9.7376563559531544
+  7ff7abf014a0 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 1.7966629000000003 3.0175734000000003 8.4610666271824453 14.210729007546972
+  7ffe568f1308 7ffe568f1308 pluginSpin | spinlib | C:/src/verysleepy/tests/spinlib.cpp:8 | 1.0146288000000001 1.0146288000000001 4.7782151446763725 4.7782151446763725
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 0 3.0175800000000002 0 14.210760089081374
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 0 3.0175800000000002 0 14.210760089081374
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0 3.0175710000000002 0 14.210717705170824
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 14.210717705170824
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 14.210717705170824
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 0 1.0612684999999999 0 4.9978565750035635
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 0 1.0146288000000001 0 4.7782151446763725
+order name desc: 7ff7abf01358 7ff7abf01388 7ff7abf013b2 7ffe568f1308 7ff7abf013d4 7ff7abf01312 7ff7abf015be 7ff7abf014a0 7ff7abf01363 7ff7abf0145c 7ff7abf012ce
+order name asc: 7ff7abf012ce 7ff7abf0145c 7ff7abf01363 7ff7abf014a0 7ff7abf015be 7ff7abf01312 7ff7abf013d4 7ffe568f1308 7ff7abf013b2 7ff7abf01388 7ff7abf01358
+order exclusive desc: 7ff7abf01388 7ff7abf01358 7ff7abf014a0 7ffe568f1308 7ff7abf0145c 7ff7abf013b2 7ff7abf015be 7ff7abf01312 7ff7abf012ce 7ff7abf013d4 7ff7abf01363
+order exclusive asc: 7ff7abf01363 7ff7abf013d4 7ff7abf012ce 7ff7abf01312 7ff7abf015be 7ff7abf013b2 7ff7abf0145c 7ffe568f1308 7ff7abf014a0 7ff7abf01358 7ff7abf01388
+order inclusive desc: 7ff7abf01388 7ff7abf0145c 7ff7abf013b2 7ff7abf014a0 7ff7abf015be 7ff7abf01312 7ff7abf012ce 7ff7abf01358 7ff7abf013d4 7ffe568f1308 7ff7abf01363
+order inclusive asc: 7ff7abf01363 7ffe568f1308 7ff7abf013d4 7ff7abf01358 7ff7abf012ce 7ff7abf01312 7ff7abf015be 7ff7abf014a0 7ff7abf013b2 7ff7abf0145c 7ff7abf01388
+order module desc: 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce 7ffe568f1308
+order module asc: 7ffe568f1308 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be
+order source_file desc: 7ff7abf01312 7ff7abf012ce 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ffe568f1308
+order source_file asc: 7ffe568f1308 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be 7ff7abf012ce 7ff7abf01312
+order source_line desc: 7ff7abf015be 7ff7abf013d4 7ff7abf01363 7ff7abf0145c 7ff7abf013b2 7ff7abf014a0 7ff7abf01358 7ff7abf01388 7ffe568f1308 7ff7abf01312 7ff7abf012ce
+order source_line asc: 7ff7abf012ce 7ff7abf01312 7ffe568f1308 7ff7abf01388 7ff7abf01358 7ff7abf014a0 7ff7abf013b2 7ff7abf0145c 7ff7abf01363 7ff7abf013d4 7ff7abf015be
+order address desc: 7ffe568f1308 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce
+order address asc: 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be 7ffe568f1308
+filter 2: 9, total 21.2344729
+  7ff7abf01388 7ff7abf01388 spin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:9 | 3.0175800000000002 3.0175800000000002 14.210760089081374 14.210760089081374
+  7ff7abf01358 7ff7abf01358 spinUnnamed | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:15 | 2.0677400000000001 2.0677400000000001 9.7376563559531544 9.7376563559531544
+  7ff7abf014a0 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 1.7966629000000003 3.0175734000000003 8.4610666271824453 14.210729007546972
+  7ffe568f1308 7ffe568f1308 pluginSpin | spinlib | C:/src/verysleepy/tests/spinlib.cpp:8 | 1.0146288000000001 1.0146288000000001 4.7782151446763725 4.7782151446763725
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 0 3.0175800000000002 0 14.210760089081374
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 0 3.0175800000000002 0 14.210760089081374
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0 3.0175710000000002 0 14.210717705170824
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 0 1.0612684999999999 0 4.9978565750035635
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 0 1.0146288000000001 0 4.7782151446763725
+order name desc: 7ff7abf01358 7ff7abf01388 7ff7abf013b2 7ffe568f1308 7ff7abf013d4 7ff7abf015be 7ff7abf014a0 7ff7abf01363 7ff7abf0145c
+order name asc: 7ff7abf0145c 7ff7abf01363 7ff7abf014a0 7ff7abf015be 7ff7abf013d4 7ffe568f1308 7ff7abf013b2 7ff7abf01388 7ff7abf01358
+order exclusive desc: 7ff7abf01388 7ff7abf01358 7ff7abf014a0 7ffe568f1308 7ff7abf0145c 7ff7abf013b2 7ff7abf015be 7ff7abf013d4 7ff7abf01363
+order exclusive asc: 7ff7abf01363 7ff7abf013d4 7ff7abf015be 7ff7abf013b2 7ff7abf0145c 7ffe568f1308 7ff7abf014a0 7ff7abf01358 7ff7abf01388
+order inclusive desc: 7ff7abf01388 7ff7abf0145c 7ff7abf013b2 7ff7abf014a0 7ff7abf015be 7ff7abf01358 7ff7abf013d4 7ffe568f1308 7ff7abf01363
+order inclusive asc: 7ff7abf01363 7ffe568f1308 7ff7abf013d4 7ff7abf01358 7ff7abf015be 7ff7abf014a0 7ff7abf013b2 7ff7abf0145c 7ff7abf01388
+order module desc: 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ffe568f1308
+order module asc: 7ffe568f1308 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be
+order source_file desc: 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ffe568f1308
+order source_file asc: 7ffe568f1308 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be
+order source_line desc: 7ff7abf015be 7ff7abf013d4 7ff7abf01363 7ff7abf0145c 7ff7abf013b2 7ff7abf014a0 7ff7abf01358 7ff7abf01388 7ffe568f1308
+order source_line asc: 7ffe568f1308 7ff7abf01388 7ff7abf01358 7ff7abf014a0 7ff7abf013b2 7ff7abf0145c 7ff7abf01363 7ff7abf013d4 7ff7abf015be
+order address desc: 7ffe568f1308 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358
+order address asc: 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be 7ffe568f1308
+not collapsed: 21, total 21.234472900000004
+  7ffeaff56a64 7ffeaff56a64 ZwDelayExecution | ntdll | [unknown]:0 | 7.2686907000000005 7.2686907000000005 34.230615161631818 34.230615161631818 collapsed
+  7ffeaff5a0b4 7ffeaff5a0b4 NtWaitForWorkViaWorkerFactory | ntdll | [unknown]:0 | 3.0175800000000002 3.0175800000000002 14.210760089081372 14.210760089081372 collapsed
+  7ffeaff56464 7ffeaff56464 NtWaitForSingleObject | ntdll | [unknown]:0 | 3.0175800000000002 3.0175800000000002 14.210760089081372 14.210760089081372 collapsed
+  7ff7abf01388 7ff7abf01388 spin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:9 | 3.0175800000000002 3.0175800000000002 14.210760089081372 14.210760089081372
+  7ff7abf01358 7ff7abf01358 spinUnnamed | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:15 | 2.0677400000000001 2.0677400000000001 9.7376563559531526 9.7376563559531526
+  7ff7abf014a0 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 1.7966629000000003 3.0175734000000003 8.4610666271824435 14.210729007546968
+  7ffe568f1308 7ffe568f1308 pluginSpin | spinlib | C:/src/verysleepy/tests/spinlib.cpp:8 | 1.0146288000000001 1.0146288000000001 4.7782151446763717 4.7782151446763717
+  7ffeaf192b17 7ffeaf192b17 GetTickCount64 | KERNEL32 | [unknown]:0 | 0.034010499999999999 0.034010499999999999 0.16016644331209179 0.16016644331209179 collapsed
+  7ffeafeb9c5b 7ffeafeb9c5b RtlUserThreadStart | ntdll | [unknown]:0 | 0 21.234472900000004 0 100.00000000000001 collapsed
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 0 21.234472900000004 0 100.00000000000001 collapsed
+  7ffeafec3193 7ffeafec3193 RtlDelayExecution | ntdll | [unknown]:0 | 0 7.2686907000000005 0 34.230615161631818 collapsed
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 0 7.2686907000000005 0 34.230615161631818 collapsed
+  7ffeafe14d0d 7ffeafe14d0d TpCallbackMayRunLong | ntdll | [unknown]:0 | 0 3.0175800000000002 0 14.210760089081372 collapsed
+  7ffead4f427e 7ffead4f427e WaitForSingleObjectEx | KERNELBASE | [unknown]:0 | 0 3.0175800000000002 0 14.210760089081372 collapsed
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 0 3.0175800000000002 0 14.210760089081372
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 0 3.0175800000000002 0 14.210760089081372
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0 3.0175710000000002 0 14.21071770517082
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 14.21071770517082
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 14.21071770517082
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 0 1.0612685000000002 0 4.9978565750035644
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 0 1.0146288000000001 0 4.7782151446763717
+order name desc: 7ff7abf01358 7ff7abf01388 7ff7abf013b2 7ffe568f1308 7ff7abf013d4 7ff7abf01312 7ff7abf015be 7ff7abf014a0 7ff7abf01363 7ff7abf0145c 7ff7abf012ce 7ffeaff56a64 7ffead4f427e 7ffeafe14d0d 7ffead56cca0 7ffeafeb9c5b 7ffeafec3193 7ffeaff5a0b4 7ffeaff56464 7ffeaf192b17 7ffeaf1adda6
+order name asc: 7ffeaf1adda6 7ffeaf192b17 7ffeaff56464 7ffeaff5a0b4 7ffeafec3193 7ffeafeb9c5b 7ffead56cca0 7ffeafe14d0d 7ffead4f427e 7ffeaff56a64 7ff7abf012ce 7ff7abf0145c 7ff7abf01363 7ff7abf014a0 7ff7abf015be 7ff7abf01312 7ff7abf013d4 7ffe568f1308 7ff7abf013b2 7ff7abf01388 7ff7abf01358
+order exclusive desc: 7ffeaff56a64 7ffeaff5a0b4 7ffeaff56464 7ff7abf01388 7ff7abf01358 7ff7abf014a0 7ffe568f1308 7ffeaf192b17 7ffeafeb9c5b 7ffeaf1adda6 7ffeafec3193 7ffead56cca0 7ffeafe14d0d 7ffead4f427e 7ff7abf0145c 7ff7abf013b2 7ff7abf015be 7ff7abf01312 7ff7abf012ce 7ff7abf013d4 7ff7abf01363
+order exclusive asc: 7ff7abf01363 7ff7abf013d4 7ff7abf012ce 7ff7abf01312 7ff7abf015be 7ff7abf013b2 7ff7abf0145c 7ffead4f427e 7ffeafe14d0d 7ffead56cca0 7ffeafec3193 7ffeaf1adda6 7ffeafeb9c5b 7ffeaf192b17 7ffe568f1308 7ff7abf014a0 7ff7abf01358 7ff7abf01388 7ffeaff56464 7ffeaff5a0b4 7ffeaff56a64
+order inclusive desc: 7ffeafeb9c5b 7ffeaf1adda6 7ffeaff56a64 7ffeafec3193 7ffead56cca0 7ffeaff5a0b4 7ffeaff56464 7ff7abf01388 7ffeafe14d0d 7ffead4f427e 7ff7abf0145c 7ff7abf013b2 7ff7abf014a0 7ff7abf015be 7ff7abf01312 7ff7abf012ce 7ff7abf01358 7ff7abf013d4 7ffe568f1308 7ff7abf01363 7ffeaf192b17
+order inclusive asc: 7ffeaf192b17 7ff7abf01363 7ffe568f1308 7ff7abf013d4 7ff7abf01358 7ff7abf012ce 7ff7abf01312 7ff7abf015be 7ff7abf014a0 7ff7abf013b2 7ff7abf0145c 7ffead4f427e 7ffeafe14d0d 7ff7abf01388 7ffeaff56464 7ffeaff5a0b4 7ffead56cca0 7ffeafec3193 7ffeaff56a64 7ffeaf1adda6 7ffeafeb9c5b
+order module desc: 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce 7ffe568f1308 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffead56cca0 7ffead4f427e 7ffeaf1adda6 7ffeaf192b17
+order module asc: 7ffeaf192b17 7ffeaf1adda6 7ffead4f427e 7ffead56cca0 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ffe568f1308 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be
+order source_file desc: 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ff7abf01312 7ff7abf012ce 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ffe568f1308
+order source_file asc: 7ffe568f1308 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be 7ff7abf012ce 7ff7abf01312 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4
+order source_line desc: 7ff7abf015be 7ff7abf013d4 7ff7abf01363 7ff7abf0145c 7ff7abf013b2 7ff7abf014a0 7ff7abf01358 7ff7abf01388 7ffe568f1308 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ff7abf01312 7ff7abf012ce
+order source_line asc: 7ff7abf012ce 7ff7abf01312 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4 7ffe568f1308 7ff7abf01388 7ff7abf01358 7ff7abf014a0 7ff7abf013b2 7ff7abf0145c 7ff7abf01363 7ff7abf013d4 7ff7abf015be
+order address desc: 7ffeaff5a0b4 7ffeaff56a64 7ffeaff56464 7ffeafec3193 7ffeafeb9c5b 7ffeafe14d0d 7ffeaf1adda6 7ffeaf192b17 7ffead56cca0 7ffead4f427e 7ffe568f1308 7ff7abf015be 7ff7abf014a0 7ff7abf0145c 7ff7abf013d4 7ff7abf013b2 7ff7abf01388 7ff7abf01363 7ff7abf01358 7ff7abf01312 7ff7abf012ce
+order address asc: 7ff7abf012ce 7ff7abf01312 7ff7abf01358 7ff7abf01363 7ff7abf01388 7ff7abf013b2 7ff7abf013d4 7ff7abf0145c 7ff7abf014a0 7ff7abf015be 7ffe568f1308 7ffead4f427e 7ffead56cca0 7ffeaf192b17 7ffeaf1adda6 7ffeafe14d0d 7ffeafeb9c5b 7ffeafec3193 7ffeaff56464 7ffeaff56a64 7ffeaff5a0b4
+function 7ff7abf012ce
+ self: 1, total 0
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 14.21071770517082
+ callers: 1, total 3.0175710000000002
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100
+ callees: 1, total 3.0175710000000002
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 3.0175710000000002 3.0175710000000002 100 100
+ threads: 1, total 3.0175710000000002
+  4936 main 0 3.0175710000000002 0 100
+ callstacks: 3
+  1.07684 5.0711878042425989: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701858: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580347: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf01312
+ self: 1, total 0
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 0 3.0175710000000002 0 14.21071770517082
+ callers: 1, total 3.0175710000000002
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100 collapsed
+ callees: 1, total 3.0175710000000002
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100
+ threads: 1, total 3.0175710000000002
+  4936 main 0 3.0175710000000002 0 100
+ callstacks: 3
+  1.07684 5.0711878042425989: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701858: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580347: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf01358
+ self: 1, total 0
+  7ff7abf01358 7ff7abf01358 spinUnnamed | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:15 | 2.0677400000000001 2.0677400000000001 9.7376563559531526 9.7376563559531526
+ callers: 1, total 2.0677400000000001
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 2.0677400000000001 2.0677400000000001 100 100 collapsed
+ callees: 0, total 0
+ threads: 1, total 2.0677400000000001
+  29736 late 2.0677400000000001 2.0677400000000001 100 100
+ callstacks: 1
+  2.0677400000000001 9.7376563559531526: 7ff7abf01358/7ff7abf01358 spinUnnamed spinsleep C:/src/verysleepy/tests/spinsleep.cpp:15 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf01363
+ self: 1, total 0
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 0 1.0146288000000001 0 4.7782151446763717
+ callers: 1, total 1.0146288000000001
+  7ff7abf01417 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:70 | 1.0146288000000001 1.0146288000000001 100 100
+ callees: 1, total 1.0146288000000001
+  7ffe568f1308 7ffe568f1308 pluginSpin | spinlib | C:/src/verysleepy/tests/spinlib.cpp:8 | 1.0146288000000001 1.0146288000000001 100 100
+ threads: 1, total 1.0146288000000001
+  14696 plugin 0 1.0146288000000001 0 100
+ callstacks: 2
+  0.99859200000000004 4.702692667261827: 7ffe568f1308/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0160368 0.07552247741454414: 7ffe568f130b/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf01388
+ self: 1, total 0
+  7ff7abf01388 7ff7abf01388 spin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:9 | 3.0175800000000002 3.0175800000000002 14.210760089081372 14.210760089081372
+ callers: 1, total 3.0175800000000002
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ callees: 0, total 0
+ threads: 1, total 3.0175800000000002
+  25884 spin 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 14.210760089081372: 7ff7abf01388/7ff7abf01388 spin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:9 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf013b2
+ self: 1, total 0
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 0 3.0175800000000002 0 14.210760089081372
+ callers: 1, total 3.0175800000000002
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ callees: 1, total 3.0175800000000002
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ threads: 1, total 3.0175800000000002
+  29764 sleep1 0 3.0175800000000002 0 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 14.210760089081372: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013b2/7ff7abf013b2 sleep1 spinsleep C:/src/verysleepy/tests/spinsleep.cpp:37 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf013d4
+ self: 1, total 0
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 0 1.0612685000000002 0 4.9978565750035644
+ callers: 1, total 1.0612685000000002
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 1.0612685000000002 1.0612685000000002 100 100 collapsed
+ callees: 2, total 1.0612685000000002
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 1.0146288000000001 1.0146288000000001 95.605287446108122 95.605287446108122
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 0.046639699999999999 0.046639699999999999 4.3947125538918748 4.3947125538918748 collapsed
+ threads: 1, total 1.0612685000000002
+  14696 plugin 0 1.0612685000000002 0 100
+ callstacks: 3
+  0.99859200000000004 4.702692667261827: 7ffe568f1308/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.046639699999999999 0.21964143032719211: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013d4/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:66 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0160368 0.07552247741454414: 7ffe568f130b/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf0145c
+ self: 1, total 0
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 0 3.0175800000000002 0 14.210760089081372
+ callers: 1, total 3.0175800000000002
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ callees: 1, total 3.0175800000000002
+  7ffead4f427e 7ffead4f427e WaitForSingleObjectEx | KERNELBASE | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ threads: 1, total 3.0175800000000002
+  1432 blocked 0 3.0175800000000002 0 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 14.210760089081372: 7ffeaff56464/7ffeaff56464 NtWaitForSingleObject ntdll [unknown]:0 collapsed 7ffead4f427e/7ffead4f427e WaitForSingleObjectEx KERNELBASE [unknown]:0 collapsed 7ff7abf0145c/7ff7abf0145c blocked spinsleep C:/src/verysleepy/tests/spinsleep.cpp:44 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf014a0
+ self: 1, total 0
+  7ff7abf014a0 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 1.7966629000000003 3.0175734000000003 8.4610666271824435 14.210729007546968
+ callers: 1, total 3.0175734000000003
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 3.0175734000000003 3.0175734000000003 100.00000000000001 100.00000000000001 collapsed
+ callees: 2, total 1.2209105
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 1.1869000000000001 1.1869000000000001 97.214333073554542 97.214333073554542 collapsed
+  7ffeaf192b17 7ffeaf192b17 GetTickCount64 | KERNEL32 | [unknown]:0 | 0.034010499999999999 0.034010499999999999 2.7856669264454679 2.7856669264454679 collapsed
+ threads: 1, total 3.0175734000000003
+  30864 half 1.7966629000000003 3.0175734000000003 59.539989980028331 100.00000000000001
+ callstacks: 7
+  1.71214 8.0630209568328848: 7ff7abf014a0/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.1869000000000001 5.5894959370524333: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf014b1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:28 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.041979200000000001 0.19769362864665216: 7ff7abf014a2/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.027027300000000001 0.12728029618291112: 7ff7abf014a9/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.018508400000000001 0.087162041116641026: 7ffeaf192b17/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155164 0.073071745519993556: 7ff7abf014a5/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155021 0.073004402195450763: 7ffeaf192b1a/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ff7abf015be
+ self: 1, total 0
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0 3.0175710000000002 0 14.21071770517082
+ callers: 1, total 3.0175710000000002
+  7ff7abf012ce 7ff7abf012ce __tmainCRTStartup | spinsleep | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100
+ callees: 1, total 3.0175710000000002
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 3.0175710000000002 3.0175710000000002 100 100 collapsed
+ threads: 1, total 3.0175710000000002
+  4936 main 0 3.0175710000000002 0 100
+ callstacks: 3
+  1.07684 5.0711878042425989: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701858: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580347: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffe568f1308
+ self: 1, total 0
+  7ffe568f1308 7ffe568f1308 pluginSpin | spinlib | C:/src/verysleepy/tests/spinlib.cpp:8 | 1.0146288000000001 1.0146288000000001 4.7782151446763717 4.7782151446763717
+ callers: 1, total 1.0146288000000001
+  7ff7abf01363 7ff7abf01363 callPlugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:58 | 1.0146288000000001 1.0146288000000001 100 100
+ callees: 0, total 0
+ threads: 1, total 1.0146288000000001
+  14696 plugin 1.0146288000000001 1.0146288000000001 100 100
+ callstacks: 2
+  0.99859200000000004 4.702692667261827: 7ffe568f1308/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0160368 0.07552247741454414: 7ffe568f130b/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffead4f427e
+ self: 1, total 0
+  7ffead4f427e 7ffead4f427e WaitForSingleObjectEx | KERNELBASE | [unknown]:0 | 0 3.0175800000000002 0 14.210760089081372 collapsed
+ callers: 1, total 3.0175800000000002
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001
+ callees: 1, total 3.0175800000000002
+  7ffeaff56464 7ffeaff56464 NtWaitForSingleObject | ntdll | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ threads: 1, total 3.0175800000000002
+  1432 blocked 0 3.0175800000000002 0 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 14.210760089081372: 7ffeaff56464/7ffeaff56464 NtWaitForSingleObject ntdll [unknown]:0 collapsed 7ffead4f427e/7ffead4f427e WaitForSingleObjectEx KERNELBASE [unknown]:0 collapsed 7ff7abf0145c/7ff7abf0145c blocked spinsleep C:/src/verysleepy/tests/spinsleep.cpp:44 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffead56cca0
+ self: 1, total 0
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 0 7.2686907000000005 0 34.230615161631818 collapsed
+ callers: 6, total 7.2686907000000005
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 3.0175800000000002 3.0175800000000002 41.514766889173039 41.514766889173039
+  7ff7abf014b1 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:28 | 1.1869000000000001 1.1869000000000001 16.328938030063654 16.328938030063654
+  7ff7abf01638 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:95 | 1.07684 1.07684 14.814772624731438 14.814772624731438
+  7ff7abf01607 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:92 | 0.99089400000000005 0.99089400000000005 13.632358851092674 13.632358851092674
+  7ff7abf015be 7ff7abf015be main | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:87 | 0.94983700000000004 0.94983700000000004 13.067511594625975 13.067511594625975
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 0.046639699999999999 0.046639699999999999 0.64165201031321906 0.64165201031321906
+ callees: 1, total 7.2686907000000005
+  7ffeafec3193 7ffeafec3193 RtlDelayExecution | ntdll | [unknown]:0 | 7.2686907000000005 7.2686907000000005 100 100 collapsed
+ threads: 4, total 7.2686907000000005
+  29764 sleep1 0 3.0175800000000002 0 41.514766889173039
+  4936 main 0 3.0175710000000002 0 41.514643070450091
+  30864 half 0 1.1869000000000001 0 16.328938030063654
+  14696 plugin 0 0.046639699999999999 0 0.64165201031321906
+ callstacks: 6
+  3.0175800000000002 14.210760089081372: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013b2/7ff7abf013b2 sleep1 spinsleep C:/src/verysleepy/tests/spinsleep.cpp:37 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.1869000000000001 5.5894959370524333: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf014b1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:28 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.07684 5.0711878042425989: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701858: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580347: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.046639699999999999 0.21964143032719211: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013d4/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:66 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeaf192b17
+ self: 1, total 0
+  7ffeaf192b17 7ffeaf192b17 GetTickCount64 | KERNEL32 | [unknown]:0 | 0.034010499999999999 0.034010499999999999 0.16016644331209179 0.16016644331209179 collapsed
+ callers: 1, total 0.034010499999999999
+  7ff7abf014a1 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 0.034010499999999999 0.034010499999999999 100 100
+ callees: 0, total 0
+ threads: 1, total 0.034010499999999999
+  30864 half 0.034010499999999999 0.034010499999999999 100 100
+ callstacks: 2
+  0.018508400000000001 0.087162041116641026: 7ffeaf192b17/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155021 0.073004402195450763: 7ffeaf192b1a/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeaf1adda6
+ self: 1, total 0
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 0 21.234472900000004 0 100.00000000000001 collapsed
+ callers: 1, total 21.234472900000004
+  7ffeafeb9c5b 7ffeafeb9c5b RtlUserThreadStart | ntdll | [unknown]:0 | 21.234472900000004 21.234472900000004 100.00000000000001 100.00000000000001 collapsed
+ callees: 8, total 21.234472900000004
+  7ffeafe14d0d 7ffeafe14d0d TpCallbackMayRunLong | ntdll | [unknown]:0 | 3.0175800000000002 3.0175800000000002 14.210760089081372 14.210760089081372 collapsed
+  7ff7abf0145c 7ff7abf0145c blocked | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:44 | 3.0175800000000002 3.0175800000000002 14.210760089081372 14.210760089081372
+  7ff7abf013b2 7ff7abf013b2 sleep1 | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:37 | 3.0175800000000002 3.0175800000000002 14.210760089081372 14.210760089081372
+  7ff7abf01388 7ff7abf01388 spin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:9 | 3.0175800000000002 3.0175800000000002 14.210760089081372 14.210760089081372
+  7ff7abf014a0 7ff7abf014a0 half | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:26 | 3.0175734000000003 3.0175734000000003 14.210729007546968 14.210729007546968
+  7ff7abf01312 7ff7abf01312 mainCRTStartup | spinsleep | [unknown]:0 | 3.0175710000000002 3.0175710000000002 14.21071770517082 14.21071770517082
+  7ff7abf01358 7ff7abf01358 spinUnnamed | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:15 | 2.0677400000000001 2.0677400000000001 9.7376563559531526 9.7376563559531526
+  7ff7abf013d4 7ff7abf013d4 plugin | spinsleep | C:/src/verysleepy/tests/spinsleep.cpp:66 | 1.0612685000000002 1.0612685000000002 4.9978565750035644 4.9978565750035644
+ threads: 8, total 21.234472900000004
+  1432 blocked 0 3.0175800000000002 0 14.210760089081372
+  25884 spin 0 3.0175800000000002 0 14.210760089081372
+  29764 sleep1 0 3.0175800000000002 0 14.210760089081372
+  32856 - 0 3.0175800000000002 0 14.210760089081372
+  30864 half 0 3.0175734000000003 0 14.210729007546968
+  4936 main 0 3.0175710000000002 0 14.21071770517082
+  29736 late 0 2.0677400000000001 0 9.7376563559531526
+  14696 plugin 0 1.0612685000000002 0 4.9978565750035644
+ callstacks: 18
+  3.0175800000000002 14.210760089081372: 7ff7abf01388/7ff7abf01388 spin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:9 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  3.0175800000000002 14.210760089081372: 7ffeaff5a0b4/7ffeaff5a0b4 NtWaitForWorkViaWorkerFactory ntdll [unknown]:0 collapsed 7ffeafe14d0d/7ffeafe14d0d TpCallbackMayRunLong ntdll [unknown]:0 collapsed 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  3.0175800000000002 14.210760089081372: 7ffeaff56464/7ffeaff56464 NtWaitForSingleObject ntdll [unknown]:0 collapsed 7ffead4f427e/7ffead4f427e WaitForSingleObjectEx KERNELBASE [unknown]:0 collapsed 7ff7abf0145c/7ff7abf0145c blocked spinsleep C:/src/verysleepy/tests/spinsleep.cpp:44 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  3.0175800000000002 14.210760089081372: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013b2/7ff7abf013b2 sleep1 spinsleep C:/src/verysleepy/tests/spinsleep.cpp:37 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  2.0677400000000001 9.7376563559531526: 7ff7abf01358/7ff7abf01358 spinUnnamed spinsleep C:/src/verysleepy/tests/spinsleep.cpp:15 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.71214 8.0630209568328848: 7ff7abf014a0/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.1869000000000001 5.5894959370524333: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf014b1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:28 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.07684 5.0711878042425989: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99859200000000004 4.702692667261827: 7ffe568f1308/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701858: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580347: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.046639699999999999 0.21964143032719211: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013d4/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:66 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.041979200000000001 0.19769362864665216: 7ff7abf014a2/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.027027300000000001 0.12728029618291112: 7ff7abf014a9/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.018508400000000001 0.087162041116641026: 7ffeaf192b17/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0160368 0.07552247741454414: 7ffe568f130b/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155164 0.073071745519993556: 7ff7abf014a5/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155021 0.073004402195450763: 7ffeaf192b1a/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeafe14d0d
+ self: 1, total 0
+  7ffeafe14d0d 7ffeafe14d0d TpCallbackMayRunLong | ntdll | [unknown]:0 | 0 3.0175800000000002 0 14.210760089081372 collapsed
+ callers: 1, total 3.0175800000000002
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ callees: 1, total 3.0175800000000002
+  7ffeaff5a0b4 7ffeaff5a0b4 NtWaitForWorkViaWorkerFactory | ntdll | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ threads: 1, total 3.0175800000000002
+  32856 - 0 3.0175800000000002 0 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 14.210760089081372: 7ffeaff5a0b4/7ffeaff5a0b4 NtWaitForWorkViaWorkerFactory ntdll [unknown]:0 collapsed 7ffeafe14d0d/7ffeafe14d0d TpCallbackMayRunLong ntdll [unknown]:0 collapsed 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeafeb9c5b
+ self: 1, total 0
+  7ffeafeb9c5b 7ffeafeb9c5b RtlUserThreadStart | ntdll | [unknown]:0 | 0 21.234472900000004 0 100.00000000000001 collapsed
+ callers: 0, total 0
+ callees: 1, total 21.234472900000004
+  7ffeaf1adda6 7ffeaf1adda6 BaseThreadInitThunk | KERNEL32 | [unknown]:0 | 21.234472900000004 21.234472900000004 100.00000000000001 100.00000000000001 collapsed
+ threads: 8, total 21.234472900000004
+  1432 blocked 0 3.0175800000000002 0 14.210760089081372
+  25884 spin 0 3.0175800000000002 0 14.210760089081372
+  29764 sleep1 0 3.0175800000000002 0 14.210760089081372
+  32856 - 0 3.0175800000000002 0 14.210760089081372
+  30864 half 0 3.0175734000000003 0 14.210729007546968
+  4936 main 0 3.0175710000000002 0 14.21071770517082
+  29736 late 0 2.0677400000000001 0 9.7376563559531526
+  14696 plugin 0 1.0612685000000002 0 4.9978565750035644
+ callstacks: 18
+  3.0175800000000002 14.210760089081372: 7ff7abf01388/7ff7abf01388 spin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:9 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  3.0175800000000002 14.210760089081372: 7ffeaff5a0b4/7ffeaff5a0b4 NtWaitForWorkViaWorkerFactory ntdll [unknown]:0 collapsed 7ffeafe14d0d/7ffeafe14d0d TpCallbackMayRunLong ntdll [unknown]:0 collapsed 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  3.0175800000000002 14.210760089081372: 7ffeaff56464/7ffeaff56464 NtWaitForSingleObject ntdll [unknown]:0 collapsed 7ffead4f427e/7ffead4f427e WaitForSingleObjectEx KERNELBASE [unknown]:0 collapsed 7ff7abf0145c/7ff7abf0145c blocked spinsleep C:/src/verysleepy/tests/spinsleep.cpp:44 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  3.0175800000000002 14.210760089081372: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013b2/7ff7abf013b2 sleep1 spinsleep C:/src/verysleepy/tests/spinsleep.cpp:37 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  2.0677400000000001 9.7376563559531526: 7ff7abf01358/7ff7abf01358 spinUnnamed spinsleep C:/src/verysleepy/tests/spinsleep.cpp:15 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.71214 8.0630209568328848: 7ff7abf014a0/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.1869000000000001 5.5894959370524333: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf014b1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:28 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.07684 5.0711878042425989: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99859200000000004 4.702692667261827: 7ffe568f1308/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701858: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580347: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.046639699999999999 0.21964143032719211: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013d4/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:66 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.041979200000000001 0.19769362864665216: 7ff7abf014a2/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.027027300000000001 0.12728029618291112: 7ff7abf014a9/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.018508400000000001 0.087162041116641026: 7ffeaf192b17/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0160368 0.07552247741454414: 7ffe568f130b/7ffe568f1308 pluginSpin spinlib C:/src/verysleepy/tests/spinlib.cpp:8 7ff7abf01363/7ff7abf01363 callPlugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:58 7ff7abf01417/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:70 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155164 0.073071745519993556: 7ff7abf014a5/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.0155021 0.073004402195450763: 7ffeaf192b1a/7ffeaf192b17 GetTickCount64 KERNEL32 [unknown]:0 collapsed 7ff7abf014a1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:26 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeafec3193
+ self: 1, total 0
+  7ffeafec3193 7ffeafec3193 RtlDelayExecution | ntdll | [unknown]:0 | 0 7.2686907000000005 0 34.230615161631818 collapsed
+ callers: 1, total 7.2686907000000005
+  7ffead56cca0 7ffead56cca0 SleepEx | KERNELBASE | [unknown]:0 | 7.2686907000000005 7.2686907000000005 100 100 collapsed
+ callees: 1, total 7.2686907000000005
+  7ffeaff56a64 7ffeaff56a64 ZwDelayExecution | ntdll | [unknown]:0 | 7.2686907000000005 7.2686907000000005 100 100 collapsed
+ threads: 4, total 7.2686907000000005
+  29764 sleep1 0 3.0175800000000002 0 41.514766889173039
+  4936 main 0 3.0175710000000002 0 41.514643070450091
+  30864 half 0 1.1869000000000001 0 16.328938030063654
+  14696 plugin 0 0.046639699999999999 0 0.64165201031321906
+ callstacks: 6
+  3.0175800000000002 14.210760089081372: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013b2/7ff7abf013b2 sleep1 spinsleep C:/src/verysleepy/tests/spinsleep.cpp:37 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.1869000000000001 5.5894959370524333: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf014b1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:28 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.07684 5.0711878042425989: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701858: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580347: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.046639699999999999 0.21964143032719211: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013d4/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:66 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeaff56464
+ self: 1, total 0
+  7ffeaff56464 7ffeaff56464 NtWaitForSingleObject | ntdll | [unknown]:0 | 3.0175800000000002 3.0175800000000002 14.210760089081372 14.210760089081372 collapsed
+ callers: 1, total 3.0175800000000002
+  7ffead4f427e 7ffead4f427e WaitForSingleObjectEx | KERNELBASE | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ callees: 0, total 0
+ threads: 1, total 3.0175800000000002
+  1432 blocked 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 14.210760089081372: 7ffeaff56464/7ffeaff56464 NtWaitForSingleObject ntdll [unknown]:0 collapsed 7ffead4f427e/7ffead4f427e WaitForSingleObjectEx KERNELBASE [unknown]:0 collapsed 7ff7abf0145c/7ff7abf0145c blocked spinsleep C:/src/verysleepy/tests/spinsleep.cpp:44 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeaff56a64
+ self: 1, total 0
+  7ffeaff56a64 7ffeaff56a64 ZwDelayExecution | ntdll | [unknown]:0 | 7.2686907000000005 7.2686907000000005 34.230615161631818 34.230615161631818 collapsed
+ callers: 1, total 7.2686907000000005
+  7ffeafec3193 7ffeafec3193 RtlDelayExecution | ntdll | [unknown]:0 | 7.2686907000000005 7.2686907000000005 100 100 collapsed
+ callees: 0, total 0
+ threads: 4, total 7.2686907000000005
+  29764 sleep1 3.0175800000000002 3.0175800000000002 41.514766889173039 41.514766889173039
+  4936 main 3.0175710000000002 3.0175710000000002 41.514643070450091 41.514643070450091
+  30864 half 1.1869000000000001 1.1869000000000001 16.328938030063654 16.328938030063654
+  14696 plugin 0.046639699999999999 0.046639699999999999 0.64165201031321906 0.64165201031321906
+ callstacks: 6
+  3.0175800000000002 14.210760089081372: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013b2/7ff7abf013b2 sleep1 spinsleep C:/src/verysleepy/tests/spinsleep.cpp:37 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.1869000000000001 5.5894959370524333: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf014b1/7ff7abf014a0 half spinsleep C:/src/verysleepy/tests/spinsleep.cpp:28 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  1.07684 5.0711878042425989: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01638/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:95 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.99089400000000005 4.6664402957701858: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf01607/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:92 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.94983700000000004 4.4730896051580347: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf015be/7ff7abf015be main spinsleep C:/src/verysleepy/tests/spinsleep.cpp:87 7ff7abf012ce/7ff7abf012ce __tmainCRTStartup spinsleep [unknown]:0 7ff7abf01312/7ff7abf01312 mainCRTStartup spinsleep [unknown]:0 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+  0.046639699999999999 0.21964143032719211: 7ffeaff56a64/7ffeaff56a64 ZwDelayExecution ntdll [unknown]:0 collapsed 7ffeafec3193/7ffeafec3193 RtlDelayExecution ntdll [unknown]:0 collapsed 7ffead56cca0/7ffead56cca0 SleepEx KERNELBASE [unknown]:0 collapsed 7ff7abf013d4/7ff7abf013d4 plugin spinsleep C:/src/verysleepy/tests/spinsleep.cpp:66 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed
+function 7ffeaff5a0b4
+ self: 1, total 0
+  7ffeaff5a0b4 7ffeaff5a0b4 NtWaitForWorkViaWorkerFactory | ntdll | [unknown]:0 | 3.0175800000000002 3.0175800000000002 14.210760089081372 14.210760089081372 collapsed
+ callers: 1, total 3.0175800000000002
+  7ffeafe14d0d 7ffeafe14d0d TpCallbackMayRunLong | ntdll | [unknown]:0 | 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001 collapsed
+ callees: 0, total 0
+ threads: 1, total 3.0175800000000002
+  32856 - 3.0175800000000002 3.0175800000000002 100.00000000000001 100.00000000000001
+ callstacks: 1
+  3.0175800000000002 14.210760089081372: 7ffeaff5a0b4/7ffeaff5a0b4 NtWaitForWorkViaWorkerFactory ntdll [unknown]:0 collapsed 7ffeafe14d0d/7ffeafe14d0d TpCallbackMayRunLong ntdll [unknown]:0 collapsed 7ffeaf1adda6/7ffeaf1adda6 BaseThreadInitThunk KERNEL32 [unknown]:0 collapsed 7ffeafeb9c5b/7ffeafeb9c5b RtlUserThreadStart ntdll [unknown]:0 collapsed

@@ -127,3 +127,16 @@ target_link_libraries(apitest PRIVATE sleepycore)
 add_dependencies(apitest spinsleep sleepy stage_mgwhelp)
 add_test(NAME api_c COMMAND apitest $<TARGET_FILE:spinsleep>)
 set_tests_properties(api_c PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+
+# The capture model's results for a fixed capture (golden/capture.sleepy): every query and the
+# exports, compared with golden/*. After a deliberate change, run it with --update and review the diff.
+add_executable(goldentest goldentest.c)
+set_target_properties(goldentest PROPERTIES
+  C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
+  LINKER_LANGUAGE CXX
+  RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+target_compile_options(goldentest PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
+target_link_libraries(goldentest PRIVATE sleepycore)
+add_dependencies(goldentest stage_mgwhelp)
+add_test(NAME golden COMMAND goldentest ${CMAKE_CURRENT_SOURCE_DIR}/golden/capture.sleepy
+  ${CMAKE_CURRENT_SOURCE_DIR}/golden)

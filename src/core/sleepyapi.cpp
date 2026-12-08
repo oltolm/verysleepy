@@ -630,37 +630,34 @@ int cmp3(const T& a, const T& b)
 	return a < b ? -1 : a > b ? 1 : 0;
 }
 
-// The order of the list columns.
+// The order of the list columns; ties by address, so the order never depends on a hash map's.
 int compareItems(SleepyCapture *c, const Database::Item *a, const Database::Item *b, SleepySort sort)
 {
+	int r = 0;
 	switch (sort)
 	{
 	case SLEEPY_SORT_NAME:
-		return a->symbol->procname.compare(b->symbol->procname);
+		r = a->symbol->procname.compare(b->symbol->procname);
+		break;
 	case SLEEPY_SORT_EXCLUSIVE:
-		if (a->exclusive != b->exclusive)
-			return cmp3(a->exclusive, b->exclusive);
-		return cmp3(a->inclusive, b->inclusive);
+		r = a->exclusive != b->exclusive ? cmp3(a->exclusive, b->exclusive) : cmp3(a->inclusive, b->inclusive);
+		break;
 	case SLEEPY_SORT_INCLUSIVE:
-		if (a->inclusive != b->inclusive)
-			return cmp3(a->inclusive, b->inclusive);
-		return cmp3(a->exclusive, b->exclusive);
+		r = a->inclusive != b->inclusive ? cmp3(a->inclusive, b->inclusive) : cmp3(a->exclusive, b->exclusive);
+		break;
 	case SLEEPY_SORT_MODULE:
-		return c->db.getModuleName(a->symbol->module).compare(c->db.getModuleName(b->symbol->module));
+		r = c->db.getModuleName(a->symbol->module).compare(c->db.getModuleName(b->symbol->module));
+		break;
 	case SLEEPY_SORT_SOURCE_FILE:
-		return c->db.getFileName(a->symbol->sourcefile).compare(c->db.getFileName(b->symbol->sourcefile));
+		r = c->db.getFileName(a->symbol->sourcefile).compare(c->db.getFileName(b->symbol->sourcefile));
+		break;
 	case SLEEPY_SORT_SOURCE_LINE:
-	{
-		unsigned la = c->db.getAddrInfo(a->address)->sourceline;
-		unsigned lb = c->db.getAddrInfo(b->address)->sourceline;
-		if (la != lb)
-			return cmp3(la, lb);
-		return cmp3(a->address, b->address);
-	}
+		r = cmp3(c->db.getAddrInfo(a->address)->sourceline, c->db.getAddrInfo(b->address)->sourceline);
+		break;
 	case SLEEPY_SORT_ADDRESS:
-		return cmp3(a->address, b->address);
+		break;
 	}
-	return 0;
+	return r ? r : cmp3(a->address, b->address);
 }
 
 void fillFunctions(SleepyCapture *c, std::vector<SleepyFunction>& rows, const Database::List& list,

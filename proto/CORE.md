@@ -1,0 +1,68 @@
+# Phase 7: the core in C
+
+The core (`src/core`, `src/profiler`, `src/utils`: ~6k lines of C++) becomes C23 with arenas,
+behind the C API in `src/core/sleepyapi.h`. Neither the internal interfaces nor that API have to
+be ported 1:1: where a simpler shape serves the GUI as well, take it, and adjust the GUI.
+Same conventions as `src/gui`: `Err` codes with out params, `DEFER`, `COUNTED_BY`, counted
+strings, no CRT string functions, `-fsanitize=bounds`.
+
+## What is there
+
+| Part | Files | Lines | C++ it leans on |
+|---|---|---|---|
+| Capture model | database, latesymbolinfo, export | 1.5k | wstring, map per thread, unordered_map, sort |
+| API layer | sleepyapi.cpp | 1.4k | guard() try/catch, mutex, shared_ptr, map |
+| Symbols | symbolinfo, dbginterface | 0.7k | wstring caches per module, vector |
+| Sampling | profiler, profilerthread, debugger, processinfo, threadinfo | 1.1k | map\<CallStack,double\>, atomics, mutex, thread |
+| Utils | stringutils, osutils, log, mythread, zipwriter, except, container | 0.8k | wstring, exceptions |
+
+30 `throw`s; ~160 `std::wstring`, ~60 `std::vector`, ~30 `std::map`.
+
+## Decisions
+
+1. **One base library.** `src/gui/base.{c,h}` minus its GDI/window helpers moves to `src/base`;
+   the core and the GUI both use it. The capture's UTF-8 text uses `Bytes`.
+2. **Bottom-up, one part at a time**, the build green after each, each part redesigned rather
+   than transliterated. A converted part gets a C header the remaining C++ can include (plain structs and functions; base.h's types usable
+   from C++, its C-only macros behind `#ifndef __cplusplus`). C++ that calls it changes only
+   at the call sites.
+3. **Lifetimes by arena.** A capture owns one arena (symbols, names, addresses, call stacks);
+   each query result goes into a scratch arena reset by the next query, which is what the API
+   already promises ("valid until the next call"). A session owns its sampling arena; a
+   picker its process list arena, double-buffered as now.
+4. **Exceptions become `Err`.** The message goes where `sleepy_last_error` reads it;
+   `guard()` goes with the last throw.
+5. **Threads:** `CreateThread`, `SRWLOCK`, `<stdatomic.h>`.
+6. **Same results, byte for byte.** Where a sum's order or an output's order came from a
+   `std::map`, the C keeps that order (sorted keys), so doubles and exports don't drift.
+
+## Stages
+
+0. **Golden tests first** (done). A committed capture (`tests/golden/capture.sleepy`); `goldentest`
+   writes every query's result for it (functions in each sort, callers, callees,
+   call stacks, threads, lines, stats, with a root and a thread filter) and the four exports.
+   The C++ core's output is committed as the expected text; a ctest compares. Every later
+   stage must keep it identical, or change it on purpose (`--update`, the diff reviewed).
+   List ties are broken by address: the order no longer comes from a hash map's.
+1. **Base and utils.** `src/base`; stringutils, osutils, log, mythread, zipwriter (miniz
+   directly), except, container replaced or converted.
+2. **Capture model.** database, latesymbolinfo, export, and the capture half of sleepyapi
+   (open, queries, root, filters, collapse, exports) in C. The biggest stage.
+3. **Symbols.** dbginterface, symbolinfo: dbghelp through the function table, module caches
+   as tables in the SymbolInfo's arena.
+4. **Sampling.** profiler, profilerthread, debugger, processinfo, threadinfo; call stacks in a
+   hash table keyed by (thread, depth, addresses).
+5. **API layer.** The rest of sleepyapi (picker, session) in C; `guard()` and the last
+   exceptions go.
+6. **CMake.** The core builds as C23 with the GUI's warnings; C++ is left only in Scintilla
+   and Lexilla (and drmingw until phase 8).
+
+Each stage: golden, api_c and capture tests, `--auto` dark and light, a commit.
+
+## Risks
+
+- Summation order (decision 6): the golden test catches it.
+- dbghelp is not thread-safe; the serialization the C++ has (one worker, the symbol lock)
+  must carry over exactly.
+- The sampling loop's timing: the per-sample cost must not grow (a hash insert per sample
+  instead of a map insert should be cheaper; measure samples/s before and after).

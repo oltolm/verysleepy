@@ -1,0 +1,11 @@
+RtlUserThreadStart 3018
+RtlUserThreadStart;BaseThreadInitThunk;blocked;WaitForSingleObjectEx 3017
+RtlUserThreadStart;BaseThreadInitThunk;half 1797
+RtlUserThreadStart;BaseThreadInitThunk;half;GetTickCount64 34
+RtlUserThreadStart;BaseThreadInitThunk;half;SleepEx 1187
+RtlUserThreadStart;BaseThreadInitThunk;mainCRTStartup;__tmainCRTStartup;main;SleepEx 3017
+RtlUserThreadStart;BaseThreadInitThunk;plugin;SleepEx 47
+RtlUserThreadStart;BaseThreadInitThunk;plugin;callPlugin;pluginSpin 1015
+RtlUserThreadStart;BaseThreadInitThunk;sleep1;SleepEx 3017
+RtlUserThreadStart;BaseThreadInitThunk;spin 3018
+RtlUserThreadStart;BaseThreadInitThunk;spinUnnamed 2067

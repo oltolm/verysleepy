@@ -1229,6 +1229,7 @@ void views_autotest(void)
     select_row(0, hrow);
     context_menu(0, IDM_CTX_HIGHLIGHT);
     select_row(0, other_row);
+    ListView_EnsureVisible(flist, hrow, FALSE);   // the other row's selection may have scrolled it away
     Sleep(150);
     RECT ir;
     shot(g_main, STR(L"shot-highlight"), 0);
@@ -1243,7 +1244,9 @@ void views_autotest(void)
     select_row(0, hrow);
     context_menu(0, IDM_CTX_UNHIGHLIGHT);
     select_row(0, other_row);
+    ListView_EnsureVisible(flist, hrow, FALSE);
     Sleep(150);
+    ListView_GetItemRect(flist, hrow, &ir, LVIR_BOUNDS);
     px = pixel_of(flist, S(300), (ir.top + ir.bottom) / 2);
     check(px != want, "Unhighlight removes it");
 

@@ -10,3 +10,4 @@ symsrv.yes                          -diff
 /license.rtf                        whitespace=-blank-at-eol
 /license.txt                        whitespace=-blank-at-eol,-indent-with-non-tab
 /thirdparty/ms/dbghelp.h            whitespace=-blank-at-eol
+/tests/golden/**                    -text diff whitespace=-blank-at-eol,-blank-at-eof,-indent-with-non-tab,cr-at-eol

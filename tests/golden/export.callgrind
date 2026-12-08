@@ -1,0 +1,129 @@
+# callgrind format
+event: t : Microseconds Spent Total
+event: ps : Microseconds Spent Per Second
+events: t ps
+cmd: C:\src\verysleepy\build-gcc64\tests\spinsleep.exe
+desc: Mon Dec  7 20:09:54 2026
+
+ob=(1) spinsleep
+fl=(1) [unknown]
+fn=(1) __tmainCRTStartup
+cob=(1)
+cfl=(2) C:/src/verysleepy/tests/spinsleep.cpp
+cfn=(2) main
+calls=3 87
+0 3017571 999999
+
+ob=(1)
+fl=(1)
+fn=(3) mainCRTStartup
+cob=(1)
+cfl=(1)
+cfn=(1)
+calls=3 0
+0 3017571 999999
+
+ob=(1)
+fl=(2)
+fn=(4) spinUnnamed
+15 2067740 685232
+
+ob=(1)
+fl=(2)
+fn=(5) callPlugin
+cob=(2) spinlib
+cfl=(3) C:/src/verysleepy/tests/spinlib.cpp
+cfn=(6) pluginSpin
+calls=2 8
+58 1014629 336240
+
+ob=(1)
+fl=(2)
+fn=(7) spin
+9 3017580 1000002
+
+ob=(1)
+fl=(2)
+fn=(8) sleep1
+cob=(3) KERNELBASE
+cfl=(1)
+cfn=(9) SleepEx
+calls=1 0
+37 3017580 1000002
+
+ob=(1)
+fl=(2)
+fn=(10) plugin
+cob=(3)
+cfl=(1)
+cfn=(9)
+calls=1 0
+66 46640 15456
+cob=(1)
+cfl=(2)
+cfn=(5)
+calls=2 58
+70 1014629 336240
+
+ob=(1)
+fl=(2)
+fn=(11) blocked
+cob=(3)
+cfl=(1)
+cfn=(12) WaitForSingleObjectEx
+calls=1 0
+44 3017580 1000002
+
+ob=(1)
+fl=(2)
+fn=(13) half
+26 1796663 595400
+cob=(4) KERNEL32
+cfl=(1)
+cfn=(14) GetTickCount64
+calls=2 0
+26 34010 11271
+cob=(3)
+cfl=(1)
+cfn=(9)
+calls=1 0
+28 1186900 393329
+
+ob=(1)
+fl=(2)
+fn=(2)
+cob=(3)
+cfl=(1)
+cfn=(9)
+calls=1 0
+87 949837 314768
+cob=(3)
+cfl=(1)
+cfn=(9)
+calls=1 0
+92 990894 328374
+cob=(3)
+cfl=(1)
+cfn=(9)
+calls=1 0
+95 1076840 356856
+
+ob=(2)
+fl=(3)
+fn=(6)
+8 1014629 336240
+
+ob=(3)
+fl=(1)
+fn=(12)
+0 3017580 1000002
+
+ob=(3)
+fl=(1)
+fn=(9)
+0 7268691 2408785
+
+ob=(4)
+fl=(1)
+fn=(14)
+0 34010 11271

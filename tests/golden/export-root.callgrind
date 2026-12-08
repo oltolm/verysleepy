@@ -1,0 +1,11 @@
+# callgrind format
+event: t : Microseconds Spent Total
+event: ps : Microseconds Spent Per Second
+events: t ps
+cmd: C:\src\verysleepy\build-gcc64\tests\spinsleep.exe
+desc: Mon Dec  7 20:09:54 2026
+
+ob=(1) KERNELBASE
+fl=(1) [unknown]
+fn=(1) SleepEx
+0 7268691 2408785

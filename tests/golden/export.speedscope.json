@@ -1,0 +1,252 @@
+{
+    "$schema": "https://www.speedscope.app/file-format-schema.json",
+    "name": "C:\\src\\verysleepy\\build-gcc64\\tests\\spinsleep.exe",
+    "exporter": "Very Sleepy@local-g6d5104d-dirty",
+    "shared": {
+        "frames": [
+            {
+                "name": "__tmainCRTStartup",
+                "file": "[unknown]",
+                "line": 0
+            },
+            {
+                "name": "mainCRTStartup",
+                "file": "[unknown]",
+                "line": 0
+            },
+            {
+                "name": "spinUnnamed",
+                "file": "C:/src/verysleepy/tests/spinsleep.cpp",
+                "line": 15
+            },
+            {
+                "name": "callPlugin",
+                "file": "C:/src/verysleepy/tests/spinsleep.cpp",
+                "line": 58
+            },
+            {
+                "name": "spin",
+                "file": "C:/src/verysleepy/tests/spinsleep.cpp",
+                "line": 9
+            },
+            {
+                "name": "sleep1",
+                "file": "C:/src/verysleepy/tests/spinsleep.cpp",
+                "line": 37
+            },
+            {
+                "name": "plugin",
+                "file": "C:/src/verysleepy/tests/spinsleep.cpp",
+                "line": 66
+            },
+            {
+                "name": "blocked",
+                "file": "C:/src/verysleepy/tests/spinsleep.cpp",
+                "line": 44
+            },
+            {
+                "name": "half",
+                "file": "C:/src/verysleepy/tests/spinsleep.cpp",
+                "line": 26
+            },
+            {
+                "name": "main",
+                "file": "C:/src/verysleepy/tests/spinsleep.cpp",
+                "line": 87
+            },
+            {
+                "name": "pluginSpin",
+                "file": "C:/src/verysleepy/tests/spinlib.cpp",
+                "line": 8
+            },
+            {
+                "name": "WaitForSingleObjectEx",
+                "file": "[unknown]",
+                "line": 0
+            },
+            {
+                "name": "SleepEx",
+                "file": "[unknown]",
+                "line": 0
+            },
+            {
+                "name": "GetTickCount64",
+                "file": "[unknown]",
+                "line": 0
+            },
+            {
+                "name": "BaseThreadInitThunk",
+                "file": "[unknown]",
+                "line": 0
+            },
+            {
+                "name": "TpCallbackMayRunLong",
+                "file": "[unknown]",
+                "line": 0
+            },
+            {
+                "name": "RtlUserThreadStart",
+                "file": "[unknown]",
+                "line": 0
+            },
+            {
+                "name": "RtlDelayExecution",
+                "file": "[unknown]",
+                "line": 0
+            },
+            {
+                "name": "NtWaitForSingleObject",
+                "file": "[unknown]",
+                "line": 0
+            },
+            {
+                "name": "ZwDelayExecution",
+                "file": "[unknown]",
+                "line": 0
+            },
+            {
+                "name": "NtWaitForWorkViaWorkerFactory",
+                "file": "[unknown]",
+                "line": 0
+            }
+        ]
+    },
+    "profiles": [
+        {
+            "type": "sampled",
+            "name": "C:\\src\\verysleepy\\build-gcc64\\tests\\spinsleep.exe",
+            "unit": "seconds",
+            "startValue": 0,
+            "endValue": 3.01757,
+            "samples": [
+                [
+                    16
+                ],
+                [
+                    16,
+                    14,
+                    2
+                ],
+                [
+                    16,
+                    14,
+                    4
+                ],
+                [
+                    16,
+                    14,
+                    8
+                ],
+                [
+                    16,
+                    14,
+                    8
+                ],
+                [
+                    16,
+                    14,
+                    8
+                ],
+                [
+                    16,
+                    14,
+                    8
+                ],
+                [
+                    16,
+                    14,
+                    7,
+                    11
+                ],
+                [
+                    16,
+                    14,
+                    5,
+                    12
+                ],
+                [
+                    16,
+                    14,
+                    6,
+                    12
+                ],
+                [
+                    16,
+                    14,
+                    8,
+                    12
+                ],
+                [
+                    16,
+                    14,
+                    8,
+                    13
+                ],
+                [
+                    16,
+                    14,
+                    8,
+                    13
+                ],
+                [
+                    16,
+                    14,
+                    6,
+                    3,
+                    10
+                ],
+                [
+                    16,
+                    14,
+                    6,
+                    3,
+                    10
+                ],
+                [
+                    16,
+                    14,
+                    1,
+                    0,
+                    9,
+                    12
+                ],
+                [
+                    16,
+                    14,
+                    1,
+                    0,
+                    9,
+                    12
+                ],
+                [
+                    16,
+                    14,
+                    1,
+                    0,
+                    9,
+                    12
+                ]
+            ],
+            "weights": [
+                3.01758,
+                2.06774,
+                3.01758,
+                1.71214,
+                0.0419792,
+                0.0155164,
+                0.0270273,
+                3.01758,
+                3.01758,
+                0.0466397,
+                1.1869,
+                0.0185084,
+                0.0155021,
+                0.998592,
+                0.0160368,
+                0.949837,
+                0.990894,
+                1.07684
+            ]
+        }
+    ]
+}

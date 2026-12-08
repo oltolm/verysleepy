@@ -1,0 +1,22 @@
+Name,Exclusive secs,Inclusive secs,% Exclusive,% Inclusive,Module,Source File,Source Line
+"__tmainCRTStartup",0,3.01757,0,14.2107,"spinsleep","[unknown]",0
+"mainCRTStartup",0,3.01757,0,14.2107,"spinsleep","[unknown]",0
+"spinUnnamed",2.06774,2.06774,9.73766,9.73766,"spinsleep","C:/src/verysleepy/tests/spinsleep.cpp",15
+"callPlugin",0,1.01463,0,4.77822,"spinsleep","C:/src/verysleepy/tests/spinsleep.cpp",58
+"spin",3.01758,3.01758,14.2108,14.2108,"spinsleep","C:/src/verysleepy/tests/spinsleep.cpp",9
+"sleep1",0,3.01758,0,14.2108,"spinsleep","C:/src/verysleepy/tests/spinsleep.cpp",37
+"plugin",0,1.06127,0,4.99786,"spinsleep","C:/src/verysleepy/tests/spinsleep.cpp",66
+"blocked",0,3.01758,0,14.2108,"spinsleep","C:/src/verysleepy/tests/spinsleep.cpp",44
+"half",1.79666,3.01757,8.46107,14.2107,"spinsleep","C:/src/verysleepy/tests/spinsleep.cpp",26
+"main",0,3.01757,0,14.2107,"spinsleep","C:/src/verysleepy/tests/spinsleep.cpp",87
+"pluginSpin",1.01463,1.01463,4.77822,4.77822,"spinlib","C:/src/verysleepy/tests/spinlib.cpp",8
+"WaitForSingleObjectEx",3.01758,3.01758,14.2108,14.2108,"KERNELBASE","[unknown]",0
+"SleepEx",7.26869,7.26869,34.2306,34.2306,"KERNELBASE","[unknown]",0
+"GetTickCount64",0.0340105,0.0340105,0.160166,0.160166,"KERNEL32","[unknown]",0
+"BaseThreadInitThunk",0,18.2169,0,85.7892,"KERNEL32","[unknown]",0
+"TpCallbackMayRunLong",0,0,0,0,"ntdll","[unknown]",0
+"RtlUserThreadStart",3.01758,21.2345,14.2108,100,"ntdll","[unknown]",0
+"RtlDelayExecution",0,0,0,0,"ntdll","[unknown]",0
+"NtWaitForSingleObject",0,0,0,0,"ntdll","[unknown]",0
+"ZwDelayExecution",0,0,0,0,"ntdll","[unknown]",0
+"NtWaitForWorkViaWorkerFactory",0,0,0,0,"ntdll","[unknown]",0
