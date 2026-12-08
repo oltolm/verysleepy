@@ -195,9 +195,6 @@ struct Dwarf_Line_Context_s {
 
     Dwarf_Unsigned lc_directory_entry_values_count; /* DWARF5 */
 
-    /*  This must be freed,malloc space, an array of the
-        values of each entry.  DWARF5 */
-    struct Dwarf_Unsigned_Pair_s * lc_directory_format_values;
 
     /* ======== end includes =========*/
 
@@ -206,9 +203,6 @@ struct Dwarf_Line_Context_s {
     Dwarf_Unsigned lc_file_name_format_count; /* DWARF5 */
     Dwarf_Unsigned * lc_file_name_format; /* DWARF5 */
     Dwarf_Unsigned lc_file_entry_values_count; /* DWARF5 */
-    /*  This must be freed,malloc space, an array of the
-        values of each entry. */
-    struct Dwarf_Unsigned_Pair_s * lc_file_format_values; /* DWARF5 */
 
     /*  Points to a singly-linked list of entries providing info
         about source files

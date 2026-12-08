@@ -1331,10 +1331,6 @@ delete_line_context_itself(Dwarf_Line_Context context)
         _dwarf_free(dbg, context->lc_subprogs);
         context->lc_subprogs = 0;
     }
-    _dwarf_free(dbg, context->lc_directory_format_values);
-    context->lc_directory_format_values = 0;
-    _dwarf_free(dbg, context->lc_file_format_values);
-    context->lc_file_format_values = 0;
     if (context->lc_include_directories) {
         _dwarf_free(dbg, context->lc_include_directories);
         context->lc_include_directories = 0;
@@ -1816,10 +1812,6 @@ _dwarf_line_context_destructor(void *m)
         line_context->lc_file_entry_baseindex   = 0;
         line_context->lc_file_entry_endindex    = 0;
     }
-    _dwarf_free(dbg, line_context->lc_directory_format_values);
-    line_context->lc_directory_format_values = 0;
-    _dwarf_free(dbg, line_context->lc_file_format_values);
-    line_context->lc_file_format_values = 0;
 
     if (line_context->lc_subprogs) {
         _dwarf_free(dbg, line_context->lc_subprogs);

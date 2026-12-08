@@ -124,8 +124,7 @@ _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
         sectionlength,end_data);
     if (arealen > sectionlength ||
         (arealen+offset_size+exten_size) > sectionlength) {
-        dwarfstring m;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_SECTION_SIZE_ERROR: A .debug_loclists "
             "area size of 0x%x ",arealen);
@@ -136,7 +135,6 @@ _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
             "0x%x. Corrupt DWARF.",sectionlength);
         _dwarf_error_string(dbg,error,DW_DLE_SECTION_SIZE_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
 
@@ -149,14 +147,12 @@ _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
     READ_UNALIGNED_CK(dbg,version,Dwarf_Unsigned,data,
         SIZEOFT16,error,end_data);
     if (version != DW_CU_VERSION5) {
-        dwarfstring m;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_VERSION_STAMP_ERROR: The version should be 5 "
             "but we find %u instead.",version);
         _dwarf_error_string(dbg,error,DW_DLE_VERSION_STAMP_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     buildhere->lc_version = (Dwarf_Half)version;
@@ -166,14 +162,12 @@ _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
         SIZEOFT8,error,end_data);
     if (address_size != 4 && address_size != 8 &&
         address_size != 2) {
-        dwarfstring m;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_ADDRESS_SIZE_ERROR: The address size "
             "of %u is not supported.",address_size);
         _dwarf_error_string(dbg,error,DW_DLE_ADDRESS_SIZE_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     buildhere->lc_address_size = address_size;

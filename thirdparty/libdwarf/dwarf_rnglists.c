@@ -170,9 +170,7 @@ read_single_rle_entry(Dwarf_Debug dbg,
         }
         break;
     default: {
-        dwarfstring m;
-
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_RNGLISTS_ERROR: "
             "The rangelists entry at .debug_rnglists[.dwo]"
@@ -181,7 +179,6 @@ read_single_rle_entry(Dwarf_Debug dbg,
             " has code 0x%x which is unknown",code);
         _dwarf_error_string(dbg,error,DW_DLE_RNGLISTS_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
         }
         break;
@@ -255,8 +252,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     secsize_dbg = dbg->de_debug_rnglists.dss_size;
     /*  Sanity checks */
     if (sectionlength > secsize_dbg) {
-        dwarfstring m;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_RNGLISTS_ERROR: "
             " section_length argument (%lu) mismatch vs.",
@@ -266,7 +262,6 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
             " section length",secsize_dbg);
         _dwarf_error_string(dbg,error,DW_DLE_RNGLISTS_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     buildhere->rc_startaddr = data;
@@ -280,8 +275,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     if (arealen > sectionlength ||
         sum_size < arealen ||
         sum_size > sectionlength) {
-        dwarfstring m;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_RNGLISTS_ERROR: A .debug_rnglists[.dwo] "
             "area size of 0x%x ",arealen);
@@ -292,7 +286,6 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
             "0x%x. Corrupt DWARF.",sectionlength);
         _dwarf_error_string(dbg,error,DW_DLE_RNGLISTS_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     buildhere->rc_length = sum_size;
@@ -305,14 +298,12 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     READ_UNALIGNED_CK(dbg,version,Dwarf_Unsigned,data,
         SIZEOFT16,error,end_data);
     if (version != DW_CU_VERSION5) {
-        dwarfstring m;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_RNGLISTS_ERROR: The version should be 5 "
             "but we find %u instead.",version);
         _dwarf_error_string(dbg,error,DW_DLE_RNGLISTS_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     buildhere->rc_version = (Dwarf_Half)version;
@@ -322,15 +313,13 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
         SIZEOFT8,error,end_data);
     if (address_size != 4 && address_size != 8 &&
         address_size != 2) {
-        dwarfstring m;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo] "
             "The address size "
             "of %u is not supported.",address_size);
         _dwarf_error_string(dbg,error,DW_DLE_RNGLISTS_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     buildhere->rc_address_size = address_size;
@@ -343,27 +332,23 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     data++;
     localoff++;
     if (segment_selector_size) {
-        dwarfstring m;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo]"
             " The segment selector size "
             "of %u is not supported.",address_size);
         _dwarf_error_string(dbg,error,DW_DLE_RNGLISTS_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     if ((starting_offset+localoff+SIZEOFT32) > secsize_dbg) {
-        dwarfstring m;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo]"
             " Header runs off the end of the section "
             " with offset %u",starting_offset+localoff+SIZEOFT32);
         _dwarf_error_string(dbg,error,DW_DLE_RNGLISTS_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
 
@@ -373,8 +358,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     data += SIZEOFT32;
     localoff+= SIZEOFT32;
     if (offset_entry_count > (arealen/offset_size)) {
-        dwarfstring m;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo]"
             " offset entry size impossibly large "
@@ -382,7 +366,6 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
             offset_entry_count*offset_size);
         _dwarf_error_string(dbg,error,DW_DLE_RNGLISTS_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     if (offset_entry_count){
@@ -419,11 +402,10 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     } /* else no offset table */
     if (offset_entry_count >= secsize_dbg ||
         lists_byte_len >= secsize_dbg) {
-        dwarfstring m;
 
         _dwarf_free(dbg, buildhere->rc_offset_value_array);
         buildhere->rc_offset_value_array = 0;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo]"
             " offset entry count"
@@ -431,19 +413,17 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
             offset_entry_count);
         _dwarf_error_string(dbg,error,DW_DLE_RNGLISTS_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     data += lists_byte_len;
     buildhere->rc_offsets_off_in_sect = starting_offset+localoff;
     localoff += lists_byte_len;
     if (localoff > buildhere->rc_length) {
-        dwarfstring m;
 
         _dwarf_free(dbg, buildhere->rc_offset_value_array);
         buildhere->rc_offset_value_array = 0;
 
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo]"
             " length of rnglists header too large at"
@@ -451,18 +431,16 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
             localoff);
         _dwarf_error_string(dbg,error,DW_DLE_RNGLISTS_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     buildhere->rc_first_rnglist_offset = starting_offset+localoff;
     buildhere->rc_rnglists_header = startdata;
     buildhere->rc_endaddr = startdata +buildhere->rc_length;
     if (buildhere->rc_endaddr > end_data) {
-        dwarfstring m;
 
         _dwarf_free(dbg, buildhere->rc_offset_value_array);
         buildhere->rc_offset_value_array = 0;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_RNGLISTS_ERROR: .debug_rnglists[.dwo]"
             " length of rnglists header (%u) "
@@ -470,7 +448,6 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
             buildhere->rc_length);
         _dwarf_error_string(dbg,error,DW_DLE_RNGLISTS_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     buildhere->rc_past_last_rnglist_offset =
@@ -717,9 +694,7 @@ _dwarf_which_rnglists_context(Dwarf_Debug dbg,
         }
     }
     {
-        dwarfstring m;
-
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_RNGLISTS_ERROR: rnglist ran off end "
             " finding target offset of"
@@ -730,7 +705,6 @@ _dwarf_which_rnglists_context(Dwarf_Debug dbg,
         _dwarf_error_string(dbg,error,
             DW_DLE_RNGLISTS_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
     }
     return DW_DLV_ERROR;
 }
@@ -948,9 +922,7 @@ build_array_of_rle(Dwarf_Debug dbg,
             e->rle_cooked2 = val2+val1;
             break;
         default: {
-            dwarfstring m;
-
-            dwarfstring_constructor(&m, dbg);
+            DWARFSTRING_SCRATCH(m, dbg);
             dwarfstring_append_printf_u(&m,
                 " DW_DLE_RNGLISTS_ERROR: "
                 " The .debug_rnglists[.dwo] "
@@ -959,7 +931,6 @@ build_array_of_rle(Dwarf_Debug dbg,
             _dwarf_error_string(dbg, error,
                 DW_DLE_RNGLISTS_ERROR,
                 dwarfstring_string(&m));
-            dwarfstring_destructor(&m);
             return DW_DLV_ERROR;
         }
         }
@@ -1078,9 +1049,7 @@ _dwarf_fill_in_rle_head(Dwarf_Debug dbg,
     offsetsize = rctx->rc_offset_size;
     enddata = rctx->rc_endaddr;
     if (is_rnglistx && attr_val >= entrycount) {
-        dwarfstring m;
-
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_RNGLISTS_ERROR: rnglists table index of"
             " %u"  ,attr_val);
@@ -1090,7 +1059,6 @@ _dwarf_fill_in_rle_head(Dwarf_Debug dbg,
         _dwarf_error_string(dbg,error,
             DW_DLE_RNGLISTS_ERROR,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     memset(&shead,0,sizeof(shead));

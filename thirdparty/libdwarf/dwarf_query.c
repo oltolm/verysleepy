@@ -179,9 +179,7 @@ dwarf_attrlist(Dwarf_Die die,
         return lres;
     }
     if (lres == DW_DLV_NO_ENTRY) {
-        dwarfstring m;
-
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_ABBREV_MISSING "
             "There is no abbrev present for code %u "
@@ -194,7 +192,6 @@ dwarf_attrlist(Dwarf_Die die,
         _dwarf_error_string(dbg, error,
             DW_DLE_ABBREV_MISSING,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
 
@@ -208,9 +205,8 @@ dwarf_attrlist(Dwarf_Die die,
             &len,&ignore_this,(char *)die_info_end);
         if (lres == DW_DLV_ERROR) {
             /* Stepped off the end SKIPping the leb  */
-            dwarfstring m;
 
-            dwarfstring_constructor(&m, dbg);
+            DWARFSTRING_SCRATCH(m, dbg);
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_DIE_BAD: In building an attrlist "
                 "we run off the end of the DIE while skipping "
@@ -218,7 +214,6 @@ dwarf_attrlist(Dwarf_Die die,
                 len);
             _dwarf_error_string(dbg, error, DW_DLE_DIE_BAD,
                 dwarfstring_string(&m));
-            dwarfstring_destructor(&m);
             return DW_DLV_ERROR;
         }
         info_ptr += len;
@@ -301,9 +296,7 @@ dwarf_attrlist(Dwarf_Die die,
                 return DW_DLV_ERROR;
             }
             if (!_dwarf_valid_form_we_know(attr_form,attr)) {
-                dwarfstring m;
-
-                dwarfstring_constructor(&m, dbg);
+                DWARFSTRING_SCRATCH(m, dbg);
                 dwarfstring_append_printf_u(&m,
                     "DW_DLE_UNKNOWN_FORM "
                     " form indirect leads to form"
@@ -312,7 +305,6 @@ dwarf_attrlist(Dwarf_Die die,
                 _dwarf_error_string(dbg, error,
                     DW_DLE_UNKNOWN_FORM,
                     dwarfstring_string(&m));
-                dwarfstring_destructor(&m);
                 empty_local_attrlist(dbg,head_attr);
                 return DW_DLV_ERROR;
             }
@@ -420,16 +412,13 @@ build_alloc_qu_error(Dwarf_Debug dbg,
     const char *fieldname,
     Dwarf_Error *error)
 {
-    dwarfstring m;
-
-    dwarfstring_constructor(&m, dbg);
+    DWARFSTRING_SCRATCH(m, dbg);
     dwarfstring_append_printf_s(&m,
         "DW_DLE_ALLOC_FAIL :"
         " Attempt to malloc space for %s failed",
         (char *)fieldname);
     _dwarf_error_string(dbg,error,DW_DLE_ALLOC_FAIL,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
 }
 
 /*
@@ -481,9 +470,7 @@ _dwarf_get_value_ptr(Dwarf_Die die,
         return lres;
     }
     if (lres == DW_DLV_NO_ENTRY) {
-        dwarfstring m;
-
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_CU_DIE_NO_ABBREV_LIST "
             "There is no abbrev present for code %u "
@@ -496,7 +483,6 @@ _dwarf_get_value_ptr(Dwarf_Die die,
         _dwarf_error_string(dbg, error,
             DW_DLE_CU_DIE_NO_ABBREV_LIST,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     abbrev_ptr = abbrev_list->abl_abbrev_ptr;
@@ -512,9 +498,8 @@ _dwarf_get_value_ptr(Dwarf_Die die,
             &len,&ignore_this,(char *)die_info_end);
         if (lres == DW_DLV_ERROR) {
             /* Stepped off the end SKIPping the leb  */
-            dwarfstring m;
 
-            dwarfstring_constructor(&m, dbg);
+            DWARFSTRING_SCRATCH(m, dbg);
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_DIE_BAD: In building an attrlist "
                 "we run off the end of the DIE while skipping "
@@ -522,7 +507,6 @@ _dwarf_get_value_ptr(Dwarf_Die die,
                 len);
             _dwarf_error_string(dbg, error, DW_DLE_DIE_BAD,
                 dwarfstring_string(&m));
-            dwarfstring_destructor(&m);
             return DW_DLV_ERROR;
         }
         info_ptr += len;
@@ -798,10 +782,9 @@ _dwarf_extract_address_from_debug_addr(Dwarf_Debug dbg,
         (addrindex*context->cc_address_size) >= sectionsize ||
         addr_offset > sectionsize ||
         addr_offset > (sectionsize - context->cc_address_size)) {
-        dwarfstring m;
 
         /* Was DW_DLE_ATTR_FORM_SIZE_BAD. Regression issue */
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_ATTR_FORM_OFFSET_BAD: "
             "Extracting an address from .debug_addr fails"
@@ -815,7 +798,6 @@ _dwarf_extract_address_from_debug_addr(Dwarf_Debug dbg,
         _dwarf_error_string(dbg, error,
             DW_DLE_ATTR_FORM_OFFSET_BAD,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     READ_UNALIGNED_CK(dbg,ret_addr,Dwarf_Addr,
@@ -1153,9 +1135,7 @@ _dwarf_die_attr_unsigned_constant(Dwarf_Die die,
     }
     case DW_FORM_implicit_const: {
         if (implicit_const_value < (Dwarf_Signed)0) {
-            dwarfstring m;
-
-            dwarfstring_constructor(&m, dbg);
+            DWARFSTRING_SCRATCH(m, dbg);
             dwarfstring_append_printf_i(&m,
                 "DW_DLE_NEGATIVE_SIZE "
                 "An implicit const value of "
@@ -1164,7 +1144,6 @@ _dwarf_die_attr_unsigned_constant(Dwarf_Die die,
             _dwarf_error_string(dbg, error,
                 DW_DLE_NEGATIVE_SIZE,
                 dwarfstring_string(&m));
-            dwarfstring_destructor(&m);
             return DW_DLV_ERROR;
         }
         *return_val = implicit_const_value;

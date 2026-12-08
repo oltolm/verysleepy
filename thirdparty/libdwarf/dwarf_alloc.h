@@ -39,6 +39,24 @@ char * _dwarf_get_alloc(Dwarf_Debug, Dwarf_Small, Dwarf_Unsigned);
     them back. */
 void * _dwarf_calloc(Dwarf_Debug, Dwarf_Unsigned count, size_t size);
 void _dwarf_free(Dwarf_Debug, void *);
+
+/*  Scratch: zeroed space in the Dwarf_Debug's scratch arena that
+    lasts until the scope it was made in ends, with no free. Scopes
+    nest; space is made only in the innermost one open. */
+typedef struct Dwarf_Scratch_s {
+    Dwarf_Debug sc_dbg;
+    size_t sc_mark;
+} Dwarf_Scratch;
+Dwarf_Scratch _dwarf_scratch_begin(Dwarf_Debug dbg);
+void _dwarf_scratch_end(Dwarf_Scratch *s);
+#define DWARF_SCRATCH(name, dbg) Dwarf_Scratch name \
+    __attribute__((cleanup(_dwarf_scratch_end))) = \
+    _dwarf_scratch_begin(dbg)
+/*  count zeroed objects of size bytes; NULL when the arena is full
+    or there is no dbg. */
+void * _dwarf_scratch_alloc(Dwarf_Scratch *s, Dwarf_Unsigned count,
+    size_t size);
+
 Dwarf_Debug _dwarf_get_debug(void);
 void _dwarf_free_debug(Dwarf_Debug);
 /*  An error with errval and a copy of msg (may be NULL): in dbg's

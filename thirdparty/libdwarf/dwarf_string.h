@@ -48,8 +48,10 @@ extern "C" {
 
 /*  A string grows in the pools of its Dwarf_Debug; with none it
     is cut at its static space, and append returns FALSE. */
+struct Dwarf_Scratch_s;
 struct dwarfstring_s {
     struct Dwarf_Debug_s * s_dbg;
+    struct Dwarf_Scratch_s * s_scratch; /* grows there if set */
     char *        s_data;
     size_t        s_size;
     size_t        s_avail;
@@ -72,6 +74,15 @@ int dwarfstring_constructor_fixed(struct dwarfstring_s *g,
     length.  */
 int dwarfstring_constructor_static(struct dwarfstring_s *g,
     struct Dwarf_Debug_s *dbg, char * space, size_t len);
+/*  A string that grows in scratch and needs no destructor. */
+int dwarfstring_constructor_scratch(struct dwarfstring_s *g,
+    struct Dwarf_Scratch_s *scratch);
+/*  Declares name, a string in a scratch scope of its own, given back
+    when name goes out of scope. Needs dwarf_alloc.h. */
+#define DWARFSTRING_SCRATCH(name, dbg) \
+    DWARF_SCRATCH(name##_scratch, (dbg)); \
+    dwarfstring name; \
+    dwarfstring_constructor_scratch(&name, &name##_scratch)
 void dwarfstring_destructor(struct dwarfstring_s *g);
 int dwarfstring_reset(struct dwarfstring_s *g);
 

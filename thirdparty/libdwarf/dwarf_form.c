@@ -213,12 +213,11 @@ show_not_ref_error(Dwarf_Debug dbg,
     Dwarf_Half form,
     Dwarf_Half attr)
 {
-    dwarfstring m;
     const char *fname = 0;
     const char *aname = 0;
 
     /*DW_DLE_NOT_REF_FORM */
-    dwarfstring_constructor(&m, dbg);
+    DWARFSTRING_SCRATCH(m, dbg);
 
     dwarf_get_FORM_name(form,&fname);
     dwarf_get_AT_name(attr,&aname);
@@ -230,7 +229,6 @@ show_not_ref_error(Dwarf_Debug dbg,
     dwarfstring_append(&m,"is not a valid reference form");
     _dwarf_error_string(dbg,error,DW_DLE_NOT_REF_FORM,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
 }
 
 static int
@@ -571,16 +569,10 @@ _dwarf_internal_global_formref_b(Dwarf_Attribute attr,
             &sig8,&t_is_info,&t_offset,error);
         if (res == DW_DLV_ERROR) {
 
-            /*  Lets construct an easily usable error number.
-                Avoiding resizing strings and avoiding
-                using the stack for strings possibly
-                a few hundred bytes long */
+            /*  Lets construct an easily usable error number. */
             if (error) {
-                dwarfstring m;
-                dwarfstring k;
-
-                dwarfstring_constructor_fixed(&m,dbg,400);
-                dwarfstring_constructor_fixed(&k,dbg,200);
+                DWARFSTRING_SCRATCH(m, dbg);
+                DWARFSTRING_SCRATCH(k, dbg);
                 /* *error non null */
                 dwarfstring_append(&k,dwarf_errmsg(*error));
                 dwarfstring_append(&m,
@@ -589,11 +581,9 @@ _dwarf_internal_global_formref_b(Dwarf_Attribute attr,
                 dwarf_dealloc_error(dbg,*error);/* *error nonnull*/
                 *error = 0; /*error nonnull*/
                 dwarfstring_append(&m,dwarfstring_string(&k));
-                dwarfstring_destructor(&k);
                 _dwarf_error_string(dbg, error,
                     DW_DLE_REF_SIG8_NOT_HANDLED,
                     dwarfstring_string(&m));
-                dwarfstring_destructor(&m);
             }
             return DW_DLV_ERROR;
         }
@@ -605,12 +595,11 @@ _dwarf_internal_global_formref_b(Dwarf_Attribute attr,
         break;
     }
     default: {
-        dwarfstring m;
         int formcode = attr->ar_attribute_form;
         int fcres = 0;
         const char *name = 0;
 
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_BAD_REF_FORM: The form code is 0x%x.. ",
             formcode);
@@ -622,7 +611,6 @@ _dwarf_internal_global_formref_b(Dwarf_Attribute attr,
             " %s.",(char *)name);
         _dwarf_error_string(dbg, error, DW_DLE_BAD_REF_FORM,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
         }
     }
@@ -1151,9 +1139,7 @@ _dwarf_extract_string_offset_via_str_offsets(Dwarf_Debug dbg,
     if (baseoffset > sectionlen ||
         (baseoffset+length_size) > sectionlen ||
         (baseoffset+indexoffset) > sectionlen) {
-        dwarfstring m;
-
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_ATTR_FORM_SIZE_BAD: "
             "An Attribute value (offset  into "
@@ -1166,7 +1152,6 @@ _dwarf_extract_string_offset_via_str_offsets(Dwarf_Debug dbg,
         _dwarf_error_string(dbg, error,
             DW_DLE_ATTR_FORM_SIZE_BAD,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     if (!have_array_offset) {
@@ -1223,9 +1208,7 @@ _dwarf_extract_string_offset_via_str_offsets(Dwarf_Debug dbg,
     */
     if (offsettotable  > sectionlen ||
         end_offsettotable  > sectionlen) {
-        dwarfstring m;
-
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_ATTR_FORM_SIZE_BAD: The end offset of "
             "a .debug_str_offsets table is 0x%x ",
@@ -1237,7 +1220,6 @@ _dwarf_extract_string_offset_via_str_offsets(Dwarf_Debug dbg,
         _dwarf_error_string(dbg, error,
             DW_DLE_ATTR_FORM_SIZE_BAD,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     sof_start = sectionptr+ offsettotable;
@@ -1305,12 +1287,11 @@ _dwarf_extract_local_debug_str_string_given_offset(Dwarf_Debug dbg,
             secend = dbg->de_debug_str.dss_data + secsize;
         }
         if (offset >= secsize) {
-            dwarfstring m;
             const char *name = "<unknownform>";
 
             dwarf_get_FORM_name(attrform,&name);
 
-            dwarfstring_constructor(&m, dbg);
+            DWARFSTRING_SCRATCH(m, dbg);
             dwarfstring_append(&m,(char *)errname);
             dwarfstring_append_printf_s(&m,
                 " Form %s ",(char *)name);
@@ -1323,7 +1304,6 @@ _dwarf_extract_local_debug_str_string_given_offset(Dwarf_Debug dbg,
                 secsize);
             _dwarf_error_string(dbg, error, errcode,
                 dwarfstring_string(&m));
-            dwarfstring_destructor(&m);
             /*  Badly damaged DWARF here. */
             return DW_DLV_ERROR;
         }

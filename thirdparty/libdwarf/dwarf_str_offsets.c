@@ -87,9 +87,7 @@ emit_invalid_dw5tab(Dwarf_Debug dbg,
     Dwarf_Unsigned headerlen,
     Dwarf_Error *error)
 {
-    dwarfstring m;
-
-    dwarfstring_constructor(&m, dbg);
+    DWARFSTRING_SCRATCH(m, dbg);
     dwarfstring_append_printf_u(&m,
         "DW_DLE_SECTION_SIZE_ERROR: "
         "header length 0x%x is too small "
@@ -99,7 +97,6 @@ emit_invalid_dw5tab(Dwarf_Debug dbg,
     _dwarf_error_string(dbg,error,
         DW_DLE_SECTION_SIZE_ERROR,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
 }
 static void
 emit_offsets_array_msg(Dwarf_Debug dbg,
@@ -107,9 +104,7 @@ emit_offsets_array_msg(Dwarf_Debug dbg,
     Dwarf_Unsigned secsize,
     Dwarf_Error *error)
 {
-    dwarfstring m;
-
-    dwarfstring_constructor(&m, dbg);
+    DWARFSTRING_SCRATCH(m, dbg);
     dwarfstring_append_printf_u(&m,
         "DW_DLE_STR_OFFSETS_ARRAY_SIZE: "
         " total length 0x%x  with table offset larger than ",
@@ -122,7 +117,6 @@ emit_offsets_array_msg(Dwarf_Debug dbg,
     _dwarf_error_string(dbg,error,
         DW_DLE_STR_OFFSETS_ARRAY_SIZE,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
 }
 
 static void
@@ -130,9 +124,7 @@ emit_wrong_version(Dwarf_Debug dbg,
     Dwarf_Half version,
     Dwarf_Error *error)
 {
-    dwarfstring m;
-
-    dwarfstring_constructor(&m, dbg);
+    DWARFSTRING_SCRATCH(m, dbg);
     dwarfstring_append_printf_u(&m,
         "DW_DLE_STR_OFFSETS_VERSION_WRONG: "
         "%u. Only version 5 is supported "
@@ -143,7 +135,6 @@ emit_wrong_version(Dwarf_Debug dbg,
     _dwarf_error_string(dbg,error,
         DW_DLE_STR_OFFSETS_VERSION_WRONG,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
 }
 
 int

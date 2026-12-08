@@ -51,9 +51,7 @@ build_alloc_ab_error(Dwarf_Debug dbg,
     const char *fieldname,
     Dwarf_Error *error)
 {
-    dwarfstring m;
-
-    dwarfstring_constructor(&m, dbg);
+    DWARFSTRING_SCRATCH(m, dbg);
     dwarfstring_append_printf_s(&m,
         "DW_DLE_ALLOC_FAIL :"
         " Attempt to malloc space for %s ",
@@ -63,7 +61,6 @@ build_alloc_ab_error(Dwarf_Debug dbg,
         count);
     _dwarf_error_string(dbg,error,DW_DLE_ALLOC_FAIL,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
 }
 
 /*
@@ -121,8 +118,7 @@ _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
             return res;
         }
         if (attr > 0xffff) {
-            dwarfstring m;
-            dwarfstring_constructor(&m, dbg);
+            DWARFSTRING_SCRATCH(m, dbg);
             dwarfstring_append(&m,
                 "DW_DLE_ATTR_FORM_SIZE_BAD :"
                 " reading Attribute number ");
@@ -130,7 +126,6 @@ _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
                 " the ULEB number is too large. Corrupt Dwarf.");
             _dwarf_error_string(dbg,error,DW_DLE_ATTR_FORM_SIZE_BAD,
                 dwarfstring_string(&m));
-            dwarfstring_destructor(&m);
             return DW_DLV_ERROR;
         }
         abbrev_list->abl_attr[i] = (Dwarf_Half)attr;
@@ -154,9 +149,7 @@ _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
             return DW_DLV_ERROR;
         }
         if (!_dwarf_valid_form_we_know(attr_form,attr)) {
-            dwarfstring m;
-
-            dwarfstring_constructor(&m, dbg);
+            DWARFSTRING_SCRATCH(m, dbg);
             dwarfstring_append(&m,"Reading an abbreviation list "
                 " we find the attribute  form pair to be "
                 " impossible or unknown.");
@@ -165,7 +158,6 @@ _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
                 attr_form);
             _dwarf_error_string(dbg, error, DW_DLE_UNKNOWN_FORM,
                 dwarfstring_string(&m));
-            dwarfstring_destructor(&m);
             return DW_DLV_ERROR;
         }
         abbrev_list->abl_attr[i] = (Dwarf_Half)attr;

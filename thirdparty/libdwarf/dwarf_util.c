@@ -92,9 +92,7 @@ _dwarf_create_area_len_error(Dwarf_Debug dbg, Dwarf_Error *error,
     Dwarf_Unsigned targ,
     Dwarf_Unsigned sectionlen)
 {
-    dwarfstring m;
-
-    dwarfstring_constructor(&m, dbg);
+    DWARFSTRING_SCRATCH(m, dbg);
     dwarfstring_append_printf_u(&m,
         "DW_DLE_HEADER_LEN_BIGGER_THAN_SECSIZE: "
         " The header length of 0x%x is larger",
@@ -104,7 +102,6 @@ _dwarf_create_area_len_error(Dwarf_Debug dbg, Dwarf_Error *error,
     _dwarf_error_string(dbg,
         error,DW_DLE_HEADER_LEN_BIGGER_THAN_SECSIZE,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
 }
 
 int
@@ -494,8 +491,7 @@ _dwarf_get_size_of_val(Dwarf_Debug dbg,
         Disaster results from using a bogus value,
         so generate error. */
     {
-        dwarfstring m;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
 
         dwarfstring_append_printf_u(&m,
             "DW_DLE_DEBUG_FORM_HANDLING_INCOMPLETE: "
@@ -506,7 +502,6 @@ _dwarf_get_size_of_val(Dwarf_Debug dbg,
         _dwarf_error_string(dbg,error,
             DW_DLE_DEBUG_FORM_HANDLING_INCOMPLETE,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
     }
     return DW_DLV_ERROR;
 }
@@ -583,9 +578,7 @@ _dwarf_format_TAG_err_msg(Dwarf_Debug dbg,
     const char *m,
     Dwarf_Error *errp)
 {
-    dwarfstring v;
-
-    dwarfstring_constructor(&v, dbg);
+    DWARFSTRING_SCRATCH(v, dbg);
     dwarfstring_append(&v,(char *)m);
     dwarfstring_append(&v," The value ");
     dwarfstring_append_printf_u(&v,"0x%" DW_PR_DUx
@@ -593,7 +586,6 @@ _dwarf_format_TAG_err_msg(Dwarf_Debug dbg,
     dwarfstring_append(&v," Corrupt DWARF.");
     _dwarf_error_string(dbg, errp,DW_DLE_TAG_CORRUPT,
         dwarfstring_string(&v));
-    dwarfstring_destructor(&v);
     return DW_DLV_ERROR;
 }
 

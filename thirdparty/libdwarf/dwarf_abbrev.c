@@ -144,9 +144,7 @@ _dwarf_count_abbrev_entries(Dwarf_Debug dbg,
             dbg,error,abbrev_section_end);
         /* If we have attr, form as 0,0, fall through to end */
         if (!_dwarf_valid_form_we_know(attr_form,attr_number)) {
-            dwarfstring m;
-
-            dwarfstring_constructor(&m, dbg);
+            DWARFSTRING_SCRATCH(m, dbg);
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_UNKNOWN_FORM: Abbrev form 0x%x",
                 attr_form);
@@ -169,7 +167,6 @@ _dwarf_count_abbrev_entries(Dwarf_Debug dbg,
             dwarfstring_append(&m," so abbreviations unusable. ");
             _dwarf_error_string(dbg, error, DW_DLE_UNKNOWN_FORM,
                 dwarfstring_string(&m));
-            dwarfstring_destructor(&m);
             return DW_DLV_ERROR;
         }
         if (!_dwarf_allow_dup_attr) {
@@ -199,9 +196,8 @@ _dwarf_count_abbrev_entries(Dwarf_Debug dbg,
             }
             if (iserror) {
                 const char *atname = 0;
-                dwarfstring m;
 
-                dwarfstring_constructor(&m, dbg);
+                DWARFSTRING_SCRATCH(m, dbg);
                 dwarfstring_append_printf_u(&m,
                     "DW_DLE_ABBREV_ATTR_DUPLICATION: "
                     "Abbreviation attribute 0x%x"
@@ -216,7 +212,6 @@ _dwarf_count_abbrev_entries(Dwarf_Debug dbg,
                 _dwarf_error_string(dbg, error,
                     DW_DLE_ABBREV_ATTR_DUPLICATION,
                     dwarfstring_string(&m));
-                dwarfstring_destructor(&m);
                 /* Just in case the client is not checking state... */
                 *abbrev_count_out = abbrev_count;
                 *abbrev_implicit_const_count_out =
@@ -234,9 +229,7 @@ _dwarf_count_abbrev_entries(Dwarf_Debug dbg,
         abbrev_count++;
         /* FINAL ABBREV COUNT CHECK */
         if (abbrev_count > NONSENSE_AT_COUNT) {
-            dwarfstring m;
-
-            dwarfstring_constructor(&m, dbg);
+            DWARFSTRING_SCRATCH(m, dbg);
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_ABBREV_ATTR_DUPLICATION: Abbreviation"
                 " count of %u is so high it is nonsensical"
@@ -245,7 +238,6 @@ _dwarf_count_abbrev_entries(Dwarf_Debug dbg,
             _dwarf_error_string(dbg, error,
                 DW_DLE_ABBREV_ATTR_DUPLICATION,
                 dwarfstring_string(&m));
-            dwarfstring_destructor(&m);
             /* Just in case the client is not checking state... */
             *abbrev_count_out = abbrev_count-1;
             *abbrev_implicit_const_count_out =

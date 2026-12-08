@@ -220,13 +220,12 @@ _dwarf_create_address_size_dwarf_error(Dwarf_Debug dbg,
     Dwarf_Unsigned addrsize,
     int errcode,const char *errname)
 {
-    dwarfstring m;
     const char *bites = "bytes";
     if (addrsize == 1) {
         bites = "byte";
     }
 
-    dwarfstring_constructor(&m, dbg);
+    DWARFSTRING_SCRATCH(m, dbg);
     dwarfstring_append(&m,(char *)errname);
     dwarfstring_append_printf_u(&m,
         ": Address size of %u ",
@@ -236,7 +235,6 @@ _dwarf_create_address_size_dwarf_error(Dwarf_Debug dbg,
         (char *)bites);
     _dwarf_error_string(dbg,error,errcode,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
 }
 
 /*  New January 2017 */
@@ -283,8 +281,7 @@ _dwarf_read_cu_version_and_abbrev_offset(Dwarf_Debug dbg,
         /* We do not need is_info flag in DWARF5 */
         if (is_unknown_UT_value(unit_type)) {
             /*  DWARF5 object file is corrupt. Invalid value */
-            dwarfstring m;
-            dwarfstring_constructor(&m, dbg);
+            DWARFSTRING_SCRATCH(m, dbg);
             dwarfstring_append_printf_u(&m,
                 "DW_DLE_CU_UT_TYPE_ERROR: we do not know "
                 " the CU header unit_type 0x%x",unit_type);
@@ -296,7 +293,6 @@ _dwarf_read_cu_version_and_abbrev_offset(Dwarf_Debug dbg,
             _dwarf_error_string(dbg, error,
                 DW_DLE_CU_UT_TYPE_ERROR,
                 dwarfstring_string(&m));
-            dwarfstring_destructor(&m);
             return DW_DLV_ERROR;
         }
         READ_UNALIGNED_CK(dbg, addrsize, unsigned char,
@@ -613,12 +609,11 @@ report_local_unit_type_error(Dwarf_Debug dbg,
     const char *msg,
     Dwarf_Error *error)
 {
-    dwarfstring m;
 
     if (!error) {
         return;
     }
-    dwarfstring_constructor(&m, dbg);
+    DWARFSTRING_SCRATCH(m, dbg);
     dwarfstring_append_printf_s(&m,
         "DW_DLE_CU_UT_TYPE_VALUE: %s ",(char *)msg);
     dwarfstring_append_printf_u(&m,
@@ -627,7 +622,6 @@ report_local_unit_type_error(Dwarf_Debug dbg,
         unit_type);
     _dwarf_error_string(dbg,error,DW_DLE_CU_UT_TYPE_VALUE,
         dwarfstring_string(&m));
-    dwarfstring_destructor(&m);
 }
 
 /*  This function is used to create a CU Context for
@@ -1002,9 +996,7 @@ _dwarf_setup_base_address(Dwarf_Debug dbg,
     }
     if (dwarf_addr_form_is_indexed(form)) {
         if (at_addr_base_attrnum < 0) {
-            dwarfstring m;
-
-            dwarfstring_constructor(&m, dbg);
+            DWARFSTRING_SCRATCH(m, dbg);
             dwarfstring_append(&m,
                 "DW_DLE_ATTR_NO_CU_CONTEXT: The ");
             dwarfstring_append(&m,(char *)attrname);
@@ -1014,7 +1006,6 @@ _dwarf_setup_base_address(Dwarf_Debug dbg,
             _dwarf_error_string(dbg,error,
                 DW_DLE_ATTR_NO_CU_CONTEXT,
                 dwarfstring_string(&m));
-            dwarfstring_destructor(&m);
             return DW_DLV_ERROR;
         }
     }
@@ -1992,9 +1983,7 @@ _dwarf_next_die_info_ptr(Dwarf_Byte_Ptr die_info_ptr,
         return lres;
     }
     if (lres == DW_DLV_NO_ENTRY) {
-        dwarfstring m;
-
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             " DW_DLE_NEXT_DIE_NO_ABBREV_LIST "
             "There is no abbrev present for code %u"
@@ -2007,7 +1996,6 @@ _dwarf_next_die_info_ptr(Dwarf_Byte_Ptr die_info_ptr,
         _dwarf_error_string(dbg, error,
             DW_DLE_NEXT_DIE_NO_ABBREV_LIST,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
 
@@ -2137,8 +2125,7 @@ _dwarf_next_die_info_ptr(Dwarf_Byte_Ptr die_info_ptr,
             next_die_ptr = cu_info_start + offset;
             if (next_die_ptr <= die_info_ptr) {
                 /*  This is a fix for ossfuzz 57562 */
-                dwarfstring m;
-                dwarfstring_constructor(&m, dbg);
+                DWARFSTRING_SCRATCH(m, dbg);
                 dwarfstring_append_printf_u(&m,
                     "DW_DLE_SIBLING_OFFSET_WRONG "
                     "the DW_AT_sibling offset (%u) puts "
@@ -2148,7 +2135,6 @@ _dwarf_next_die_info_ptr(Dwarf_Byte_Ptr die_info_ptr,
                 _dwarf_error_string(dbg, error,
                     DW_DLE_SIBLING_OFFSET_WRONG,
                     dwarfstring_string(&m));
-                dwarfstring_destructor(&m);
                 return DW_DLV_ERROR;
             }
             *next_die_ptr_out = next_die_ptr;
@@ -2178,9 +2164,7 @@ _dwarf_next_die_info_ptr(Dwarf_Byte_Ptr die_info_ptr,
             ssize = (die_info_end >= info_ptr)?
                 (die_info_end - info_ptr): 0;
             if (sizeofval > ssize) {
-                dwarfstring m;
-
-                dwarfstring_constructor(&m, dbg);
+                DWARFSTRING_SCRATCH(m, dbg);
                 dwarfstring_append_printf_u(&m,
                     "DW_DLE_NEXT_DIE_PAST_END:"
                     " the DIE value just checked is %u"
@@ -2190,14 +2174,11 @@ _dwarf_next_die_info_ptr(Dwarf_Byte_Ptr die_info_ptr,
                 _dwarf_error_string(dbg, error,
                     DW_DLE_NEXT_DIE_PAST_END,
                     dwarfstring_string(&m));
-                dwarfstring_destructor(&m);
                 return DW_DLV_ERROR;
             }
             info_ptr += sizeofval;
             if (info_ptr > die_info_end) {
-                dwarfstring m;
-
-                dwarfstring_constructor(&m, dbg);
+                DWARFSTRING_SCRATCH(m, dbg);
                 dwarfstring_append_printf_u(&m,
                     "DW_DLE_NEXT_DIE_PAST_END:"
                     " the DIE value just checked is %u"
@@ -2210,7 +2191,6 @@ _dwarf_next_die_info_ptr(Dwarf_Byte_Ptr die_info_ptr,
                 _dwarf_error_string(dbg, error,
                     DW_DLE_NEXT_DIE_PAST_END,
                     dwarfstring_string(&m));
-                dwarfstring_destructor(&m);
                 /*  More than one-past-end indicates a bug somewhere,
                     likely bad dwarf generation. */
                 return DW_DLV_ERROR;
@@ -2414,9 +2394,8 @@ _dwarf_siblingof_internal(Dwarf_Debug dbg,
             if (die_info_ptr2 == die_info_ptr) {
                 /*  There is something very wrong, our die value
                     unchanged.  Bad DWARF. */
-                dwarfstring m;
 
-                dwarfstring_constructor(&m, dbg);
+                DWARFSTRING_SCRATCH(m, dbg);
                 dwarfstring_append_printf_u(&m,
                     "DW_DLE_NEXT_DIE_LOW_ERROR: "
                     "Somehow the next die pointer 0x%x",
@@ -2429,15 +2408,13 @@ _dwarf_siblingof_internal(Dwarf_Debug dbg,
                 _dwarf_error_string(dbg, error,
                     DW_DLE_NEXT_DIE_LOW_ERROR,
                     dwarfstring_string(&m));
-                dwarfstring_destructor(&m);
                 return DW_DLV_ERROR;
             }
             if (die_info_ptr2 < die_info_ptr) {
                 /*  There is something very wrong, our die value
                     decreased.  Bad DWARF. */
-                dwarfstring m;
 
-                dwarfstring_constructor(&m, dbg);
+                DWARFSTRING_SCRATCH(m, dbg);
                 dwarfstring_append_printf_u(&m,
                     "DW_DLE_NEXT_DIE_LOW_ERROR: "
                     "Somehow the next die pointer 0x%x",
@@ -2450,13 +2427,10 @@ _dwarf_siblingof_internal(Dwarf_Debug dbg,
                 _dwarf_error_string(dbg, error,
                     DW_DLE_NEXT_DIE_LOW_ERROR,
                     dwarfstring_string(&m));
-                dwarfstring_destructor(&m);
                 return DW_DLV_ERROR;
             }
             if (die_info_ptr2 > die_info_end) {
-                dwarfstring m;
-
-                dwarfstring_constructor(&m, dbg);
+                DWARFSTRING_SCRATCH(m, dbg);
                 dwarfstring_append_printf_u(&m,
                     "DW_DLE_NEXT_DIE_PAST_END: "
                     "the next DIE at 0x%x",
@@ -2469,7 +2443,6 @@ _dwarf_siblingof_internal(Dwarf_Debug dbg,
                 _dwarf_error_string(dbg, error,
                     DW_DLE_NEXT_DIE_PAST_END,
                     dwarfstring_string(&m));
-                dwarfstring_destructor(&m);
                 return DW_DLV_ERROR;
             }
             die_info_ptr = die_info_ptr2;
@@ -2748,9 +2721,7 @@ dwarf_child(Dwarf_Die die,
         return lres;
     }
     if (lres == DW_DLV_NO_ENTRY) {
-        dwarfstring m;
-
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarf_dealloc_die(ret_die);
         ret_die = 0;
         dwarfstring_append_printf_u(&m,
@@ -2762,7 +2733,6 @@ dwarf_child(Dwarf_Die die,
             highest_code);
         _dwarf_error_string(dbg, error, DW_DLE_ABBREV_MISSING,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     if (!ret_die->di_abbrev_list->abl_attr) {
@@ -2897,11 +2867,10 @@ dwarf_offdie_b(Dwarf_Debug dbg,
         return lres;
     }
     if (lres == DW_DLV_NO_ENTRY) {
-        dwarfstring m;
 
         dwarf_dealloc_die(die);
         die = 0;
-        dwarfstring_constructor(&m, dbg);
+        DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
             "DW_DLE_DIE_ABBREV_LIST_NULL: "
             "There is no abbrev present for code %u"
@@ -2915,7 +2884,6 @@ dwarf_offdie_b(Dwarf_Debug dbg,
         _dwarf_error_string(dbg, error,
             DW_DLE_DIE_ABBREV_LIST_NULL,
             dwarfstring_string(&m));
-        dwarfstring_destructor(&m);
         return DW_DLV_ERROR;
     }
     if (!die->di_abbrev_list->abl_attr) {

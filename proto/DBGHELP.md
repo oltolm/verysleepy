@@ -94,7 +94,9 @@ The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is un
    without ELF COMDAT groups a section's group follows from its name; tsearch went with them. An
    error carries its message in its own allocation. A `dwarfstring` grows in the pools
    of the `Dwarf_Debug` it is constructed with; one with none is cut at its static space. libdwarf
-   makes no CRT allocation now. Next, if it pays: scoped scratch for the temporaries.
+   makes no CRT allocation now. Temporaries have scoped scratch, a second arena per `Dwarf_Debug`,
+   reset when a scope ends: the line-table header's format arrays and the error-message strings
+   (`DWARFSTRING_SCRATCH`) use it, so neither has frees or destructors on its error paths.
 
 Each stage: golden, ctest (the capture tests resolve DWARF frames, 32-bit targets too), `--auto`
 dark and light, a commit.
