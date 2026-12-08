@@ -1,0 +1,70 @@
+# Phase 8: the symbol DLL without drmingw
+
+`dbghelpdr.dll` is drmingw's mgwhelp, built from the `thirdparty/drmingw` submodule. It answers
+DWARF and PE exports itself and forwards the rest (CodeView/PDB) to Microsoft's dbghelp under the
+name `dbghelpms.dll`. The core keeps calling dbghelp (`src/core/symbols.c`); only where the DLL
+comes from and what it is written in change.
+
+## What is there
+
+| Part | Source | Lines | Used by mgwhelp |
+|---|---|---|---|
+| mgwhelp | drmingw `src/mgwhelp` (C++) | 2.1k | all: 111 exports, 20 implemented, 91 forwarded |
+| common | drmingw `src/common` | 2.4k | `outdbg.h`, `paths.h` only (~130) |
+| dwarfstack | oltolm fork, ced0a32 (C) | 2.0k built | `dwstModuleOpen`, `dwstModuleClose`, `dwstOfModuleW` |
+| libdwarf | 2.3.1 (C) | 61k built + 26k headers | object init on PE sections, DIEs, lines, aranges, inlines |
+| libiberty | `cp-demangle.c` (C) | 6.4k | `cplus_demangle_v3` |
+| zlib | submodule | 15 files | libdwarf: compressed debug sections |
+| zstd | 1.5.7, FetchContent at configure time | | libdwarf: zstd-compressed sections |
+
+The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is unused: sleepy is
+64-bit only; 32-bit targets go through the same 64-bit DLL.
+
+## Decisions
+
+1. **mgwhelp stays whole.** It implements the entire dbghelp interface, used by sleepy or not:
+   all 111 exports, implemented and forwarded alike. Cutting applies only below it.
+2. **Cut dwarfstack and libdwarf to what mgwhelp reaches.** dwarfstack's exception handler,
+   dialog and process walk go; libdwarf's ELF and Mach-O readers, CFA/frame, gdbindex,
+   debugnames and whatever else nothing reaches.
+3. **C23 with arenas/pools**, the conventions of `src/base` (`Err`, `DEFER`, `COUNTED_BY`,
+   counted strings). A module's DWARF lives in its own arena; libdwarf's central allocator
+   (`dwarf_alloc.c`) is where pools come in.
+4. **No downloads at configure time.** zlib goes for miniz (already vendored; it has zlib's
+   `uncompress`). zstd stays, vendored as its decompressor only.
+6. **Golden test modules are committed binaries**, so the expected text doesn't change with the
+   compiler.
+5. **Licenses stay with the code:** mgwhelp, dwarfstack and libdwarf are LGPL 2.1 (a few
+   libdwarf files BSD), `cp-demangle.c` GPL with the libiberty linking exception.
+
+## Stages
+
+0. **Golden test first.** `dbghelptest` loads a dbghelp DLL by path, loads committed test
+   modules (prebuilt with DWARF: inlined calls, C++ names, several CUs; plus compressed-section
+   variants), and prints for every address in their code: `SymFromAddrW` (name, displacement),
+   `SymGetLineFromAddrW64` (file, line), the inline trace (`SymAddrIncludeInlineTrace`,
+   `SymQueryInlineTrace`, `SymFromInlineContextW`, `SymGetLineFromInlineContextW`), and
+   `UnDecorateSymbolNameW` for a list of mangled names. The submodule's DLL writes the expected
+   text; every later stage keeps it identical.
+1. **Vendor as is.** `thirdparty/mgwhelp` (with the two common headers), `thirdparty/dwarfstack`,
+   `thirdparty/libdwarf` (the library sources and headers only), `thirdparty/libiberty`
+   (`cp-demangle.c`); our own CMake for them, 64-bit only, still forwarding to `dbghelpms.dll`.
+   zlib becomes miniz, zstd its vendored decompressor. The drmingw submodule goes.
+2. **Cut** dwarfstack and libdwarf (decision 2), file by file, with `--gc-sections` and the
+   linker's map showing what is unreached.
+3. **mgwhelp in C**: the process and module lists and the lookup cache in arenas; the 111
+   exports unchanged.
+4. **dwarfstack in C with arenas.**
+5. **libdwarf on arenas/pools**: its allocator first (per `Dwarf_Debug`), then the conventions as
+   far as they pay.
+
+Each stage: golden, ctest (the capture tests resolve DWARF frames, 32-bit targets too), `--auto`
+dark and light, a commit.
+
+## Risks
+
+- libdwarf fixes (malformed DWARF is its main bug class) no longer arrive by updating; they
+  have to be ported by hand.
+- libdwarf is most of the work (61k lines). Stage 5 may stop at the allocator.
+- Memory: mgwhelp keeps a module's DWARF for the process's life; repeated lookups must not grow
+  an arena without bound (pools for what libdwarf frees per lookup).

@@ -82,9 +82,9 @@ Each phase ends with a working build; the wx GUI keeps shipping until phase 6.
    Done 2026-12-07: the new GUI is sleepy.exe/sleepy.com; `proto/PARITY.md` records what differs.
 7. **Later: core to C with arenas** (idea 1), behind the same C API so the GUI doesn't change.
 8. **Later: symbol DLL without drmingw** (idea 4). Vendor mgwhelp, dwarfstack and libdwarf into
-   `thirdparty/` and drop the drmingw submodule. Cut them to what the dbghelp functions
-   `dbghelpdr.dll` exports need, and convert them to C with arenas/pools (same arena design as
-   phase 7). The DLL keeps its dbghelp interface: it answers DWARF itself and forwards the rest
+   `thirdparty/` and drop the drmingw submodule. Keep mgwhelp whole: it implements the entire
+   dbghelp interface, used or not. Cut dwarfstack and libdwarf to what mgwhelp needs, and convert
+   all three to C with arenas/pools (same arena design as phase 7). The DLL keeps its dbghelp interface: it answers DWARF itself and forwards the rest
    (CodeView/PDB) to Microsoft's dbghelp, and the core keeps calling dbghelp.
 
 ## Rough size
