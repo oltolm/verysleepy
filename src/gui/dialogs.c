@@ -53,8 +53,7 @@ void popup(int kind, Str title, Str heading, Str body)
         { dlg, WM_COMMAND, WM_COMMAND, IDOK },
         { dlg, WM_COMMAND, WM_COMMAND, IDCANCEL },
         { dlg, WM_CLOSE, WM_CLOSE, 0 },
-        { dlg, WM_DPICHANGED, WM_DPICHANGED, 0 },
-        { dlg, WM_NOTIFY, WM_NOTIFY, IDC_POPUP_TEXT },
+        { dlg, WM_APP_POPUP_DPI, WM_APP_POPUP_DPI, 0 },
     };
     HFONT font DEFER(defer_delete_object) = NULL, bold DEFER(defer_delete_object) = NULL;
     HICON app_icon = NULL;
@@ -143,28 +142,34 @@ void popup(int kind, Str title, Str heading, Str body)
             log_line(STR(L"could not size the popup"));
         out_printf("-- popup at %d dpi", ddpi);
 
-        // Link clicks do not change the size, so they wait again without laying out.
-        for (;;) {
-            m = ui_wait(WANTS(wants));
-            if (!m || m->msg != WM_NOTIFY)
-                break;
-            NMLINK *nl = (NMLINK *)m->lp;
-            if (nl->hdr.code == NM_CLICK || nl->hdr.code == NM_RETURN)
-                open_url(str_from_win32(nl->item.szUrl, COUNTOF(nl->item.szUrl)));
-            ui_reply(m, 0);
-        }
-        if (!m || m->msg != WM_DPICHANGED)
+        m = ui_wait(WANTS(wants));
+        if (!m || m->msg != WM_APP_POPUP_DPI)
             break;
         ddpi = HIWORD(m->wp);
-        ui_reply(m, 0);
     }
-    if (m && m->msg == WM_CLOSE)
-        ui_reply(m, 0);
     EnableWindow(g_main, TRUE);
     DestroyWindow(dlg);
     g_dialog = NULL;
     if (app_icon)
         DestroyIcon(app_icon);
+}
+
+int popup_common(Msg *m)
+{
+    if (!g_dialog || m->hwnd != g_dialog)
+        return 0;
+    if (m->msg == WM_DPICHANGED) {
+        PostMessageW(g_dialog, WM_APP_POPUP_DPI, m->wp, 0);   // it centres itself: the rect is not used
+        ui_reply(m, 0);
+        return 1;
+    }
+    if (m->msg != WM_NOTIFY || ((NMHDR *)m->lp)->idFrom != IDC_POPUP_TEXT)
+        return 0;
+    NMLINK *nl = (NMLINK *)m->lp;
+    if (nl->hdr.code == NM_CLICK || nl->hdr.code == NM_RETURN)
+        open_url(str_from_win32(nl->item.szUrl, COUNTOF(nl->item.szUrl)));
+    ui_reply(m, 0);
+    return 1;
 }
 
 Err about_fiber(void *arg)

@@ -546,7 +546,6 @@ Err ui_next(UiPane *p, Wants extra, Msg **out)
         p->event = deque_pop_front(&p->events);
     if (p->events.count)
         post(p);
-    ui_reply(m, 0);
     return OK;
 }
 

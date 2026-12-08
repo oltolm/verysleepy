@@ -137,6 +137,8 @@ int common(Msg *m)
         return 1;
     if (source_common(m))   // Scintilla's notifications and the source reader's answer
         return 1;
+    if (popup_common(m))   // the popup's links and DPI
+        return 1;
     switch (m->msg) {
     case WM_MENUSELECT:
         if (m->hwnd == g_main)
@@ -170,7 +172,7 @@ int common(Msg *m)
         }
         return 0;
     case WM_DPICHANGED: {
-        if (m->hwnd != g_main)   // popups handle their own
+        if (m->hwnd != g_main)
             return 0;
         RECT *r = (RECT *)m->lp;
         dpi = HIWORD(m->wp);
@@ -196,8 +198,46 @@ int common(Msg *m)
         }
         return 1;
     case WM_APP_SYNC:
-        SetEvent(g_sync);
+        // Once the fibers have had what came before it.
+        if (fibers_pending())
+            PostMessageW(g_main, WM_APP_SYNC, 0, 0);
+        else
+            SetEvent(g_sync);
         return 1;
+    case WM_NOTIFY: {
+        NMHDR *nh = (NMHDR *)m->lp;
+        if (m->hwnd != g_main || nh->code != TCN_SELCHANGE)
+            return 0;
+        for (int i = 0; i < ngroups; i++)
+            if (nh->hwndFrom == g_tabs[i]) {
+                groups[i].active = TabCtrl_GetCurSel(g_tabs[i]);
+                layout();
+            }
+        return 1;
+    }
+    case WM_PARENTNOTIFY: {
+        // The tab control has not seen the press yet; the drag starts after it has.
+        if (m->hwnd != g_main || LOWORD(m->wp) != WM_LBUTTONDOWN)
+            return 0;
+        POINT p = { GET_X_LPARAM(m->lp), GET_Y_LPARAM(m->lp) };
+        for (int i = 0; i < ngroups; i++)
+            if (PtInRect(&r_tabs[i], p)) {
+                TCHITTESTINFO ht = { { p.x - r_tabs[i].left, p.y - r_tabs[i].top }, 0 };
+                int idx = TabCtrl_HitTest(g_tabs[i], &ht);
+                if (idx >= 0)
+                    PostMessageW(g_main, WM_APP_TABPRESS, MAKEWPARAM(i, idx), m->lp);
+            }
+        return 1;
+    }
+    case WM_APPCOMMAND: {
+        // The mouse's Back and Forward buttons, as the menu's commands.
+        int cmd = GET_APPCOMMAND_LPARAM(m->lp);
+        if (m->hwnd != g_main || (cmd != APPCOMMAND_BROWSER_BACKWARD && cmd != APPCOMMAND_BROWSER_FORWARD))
+            return 0;
+        PostMessageW(g_main, WM_COMMAND, cmd == APPCOMMAND_BROWSER_BACKWARD ? IDM_BACK : IDM_FORWARD, 0);
+        ui_reply(m, TRUE);
+        return 1;
+    }
     case WM_APP_RELAYOUT:
         sync_tabs();
         layout();
@@ -224,14 +264,11 @@ int common(Msg *m)
 
 // ---- Application fibers ----------------------------------------------------
 
-// Fiber: tab selection, and the presses that start drags.
+// Fiber: the presses that start drags, and the docking keys.
 static Err idle(void *arg)
 {
     (void)arg;
     const Want wants[] = {
-        { g_main, WM_NOTIFY, WM_NOTIFY, IDC_TABS },
-        { g_main, WM_NOTIFY, WM_NOTIFY, IDC_TABS + 1 },
-        { g_main, WM_PARENTNOTIFY, WM_PARENTNOTIFY, 0 },
         { g_main, WM_APP_TABPRESS, WM_APP_TABPRESS, 0 },
         { g_main, WM_LBUTTONDOWN, WM_LBUTTONDOWN, 0 },
         { g_main, WM_APP_DOCKKEY, WM_APP_DOCKKEY, 0 },
@@ -267,27 +304,6 @@ static Err idle(void *arg)
             }
             break;
         }
-        case WM_NOTIFY: {
-            NMHDR *nh = (NMHDR *)m->lp;
-            for (int i = 0; i < ngroups; i++)
-                if (nh->hwndFrom == g_tabs[i] && nh->code == TCN_SELCHANGE) {
-                    groups[i].active = TabCtrl_GetCurSel(g_tabs[i]);
-                    layout();
-                }
-            break;
-        }
-        case WM_PARENTNOTIFY:
-            // The tab control has not seen the press yet; start the drag after it has.
-            if (LOWORD(m->wp) != WM_LBUTTONDOWN)
-                break;
-            for (int i = 0; i < ngroups; i++)
-                if (PtInRect(&r_tabs[i], p)) {
-                    TCHITTESTINFO ht = { { p.x - r_tabs[i].left, p.y - r_tabs[i].top }, 0 };
-                    int idx = TabCtrl_HitTest(g_tabs[i], &ht);
-                    if (idx >= 0)
-                        PostMessageW(g_main, WM_APP_TABPRESS, MAKEWPARAM(i, idx), m->lp);
-                }
-            break;
         case WM_APP_TABPRESS:
             if (g_synthetic || (GetKeyState(VK_LBUTTON) & 0x8000))
                 drag_tab(&(TabPress){ LOWORD(m->wp), HIWORD(m->wp), p });   // m is not used after this

@@ -19,6 +19,18 @@
 // lets every fiber unwind.
 //
 // Each fiber has its own stack, made when it starts and freed once it finished: microseconds.
+//
+// Which messages reach a fiber. A fiber runs only at the top of a message loop, never inside a
+// SendMessage, so nothing it does re-enters a window procedure that is half way through:
+//   - posted ones (input, WM_TIMER, WM_APP and up): to the newest fiber waiting for one, while
+//     the message is dispatched; for a fiber that is busy (in a modal loop), queued.
+//   - WM_COMMAND, WM_CLOSE, WM_CAPTURECHANGED: sent, but by value and with nothing to answer.
+//     They are answered 0 at once, without the default processing, and queued.
+//   - all others (notifications, painting, sizing, WM_DPICHANGED, ...): never. common() answers
+//     them from state, and posts a message of its own when a fiber has to act on one.
+// The newest fiber wins, so a drag or a popup takes the input from the fibers that run all along.
+// The queue goes to the fibers in order once none is busy; what no fiber wants by then goes to
+// common(). Fibers never answer a message: ui_reply is for common().
 #pragma once
 #include "app.h"
 
@@ -70,6 +82,7 @@ Err fibers_init(void);   // before the first message
 LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l);
 void start_pending(void);   // starts the fibers spawned from outside a message
 void fibers_shutdown(void); // cancels the root, lets the fibers unwind, prints the statistics
+bool fibers_pending(void);  // queued messages or new fibers wait for the dispatcher's next turn
 
 Scope *ui_root(void);
 void scope_open(Scope *s);   // on a fiber; s stays where it is until scope_close

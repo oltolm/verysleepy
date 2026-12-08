@@ -949,13 +949,13 @@ static Err threads_fiber(void *arg)
     }
 }
 
-// Back and Forward (menu, mouse buttons), the root, and resetting the filters.
+// Back and Forward (menu, keys, mouse buttons), the root, and resetting the filters.
 static Err command_fiber(void *arg)
 {
     (void)arg;
     const Want wants[] = {
         { g_main, WM_COMMAND, WM_COMMAND, IDM_BACK }, { g_main, WM_COMMAND, WM_COMMAND, IDM_FORWARD },
-        { g_main, WM_APPCOMMAND, WM_APPCOMMAND, 0 }, { g_main, WM_COMMAND, WM_COMMAND, IDM_SETROOT },
+        { g_main, WM_COMMAND, WM_COMMAND, IDM_SETROOT },
         { g_main, WM_COMMAND, WM_COMMAND, IDM_RESETROOT }, { g_main, WM_COMMAND, WM_COMMAND, IDM_RESETFILTERS },
     };
     for (;;) {
@@ -963,13 +963,6 @@ static Err command_fiber(void *arg)
         if (!m)
             return OK;
         int id = LOWORD(m->wp);
-        if (m->msg == WM_APPCOMMAND) {
-            int cmd = GET_APPCOMMAND_LPARAM(m->lp);
-            id = cmd == APPCOMMAND_BROWSER_BACKWARD ? IDM_BACK : cmd == APPCOMMAND_BROWSER_FORWARD ? IDM_FORWARD : 0;
-            if (!id)
-                continue;
-            ui_reply(m, TRUE);
-        }
         menu_note(id);
         if (busy())
             continue;

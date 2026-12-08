@@ -22,6 +22,8 @@ enum {
     WM_APP_SOURCE = WM_APP + 9,          // from the source reader: lp: the job with the file's text
     WM_APP_UI = WM_APP + 10,             // to a pane: its fiber declares the next frame (ui.c)
     WM_APP_FIBER_DONE = WM_APP + 11,     // no window: wp: the Scope one of whose fibers finished (fiber.c)
+    WM_APP_FIBER_KICK = WM_APP + 12,     // to fiber.c's window: run the queue and the new fibers
+    WM_APP_POPUP_DPI = WM_APP + 13,      // to the popup: wp: its WM_DPICHANGED's wp (dialogs.c)
     WM_APP_JOB_REQ = WM_APP + 20,       // wp: a JobKind; the path is in g_job_path
     WM_APP_JOB_PROGRESS = WM_APP + 21,   // from the worker; the text and counts are in the job
     WM_APP_JOB_DONE = WM_APP + 22,       // from the worker; lp: the job

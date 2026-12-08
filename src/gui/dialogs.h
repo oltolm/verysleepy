@@ -9,3 +9,4 @@ enum { POPUP_ABOUT, POPUP_INFO, POPUP_ERROR };
 void popup(int kind, Str title, Str heading, Str body);
 // Fiber: the About command.
 Err about_fiber(void *arg);
+int popup_common(Msg *m);   // the popup's link clicks and its DPI change

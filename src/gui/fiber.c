@@ -1,5 +1,5 @@
-// Fibers, their scopes and the dispatcher. The window procedure hands each message to the newest
-// fiber waiting for it; what no fiber wants goes to common(), then to DefWindowProc.
+// Fibers, their scopes and the dispatcher. The window procedure hands each message a fiber may
+// take to the newest fiber waiting for it; the rest goes to common(), then to DefWindowProc.
 #include "fiber.h"
 
 enum { F_NEW, F_WAITING, F_BUSY, F_DONE };
@@ -29,14 +29,20 @@ static Link live;
 static Fiber *running;
 static Scope root;
 
-// Messages wanted by a fiber that is busy; replayed in order once all fibers wait.
+// Messages for a fiber that is busy or that may not run yet; replayed in order once all fibers
+// wait. The kick, posted to a window of our own, gets the dispatcher back to the queue, the new
+// fibers and the cancelled ones from the top of a message loop.
 static Arena queue_arena;
 static DEQUE(Msg) deferred;
+static HWND kicker;
+static bool kicked;
 
 static struct { int delivered, cross, deferred, common, fallback, dropped; } stats;
 int verbose;
 int quit;
 volatile LONG g_synthetic;
+
+static LRESULT CALLBACK kick_proc(HWND h, UINT m, WPARAM w, LPARAM l);
 
 Err fibers_init(void)
 {
@@ -51,7 +57,22 @@ Err fibers_init(void)
     root = (Scope){ 0 };
     list_init(&root.children);
     list_init(&root.link);
-    return OK;
+    WNDCLASSW wc = { .lpfnWndProc = kick_proc, .hInstance = GetModuleHandleW(NULL), .lpszClassName = L"VerySleepyFibers" };
+    if (!RegisterClassW(&wc))
+        return ERR_WIN32;
+    kicker = CreateWindowExW(0, wc.lpszClassName, NULL, 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, wc.hInstance, NULL);
+    return kicker ? OK : ERR_WIN32;
+}
+
+bool fibers_pending(void)
+{
+    return kicked;
+}
+
+static void kick(void)
+{
+    if (!kicked)
+        kicked = PostMessageW(kicker, WM_APP_FIBER_KICK, 0, 0);
 }
 
 Scope *ui_root(void)
@@ -118,34 +139,49 @@ static bool timer_pending(WPARAM id)
     return false;
 }
 
-// A message without a window (a scope's fiber finished) goes to a fiber or nowhere.
+// Posted: by the system, by us, or sent from another thread, which is handled in a message loop
+// too. Only while one of these is dispatched is the dispatcher at the top of a loop.
+static bool posted_kind(UINT msg)
+{
+    return (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || (msg >= WM_MOUSEMOVE && msg <= WM_MBUTTONDBLCLK) ||
+           msg == WM_TIMER || (msg >= WM_APP && msg <= 0xBFFF);
+}
+
+// Sent, but by value and with nothing to answer: answered 0, without the default processing,
+// and queued.
+static bool queued_kind(UINT msg)
+{
+    return msg == WM_COMMAND || msg == WM_CLOSE || msg == WM_CAPTURECHANGED;
+}
+
 static LRESULT dispatch(Msg *m)
 {
-    Fiber *f = target(m);
-    if (f && f->state == F_WAITING) {
+    bool posted = posted_kind(m->msg);
+    Fiber *f = posted || queued_kind(m->msg) ? target(m) : NULL;
+    if (f && posted && f->state == F_WAITING) {
         stats.delivered++;
         if (running) {
             stats.cross++;
             if (verbose)
-                say(running->name, STR(L" busy, message goes to another fiber: "), m->msg);
+                say(running->name, STR(L" busy in a modal loop, message goes to another fiber: "), m->msg);
         }
         run_fiber(f, m);
-        return m->replied ? m->result : m->hwnd ? DefWindowProcW(m->hwnd, m->msg, m->wp, m->lp) : 0;
+        return DefWindowProcW(m->hwnd, m->msg, m->wp, m->lp);
     }
-    if (f && (m->msg == WM_TIMER || m->msg == WM_COMMAND || m->msg >= WM_APP)) {
-        if (m->msg == WM_TIMER && timer_pending(m->wp))
-            return 0;
+    if (f && !(m->msg == WM_TIMER && timer_pending(m->wp))) {   // a timer once is enough
         if (deferred.count == MAX_DEFERRED || deque_push_back(&deferred, *m) != OK) {
             stats.dropped++;
-            return 0;
+            out_printf("-- dropped 0x%x for fiber %.*ls: the queue is full", m->msg, STR_ARG(f->name));
+        } else {
+            stats.deferred++;
+            if (verbose)
+                say(f->name, STR(L" queued: "), m->msg);
         }
-        stats.deferred++;
-        if (verbose)
-            say(f->name, STR(L" busy, message deferred: "), m->msg);
+    }
+    if (f) {
+        kick();
         return 0;
     }
-    if (!m->hwnd)
-        return 0;
     if (common(m)) {
         stats.common++;
         return m->replied ? m->result : DefWindowProcW(m->hwnd, m->msg, m->wp, m->lp);
@@ -198,12 +234,12 @@ static void wake(void)
 void scope_cancel(Scope *s)
 {
     mark(s);
-    if (!running)
-        wake();   // on a fiber, the dispatcher wakes them once the current message is handled
+    kick();
 }
 
-// Only on the main fiber, where every fiber is waiting. Replays the deferred messages, wakes the
-// cancelled fibers, and deletes the finished ones, telling each scope's owner, until all is quiet.
+// Only on the main fiber, at the top of a message loop, where every fiber is waiting. Replays the
+// queue, wakes the cancelled fibers, and deletes the finished ones, telling each scope's owner,
+// until all is quiet. A queued message no fiber wants any more goes to common().
 static void drain_and_reap(void)
 {
     static bool draining;
@@ -214,7 +250,13 @@ static void drain_and_reap(void)
         again = false;
         while (deferred.count && !quit) {
             Msg d = deque_pop_front(&deferred);
-            dispatch(&d);
+            Fiber *f = target(&d);
+            if (f) {
+                stats.delivered++;
+                run_fiber(f, &d);
+            } else if (IsWindow(d.hwnd) && !common(&d)) {
+                DefWindowProcW(d.hwnd, d.msg, d.wp, d.lp);
+            }
             start_new();
         }
         wake();
@@ -226,7 +268,9 @@ static void drain_and_reap(void)
             DeleteFiber(f->handle);
             list_remove(&f->link);
             pool_put(&fiber_pool, f);
-            dispatch(&done);   // to the owner, if it waits in scope_close
+            Fiber *owner = target(&done);   // if it waits in scope_close
+            if (owner)
+                run_fiber(owner, &done);
             start_new();
             again = true;
         }
@@ -242,8 +286,18 @@ LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         return DefWindowProcW(h, m, w, l);
     Msg msg = { h, m, w, l, 0, 0 };
     LRESULT r = dispatch(&msg);
-    start_pending();
+    if (posted_kind(m))
+        start_pending();
     return r;
+}
+
+static LRESULT CALLBACK kick_proc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    if (m != WM_APP_FIBER_KICK)
+        return DefWindowProcW(h, m, w, l);
+    kicked = false;
+    start_pending();
+    return 0;
 }
 
 void start_pending(void)
@@ -294,6 +348,7 @@ Err scope_spawn(Scope *s, Str name, Err (*fn)(void *), void *arg)
     list_init(&f->scopes);
     list_push_back(&live, &f->link);
     list_push_back(&s->children, &f->sibling);
+    kick();
     return OK;
 }
 
@@ -321,6 +376,10 @@ Err scope_close(Scope *s)
 
 Msg *ui_wait(Wants wants)
 {
+    for (int i = 0; i < wants.n; i++)
+        for (UINT k = wants.items[i].lo; k <= wants.items[i].hi; k++)
+            if (!posted_kind(k) && !queued_kind(k))
+                out_printf("-- fiber %.*ls waits for 0x%x, which is sent: it goes to common()", STR_ARG(running->name), k);
     if (running->cancelled)
         return NULL;
     Msg *m = suspend(wants);
@@ -335,13 +394,15 @@ void ui_reply(Msg *m, LRESULT r)
 
 void fibers_shutdown(void)
 {
-    scope_cancel(&root);
+    mark(&root);
+    drain_and_reap();
     out_printf("delivered %d (%d while another fiber was busy), deferred %d, common %d, default %d, dropped %d",
                stats.delivered, stats.cross, stats.deferred, stats.common, stats.fallback, stats.dropped);
     // What is left never started, or is stuck in a modal loop.
     LIST_FOR(it, &live)
         DeleteFiber(LIST_ENTRY(it, Fiber, link)->handle);
     list_init(&live);
+    DestroyWindow(kicker);
     arena_release(&fiber_arena);
     arena_release(&queue_arena);
 }

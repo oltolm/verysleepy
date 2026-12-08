@@ -235,7 +235,6 @@ Err open_fiber(void *arg)
             if (w->msg == WM_CLOSE) {
                 closing = true;
                 InterlockedExchange(&job.cancel, 1);
-                ui_reply(w, 0);
             } else if (w->msg == WM_APP_JOB_CANCEL) {
                 InterlockedExchange(&job.cancel, 1);
             } else if (w->msg == WM_APP_JOB_PROGRESS) {
