@@ -32,8 +32,8 @@ typedef struct ThreadCount {
 typedef struct Stack {
     int depth;
     int thread_count;
-    const Frame *frames COUNTED_BY(depth);                 // leaf first
-    const ThreadCount *threads COUNTED_BY(thread_count);   // by tid
+    const Frame *frames REGION_IN(owner) COUNTED_BY(depth);                 // leaf first
+    const ThreadCount *threads REGION_IN(owner) COUNTED_BY(thread_count);   // by tid
     // The view, recomputed in place.
     bool included;                // has the root, and samples in the selected threads
     double weight;                // its samples in the selected threads
