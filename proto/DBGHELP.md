@@ -1,24 +1,29 @@
-# Phase 8: the symbol DLL without drmingw
+# Phase 8: the symbol DLL without drmingw (done)
 
-`dbghelpdr.dll` is drmingw's mgwhelp, built from the `thirdparty/drmingw` submodule. It answers
-DWARF and PE exports itself and forwards the rest (CodeView/PDB) to Microsoft's dbghelp under the
-name `dbghelpms.dll`. The core keeps calling dbghelp (`src/core/symbols.c`); only where the DLL
-comes from and what it is written in change.
+`dbghelpdr.dll` is built from vendored C in `thirdparty`. mgwhelp answers DWARF and PE exports
+itself and forwards the rest (CodeView/PDB) to Microsoft's dbghelp under the name
+`dbghelpms.dll`. The core keeps calling dbghelp (`src/core/symbols.c`). This file is the plan the
+DLL was built by, kept as the record of what was decided and why.
 
 ## What is there
 
-| Part | Source | Lines | Used by mgwhelp |
+| Part | Where | Lines, C + headers | Does |
 |---|---|---|---|
-| mgwhelp | drmingw `src/mgwhelp` (C++) | 2.1k | all: 111 exports, 20 implemented, 91 forwarded |
-| common | drmingw `src/common` | 2.4k | `outdbg.h`, `paths.h` only (~130) |
-| dwarfstack | oltolm fork, ced0a32 (C) | 2.0k built | `dwstModuleOpen`, `dwstModuleClose`, `dwstOfModuleW` |
-| libdwarf | 2.3.1 (C) | 61k built + 26k headers | object init on PE sections, DIEs, lines, aranges, inlines |
-| libiberty | `cp-demangle.c` (C) | 6.4k | `cplus_demangle_v3` |
-| zlib | submodule | 15 files | libdwarf: `.zdebug_*` sections |
-| zstd | 1.5.7, FetchContent at configure time | | libdwarf: zstd-compressed ELF sections, unreachable from PE |
+| mgwhelp | `thirdparty/mgwhelp` | 1.7k + 0.4k | the 111 exports, 20 implemented, 91 forwarded: `pe`, `text`, `modules`, `dwarf_module`, `dwarf_pe` |
+| libdwarf | `thirdparty/libdwarf`, from 2.3.1 | 18k + 11k | DIEs, lines, aranges and inlines on PE sections, in arenas and pools per `Dwarf_Debug` |
+| libiberty | `thirdparty/libiberty` | 5.5k + 0.8k | `cplus_demangle_v3_callback` |
+| miniz | `thirdparty/miniz` | | zlib's `uncompress`, for `.zdebug_*` sections |
 
-The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is unused: sleepy is
-64-bit only; 32-bit targets go through the same 64-bit DLL.
+64-bit only; 32-bit targets go through the same DLL. Nothing is downloaded at configure time.
+`dbghelptest` (ctest `dbghelp`) holds the DLL to the answers drmingw's gave for the committed
+test modules, and checks that lookups leave no memory behind.
+
+## Where it started
+
+drmingw's mgwhelp (C++, 2.1k lines) from the `thirdparty/drmingw` submodule, with dwarfstack
+(2.0k), libdwarf 2.3.1 (61k lines built, 26k of headers), libiberty's demangler, zlib as a
+submodule and zstd fetched at configure time. The 32-bit build machinery (`mgwhelp32*.def`, the
+decorated `dbghelp.def`) was unused.
 
 ## Decisions
 
@@ -33,10 +38,10 @@ The 32-bit build machinery (`mgwhelp32*.def`, the decorated `dbghelp.def`) is un
 4. **No downloads at configure time.** zlib goes for miniz (already vendored; it has zlib's
    `uncompress`), for `.zdebug_*` sections. zstd goes: on PE only `.zdebug_*` (zlib) reaches
    libdwarf, as zstd comes with ELF's `SHF_COMPRESSED` flag, which mgwhelp never sets.
-6. **Golden test modules are committed binaries**, so the expected text doesn't change with the
-   compiler.
 5. **Licenses stay with the code:** mgwhelp, dwarfstack and libdwarf are LGPL 2.1 (a few
    libdwarf files BSD), `cp-demangle.c` GPL with the libiberty linking exception.
+6. **Golden test modules are committed binaries**, so the expected text doesn't change with the
+   compiler.
 
 ## Stages
 
@@ -105,6 +110,6 @@ dark and light, a commit.
 
 - libdwarf fixes (malformed DWARF is its main bug class) no longer arrive by updating; they
   have to be ported by hand.
-- libdwarf is most of the work (61k lines). Stage 5 may stop at the allocator.
-- Memory: mgwhelp keeps a module's DWARF for the process's life; repeated lookups must not grow
-  an arena without bound (pools for what libdwarf frees per lookup).
+- Memory: mgwhelp keeps a module's DWARF for the process's life, so repeated lookups must not
+  grow it. `dbghelptest` makes a first pass over each test module's code, then five more, which
+  must leave the process's private bytes where they were (64 KiB slack); they do, exactly.
