@@ -90,3 +90,21 @@ void scratched(struct holder *h)
         scratch_begin(0, 0, &sc);
         h->keep = arena_push(sc.arena, 4, 1);
 }
+
+// An arena handle beside what is pushed on it.
+struct list {
+        int count;
+        Arena *arena;
+        struct node *items; // from the arena it names
+};
+
+void list_init(struct list *l, Arena *a)
+{
+        l->arena = a;
+        l->items = arena_push(a, sizeof *l->items, 8);
+}
+
+void list_grow(struct list *l)
+{
+        l->items = arena_push(l->arena, sizeof *l->items, 8);
+}

@@ -96,6 +96,7 @@ void storeVocabulary(clang::tidy::ClangTidyCheck::OptionsView &options,
 }
 
 bool isPointerish(QualType t);
+bool isArena(QualType t);
 
 /// An arena held by value: the struct holding it owns that region.
 bool isArenaValue(QualType t)
@@ -133,7 +134,8 @@ Mark markOf(const FieldDecl *f)
                 if (isArenaValue(f->getType())) {
                         m.kind = Mark::Region;
                 } else if (vocab.unmarkedIsOwner &&
-                           isPointerish(f->getType())) {
+                           isPointerish(f->getType()) &&
+                           !isArena(f->getType())) { // a handle names any
                         m.kind = Mark::In;
                         m.name = "owner";
                 }
@@ -545,6 +547,20 @@ bool ownsRegionNamed(const RecordDecl *r, const std::string &name)
         return false;
 }
 
+/// An arena handle of `r` called `name`: an arena pointer it does not own,
+/// naming whichever region it is given.
+const FieldDecl *handleNamed(const RecordDecl *r, const std::string &name)
+{
+        for (const FieldDecl *f : r->fields()) {
+                if (f->getName() == name && isArena(f->getType()) &&
+                    markOf(f).kind != Mark::Region) {
+                        return f;
+                }
+        }
+
+        return nullptr;
+}
+
 const VarDecl *localOf(const Expr *e)
 {
         e = strip(e);
@@ -642,13 +658,16 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 }
 
                 auto before = locals;
+                auto handlesBefore = handles;
 
                 if (s->getThen() && !TraverseStmt(s->getThen())) {
                         return false;
                 }
 
                 auto afterThen = locals;
+                auto handlesThen = handles;
                 locals = before;
+                handles = handlesBefore;
 
                 if (s->getElse() && !TraverseStmt(s->getElse())) {
                         return false;
@@ -656,6 +675,24 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
                 auto afterElse = locals;
                 locals = joinedLocals(afterThen, afterElse);
+
+                // A handle given an arena on one arm names its own on the
+                // other.
+                std::map<std::string, std::string> joinedHandles;
+
+                for (const auto *side : {&handlesThen, &handles}) {
+                        for (const auto &item : *side) {
+                                auto a = handlesThen.find(item.first);
+                                auto b = handles.find(item.first);
+                                std::string own = "named:" + item.first;
+
+                                joinedHandles[item.first] = joined(
+                                        a != handlesThen.end() ? a->second : own,
+                                        b != handles.end() ? b->second : own);
+                        }
+                }
+
+                handles = joinedHandles;
                 return true;
         }
 
@@ -912,6 +949,11 @@ class Walk : public RecursiveASTVisitor<Walk> {
                                 suggest(f, objectKey(m->getBase()),
                                         holderRegion(m), b->getRHS(),
                                         b->getOperatorLoc());
+                        }
+
+                        if (f && isArena(f->getType()) &&
+                            markOf(f).kind == Mark::None) {
+                                handles[objectKey(m)] = arenaRegion(b->getRHS());
                         }
 
                         // A field of a struct in a local: the struct holds it.
@@ -1174,6 +1216,8 @@ class Walk : public RecursiveASTVisitor<Walk> {
         std::map<const VarDecl *, std::string> aliases;
         // Locals that hold an arena in a field, as written.
         std::map<const VarDecl *, std::set<std::string>> carried;
+        // The region each unmarked handle was last given, by object path.
+        std::map<std::string, std::string> handles;
 
         static std::map<const VarDecl *, std::string> joinedLocals(
                 const std::map<const VarDecl *, std::string> &a,
@@ -1305,12 +1349,31 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         return "the region '" + r.substr(6) + "' owns";
                 }
 
+                if (r.rfind("named:", 0) == 0) {
+                        return "the region '" + r.substr(6) + "' names";
+                }
+
                 return "the " + r + "'s region";
         }
 
         /// The region denoted by this particular member access. For a
         /// struct's own EVE_REGION field the base expression is part of the
         /// identity: two objects of one type still own different regions.
+        /// The region handle `h` of the object at `key` names: as its mark
+        /// says, or as it was last given here, or its own.
+        std::string handleRegion(const FieldDecl *h, const std::string &key,
+                                 const Expr *base)
+        {
+                if (markOf(h).kind != Mark::None) {
+                        return fieldRegion(h, key, base);
+                }
+
+                std::string path = key + "." + h->getName().str();
+                auto it = handles.find(path);
+
+                return it != handles.end() ? it->second : "named:" + path;
+        }
+
         std::string memberRegion(const MemberExpr *m)
         {
                 const auto *f = dyn_cast<FieldDecl>(m->getMemberDecl());
@@ -1355,6 +1418,13 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 if (mark.name.find('.') == std::string::npos &&
                     ownsRegionNamed(f->getParent(), mark.name)) {
                         return "owned:" + key + "." + mark.name;
+                }
+
+                // `T *items IN(arena)` beside `Arena *arena`.
+                const FieldDecl *h = handleNamed(f->getParent(), mark.name);
+
+                if (h && h != f) {
+                        return handleRegion(h, key, base);
                 }
 
                 // A record kept in another object's region carries that
@@ -1511,6 +1581,14 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
                         if (!r.empty()) {
                                 return r;
+                        }
+
+                        const auto *h = dyn_cast<FieldDecl>(m->getMemberDecl());
+
+                        if (h && isArena(h->getType()) &&
+                            markOf(h).kind == Mark::None) {
+                                return handleRegion(h, objectKey(m->getBase()),
+                                                    m->getBase());
                         }
                 }
 
@@ -1829,6 +1907,12 @@ class Walk : public RecursiveASTVisitor<Walk> {
                                                 e->getBeginLoc());
                                 }
 
+                                if (isArena(f->getType()) &&
+                                    markOf(f).kind == Mark::None) {
+                                        handles[key + "." + f->getName().str()] =
+                                                arenaRegion(e);
+                                }
+
                                 std::string src = valueRegion(e);
                                 Mark mark = markOf(f);
 
@@ -1878,9 +1962,22 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 std::string kind;
                 std::string self = "owned:" + key + ".";
 
+                std::string via;
+
+                for (const FieldDecl *g : f->getParent()->fields()) {
+                        if (g != f && isArena(g->getType()) &&
+                            markOf(g).kind != Mark::Region &&
+                            src == handleRegion(g, key, nullptr)) {
+                                via = g->getName().str();
+                                break;
+                        }
+                }
+
                 if (src.rfind(self, 0) == 0 &&
                     ownsRegionNamed(f->getParent(), src.substr(self.size()))) {
                         kind = "in:" + src.substr(self.size());
+                } else if (!via.empty()) {
+                        kind = "via:" + via;
                 } else if (!holder.empty() && src == holder) {
                         kind = "in:owner";
                 } else if (src == "host") {
@@ -2059,6 +2156,10 @@ std::string described(const std::string &kind)
                 return "memory lent from outside";
         }
 
+        if (kind.rfind("via:", 0) == 0) {
+                return "the arena its '" + kind.substr(4) + "' points to";
+        }
+
         if (kind.rfind("loose:", 0) == 0) {
                 return kind.substr(6) + ", held where the checker cannot tell";
         }
@@ -2094,6 +2195,13 @@ void RegionCheck::onEndOfTranslationUnit()
                         kinds = firm;
                 }
 
+                // A handle may name any region: given several, it stays so.
+                bool handle = isArena(f->getType());
+
+                if (kinds.size() > 1 && handle) {
+                        continue;
+                }
+
                 if (kinds.size() > 1) {
                         std::string all;
 
@@ -2118,15 +2226,20 @@ void RegionCheck::onEndOfTranslationUnit()
                 const std::string &kind = *kinds.begin();
                 std::string mark;
 
-                if (kind.rfind("in:", 0) == 0) {
+                if (kind.rfind("in:", 0) == 0 || kind.rfind("via:", 0) == 0) {
                         mark = inMark;
                         size_t at = mark.find("{}");
 
                         if (at != std::string::npos) {
-                                mark.replace(at, 2, kind.substr(3));
+                                mark.replace(at, 2,
+                                             kind.substr(kind.find(':') + 1));
                         }
                 } else if (kind == "host") {
                         mark = hostMark;
+                }
+
+                if (mark.empty() && handle) {
+                        continue;
                 }
 
                 if (mark.empty()) {
@@ -2196,6 +2309,12 @@ void UnmarkedCheck::check(const MatchFinder::MatchResult &result)
 
         if (!f || !inProject(sm, f->getLocation(), projectRoot) ||
             !isPointerish(f->getType()) || markOf(f).kind != Mark::None) {
+                return;
+        }
+
+        // Where unmarked is the holder's, an unmarked arena handle names
+        // whichever region it is given.
+        if (vocab.unmarkedIsOwner && isArena(f->getType())) {
                 return;
         }
 

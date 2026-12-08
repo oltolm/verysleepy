@@ -127,6 +127,22 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "literal_wrong.c:41:"
         FAIL_REGULAR_EXPRESSION "literal_wrong.c:8[0-9]:")
 
+    # A field in the arena a handle beside it names.
+    set(REGION_TIDY_HANDLE
+        "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+        "${REGION_TIDY_TEST_ROOT}/handle_wrong.c" -- -std=c11)
+
+    add_test(NAME handle_checks_source
+        COMMAND region-tidy "--checks=-*,regions" ${REGION_TIDY_HANDLE})
+    set_tests_properties(handle_checks_source PROPERTIES
+        PASS_REGULAR_EXPRESSION "handle_wrong.c:39:[0-9]+: warning: 'items' is in the region 'g.arena' names, but is given memory in the param:other's region"
+        FAIL_REGULAR_EXPRESSION "handle_wrong.c:(1[0-9]|2[0-9]|3[0-4]):")
+
+    add_test(NAME handle_joins_arms
+        COMMAND region-tidy "--checks=-*,regions" ${REGION_TIDY_HANDLE})
+    set_tests_properties(handle_joins_arms PROPERTIES
+        PASS_REGULAR_EXPRESSION "handle_wrong.c:50:[0-9]+: warning: 'items' is in one of")
+
     add_test(NAME root_ignores_outside
         COMMAND region-tidy "--checks=-*,regions-unmarked"
                 "--warnings-as-errors=regions*"
@@ -179,6 +195,14 @@ if(BUILD_TESTING)
                 "${REGION_TIDY_TEST_ROOT}/vocabulary.c" -- -std=c11)
     set_tests_properties(suggest_literal_owner PROPERTIES
         PASS_REGULAR_EXPRESSION "vocabulary.c:72:[0-9]+: warning: 'second' in 'pair' points into wherever its holder is")
+
+    # Beside an arena handle: in the arena it names.
+    add_test(NAME suggest_handle
+        COMMAND region-tidy "--checks=-*,regions"
+                "--config={CheckOptions: [${REGION_TIDY_VOCABULARY}, {key: regions.Suggest, value: true}]}"
+                "${REGION_TIDY_TEST_ROOT}/vocabulary.c" -- -std=c11)
+    set_tests_properties(suggest_handle PROPERTIES
+        PASS_REGULAR_EXPRESSION "vocabulary.c:98:[0-9]+: warning: 'items' in 'list' points into the arena its 'arena' points to: mark it NG_IN\\(arena\\)")
 
     # The scope struct and the scratch are scopes: their memory stays in.
     add_test(NAME vocabulary_scope_struct
