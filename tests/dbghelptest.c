@@ -1,12 +1,15 @@
 // A dbghelp DLL's answers for committed test modules (tests/dbghelp), compared with the
 // expected files beside them. Every address of the modules' code, through the functions
 // dbghelpdr.dll implements itself: names, lines and inline frames, wide and narrow, then
-// unloading and reloading elsewhere, and UnDecorateSymbolName.
+// unloading and reloading elsewhere, and UnDecorateSymbolName. Then that lookups leave no memory
+// behind: mgwhelp keeps a module's DWARF for the process's life, so repeated passes over the
+// same code must not grow it.
 //
 // dbghelptest DLL MODULES-DIR [--update]
 //   --update writes the expected files instead of comparing.
 #include <windows.h>
 #include <dbghelp.h>
+#include <psapi.h>
 #include <shellapi.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -335,6 +338,48 @@ static void dump_module(const wchar_t *dir, const char *name, FILE *f)
 	CHECK(d.SymCleanup(narrow));
 }
 
+enum { STEADY_PASSES = 5, STEADY_SLACK = 64 * 1024 };
+
+// The first pass builds what lookups keep; the passes after it must leave private bytes where
+// they were, give or take STEADY_SLACK.
+static bool steady(const wchar_t *dir, const char *name)
+{
+	wchar_t path[MAX_PATH];
+	swprintf(path, MAX_PATH, L"%ls\\%hs.dll", dir, name);
+	Section sec[32];
+	DWORD image_size = 0;
+	int count = read_sections(path, sec, 32, &image_size);
+	DWORD64 base = 0x30000000;
+	CHECK(d.SymInitializeW(wide, dir, FALSE));
+	char dir_a[MAX_PATH * 3], path_a[MAX_PATH * 3];
+	acp(dir, dir_a, sizeof dir_a);
+	acp(path, path_a, sizeof path_a);
+	CHECK(d.SymInitialize(narrow, dir_a, FALSE));
+	CHECK(d.SymLoadModuleExW(wide, NULL, path, NULL, base, image_size, NULL, 0) == base);
+	CHECK(d.SymLoadModuleEx(narrow, NULL, path_a, NULL, base, image_size, NULL, 0) == base);
+
+	PROCESS_MEMORY_COUNTERS_EX before = { .cb = sizeof before }, after = { .cb = sizeof after };
+	char rec[8192];
+	for (int pass = 0; pass <= STEADY_PASSES; pass++) {
+		if (pass == 1)
+			CHECK(K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&before, sizeof before));
+		for (int i = 0; i < count; i++)
+			if (sec[i].characteristics & IMAGE_SCN_MEM_EXECUTE)
+				for (DWORD rva = sec[i].rva; rva < sec[i].rva + sec[i].size; rva++)
+					describe(rec, sizeof rec, base + rva, base);
+	}
+	CHECK(K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&after, sizeof after));
+	CHECK(d.SymCleanup(wide));
+	CHECK(d.SymCleanup(narrow));
+
+	long long grown = (long long)after.PrivateUsage - (long long)before.PrivateUsage;
+	if (grown > STEADY_SLACK) {
+		fprintf(stderr, "%s.dll: lookups grew private bytes by %lld over %d passes\n", name, grown, STEADY_PASSES);
+		return false;
+	}
+	return true;
+}
+
 static void dump_undecorate(FILE *f)
 {
 	static const wchar_t *names[] = {
@@ -488,6 +533,15 @@ int main(void)
 	if (bad) {
 		fprintf(stderr, "dbghelptest: %d of %d file(s) differ\n", bad, files);
 		return 1;
+	}
+	if (!update) {
+		int grew = 0;
+		for (size_t i = 0; i < sizeof modules / sizeof *modules; i++)
+			grew += !steady(dir, modules[i]);
+		if (grew) {
+			fprintf(stderr, "dbghelptest: %d module(s) grew\n", grew);
+			return 1;
+		}
 	}
 	printf(update ? "dbghelptest: expected files written\n" : "dbghelptest: ok\n");
 	return 0;
