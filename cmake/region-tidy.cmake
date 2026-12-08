@@ -61,6 +61,7 @@ set(ENV{PATH} "${bin};$ENV{PATH}")
 set(options
   "{key: regions.ProjectRoot, value: '${SOURCE_DIR}'}"
   "{key: regions-unmarked.ProjectRoot, value: '${SOURCE_DIR}'}"
+  "{key: regions-stale.ProjectRoot, value: '${SOURCE_DIR}'}"
   "{key: VendorDirectory, value: thirdparty}"
   "{key: ArenaType, value: Arena}"
   "{key: ScopeType, value: ArenaScope}"
@@ -79,7 +80,7 @@ set(parse
 )
 
 if(MODE STREQUAL "check")
-  set(checks "--checks=-*,regions,regions-unmarked" "--warnings-as-errors=regions*")
+  set(checks "--checks=-*,regions,regions-unmarked,regions-stale" "--warnings-as-errors=regions*")
 elseif(MODE STREQUAL "suggest")
   set(checks "--checks=-*,regions")
   set(suggestions "${BUILD_DIR}/region-tidy-suggestions")
@@ -100,10 +101,12 @@ file(MAKE_DIRECTORY "${given}")
 list(APPEND options
   "{key: regions.GivenDirectory, value: '${given}/read'}"
   "{key: regions.LearnedDirectory, value: '${given}/written'}"
+  "{key: regions-stale.GivenDirectory, value: '${given}/read'}"
+  "{key: regions-stale.LearnedDirectory, value: '${given}/written'}"
 )
 list(JOIN options ", " joined)
 
-foreach(pass RANGE 1 4)
+foreach(pass RANGE 1 8)
   file(REMOVE_RECURSE "${given}/written")
   execute_process(
     COMMAND "${REGION_TIDY}" --quiet ${checks} "--config={CheckOptions: [${joined}]}" ${parse} ${files}
