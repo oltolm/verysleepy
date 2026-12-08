@@ -127,10 +127,9 @@ typedef struct {
     const UiColumn *columns COUNTED_BY(ncolumns);  // compared by address: keep them in static tables
     bool multi;                                    // several rows can be selected (fixed at creation)
     int rows;
-    // When version (or rows) differs from what was applied, the layer applies the selection below,
-    // scrolls to reveal and repaints; otherwise the user's selection and scroll stay.
-    unsigned version;
-    unsigned paint;                                // differs: the cells changed, the rows did not; repaint only
+    // The selection and reveal are applied when they differ from what was applied last, or rows
+    // changed; otherwise the user's selection and scroll stay. The layer repaints when the visible
+    // rows' cells change.
     int select;                                    // single: the row to select, -1 for none
     bool (*selected)(void *ctx, int row);          // multi: whether the row is selected
     int reveal;                                    // the row to scroll to and mark focused, -1 for none

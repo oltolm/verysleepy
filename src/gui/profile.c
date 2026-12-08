@@ -63,7 +63,6 @@ typedef struct {
     ARRAY(int) torder;
     int psort, tsort;
     bool pasc, tasc;
-    unsigned pversion, tversion, paint;
     unsigned pid;               // the selected process, 0 for none
 } Picker;
 
@@ -129,7 +128,6 @@ static void sort_procs(Picker *pk)
     ARENA_SCOPE(scope, pk->pa);
     if (sort_ints(pk->porder.items, pk->porder.count, cmp_procs, pk, pk->pa) != OK)
         log_line(STR(L"could not sort the processes"));
-    pk->pversion++;
 }
 
 // The selected process's threads again, sorted; keep: the selected ones stay selected.
@@ -152,7 +150,6 @@ static void load_threads(Picker *pk, bool keep)
     ARENA_SCOPE(scope, pk->ta);
     if (sort_ints(pk->torder.items, pk->torder.count, cmp_threads, pk, pk->ta) != OK)
         log_line(STR(L"could not sort the threads"));
-    pk->tversion++;
 }
 
 static void select_process(Picker *pk, unsigned pid)
@@ -442,7 +439,6 @@ static Err picker(Arena *arena, Request *rq)
             pk.threads = (SleepyProcThreads){ 0 };
             arena_reset(&ta, 0);
             array_init(&pk.torder, &ta);
-            pk.tversion++;
             permille = -1;
             buf_clear(&status);
             buf_put(&status, STR(L"Reading the processes..."));
@@ -461,13 +457,13 @@ static Err picker(Arena *arena, Request *rq)
         ui_width(p, UI_PCT(60));
         UiListEvent pe = ui_list(p, id_procs, &(UiList){
             .name = STR(L"Processes"), .ncolumns = COUNTOF(proc_columns), .columns = proc_columns,
-            .rows = pk.porder.count, .version = pk.pversion, .paint = pk.paint, .select = row_of(&pk, pk.pid),
+            .rows = pk.porder.count, .select = row_of(&pk, pk.pid),
             .reveal = row_of(&pk, pk.pid), .sort_col = pk.psort, .sort_asc = pk.pasc, .cell = proc_cell, .ctx = &pk,
             .column_state = g_settings.columns ? &g_settings.columns[COLS_PROCESSES] : NULL });
         ui_width(p, UI_PCT(40));
         UiListEvent te = ui_list(p, id_threads, &(UiList){
             .name = STR(L"Threads"), .ncolumns = COUNTOF(thread_columns), .columns = thread_columns, .multi = true,
-            .rows = pk.torder.count, .version = pk.tversion, .paint = pk.paint, .selected = thread_selected, .reveal = -1,
+            .rows = pk.torder.count, .selected = thread_selected, .reveal = -1,
             .sort_col = pk.tsort, .sort_asc = pk.tasc, .cell = thread_cell, .ctx = &pk,
             .column_state = g_settings.columns ? &g_settings.columns[COLS_THREADS] : NULL });
         ui_row(p, UI_FIT, UI_PAD);
@@ -540,7 +536,6 @@ static Err picker(Arena *arena, Request *rq)
             if (sleepy_picker_update(sp) != SLEEPY_OK || sleepy_picker_processes(sp, &pk.procs) != SLEEPY_OK)
                 log_line(sleepy_last_error());
             load_threads(&pk, true);   // as wx: sorted again each second
-            pk.paint++;
             if (!thread && pk.pid && pk.torder.count) {   // the first rows' locations, as wx's
                 work.ntids = 0;
                 for (int r = 0; r < pk.torder.count && work.ntids < LOCATE_MAX; r++)

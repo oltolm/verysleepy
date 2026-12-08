@@ -35,7 +35,11 @@ typedef struct {
     int ncolumns;
     const UiColumn *columns COUNTED_BY(ncolumns);
     int rows;
-    unsigned version, paint;
+    int select, reveal;             // as applied
+    unsigned long long sel_hash;    // multi: of the selection applied
+    unsigned long long cells_hash;  // of the visible rows, cells_top.. cells_n of them
+    int cells_top, cells_n;
+    unsigned gen;                   // bumped when the rows change under the user
     int value;                      // progress: the permille applied, -1 marquee
     int sort_col;
     bool sort_asc;
@@ -45,9 +49,9 @@ typedef struct {
     Buf *column_state;
 } Widget;
 
-// index: the row (selection, activation, context) or the column (sort). version: the list's when
-// it was recorded; a list that changed since drops it, as the row may be another one now.
-typedef struct { UiId id; int kind; int index; unsigned version; POINT at; } Event;
+// index: the row (selection, activation, context) or the column (sort). gen: the list's when it
+// was recorded; a list that changed since drops it, as the row may be another one now.
+typedef struct { UiId id; int kind; int index; unsigned gen; POINT at; } Event;
 
 // A frame's layout, in declaration order: a row (size: its height), a control, or a stack (size:
 // its width) that the next END or row closes.
@@ -941,36 +945,65 @@ UiListEvent ui_list(UiPane *p, UiId id, const UiList *s)
         w->sort_col = s->sort_col;
         w->sort_asc = s->sort_asc;
     }
-    if (fresh || w->version != s->version || w->rows != s->rows) {
+    bool resized = fresh || w->rows != s->rows;
+    if (resized) {
         ListView_SetItemCountEx(h, s->rows, LVSICF_NOSCROLL);
         w->rows = s->rows;
-        w->version = s->version;
-        if (w->multi) {
+    }
+    // The visible rows as the application has them now.
+    int top = ListView_GetTopIndex(h), n = ListView_GetCountPerPage(h) + 1;
+    if (n > s->rows - top)
+        n = s->rows - top;
+    unsigned long long cells = 0xcbf29ce484222325ULL;
+    for (int r = top; r < top + n; r++) {
+        for (int c = 0; s->cell && c < s->ncolumns; c++) {
+            wchar_t chars[512];
+            Buf text = { 0, false, 512, chars };
+            s->cell(s->ctx, r, c, &text);
+            cells = (cells ^ str_hash(buf_str(&text))) * 0x100000001b3ULL;
+        }
+        UiRowStyle rs = { 0 };
+        if (s->style)
+            s->style(s->ctx, r, &rs);
+        cells = (cells ^ (unsigned)(rs.tone << 2 | rs.highlight << 1 | rs.bold)) * 0x100000001b3ULL;
+    }
+    if (resized || (top == w->cells_top && n == w->cells_n && cells != w->cells_hash))
+        w->gen++;
+    if (resized || top != w->cells_top || n != w->cells_n || cells != w->cells_hash)
+        InvalidateRect(h, NULL, FALSE);
+    w->cells_hash = cells;
+    w->cells_top = top;
+    w->cells_n = n;
+    // The selection, when the application's differs from what was applied last.
+    if (w->multi) {
+        unsigned long long sel = 0xcbf29ce484222325ULL;
+        for (int i = 0; s->selected && i < s->rows; i++)
+            if (s->selected(s->ctx, i))
+                sel = (sel ^ (unsigned)i) * 0x100000001b3ULL;
+        if (resized || sel != w->sel_hash) {
             ListView_SetItemState(h, -1, 0, LVIS_SELECTED);
             for (int i = 0; s->selected && i < s->rows; i++)
                 if (s->selected(s->ctx, i))
                     ListView_SetItemState(h, i, LVIS_SELECTED, LVIS_SELECTED);
-        } else {
-            ListView_SetItemState(h, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
-            if (s->select >= 0 && s->select < s->rows) {
-                ListView_SetItemState(h, s->select, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-                ListView_EnsureVisible(h, s->select, FALSE);
-            }
+            w->sel_hash = sel;
         }
-        if (s->reveal >= 0 && s->reveal < s->rows) {
-            ListView_SetItemState(h, s->reveal, LVIS_FOCUSED, LVIS_FOCUSED);
-            ListView_EnsureVisible(h, s->reveal, FALSE);
+    } else if (resized || s->select != w->select) {
+        ListView_SetItemState(h, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
+        if (s->select >= 0 && s->select < s->rows) {
+            ListView_SetItemState(h, s->select, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+            ListView_EnsureVisible(h, s->select, FALSE);
         }
-        w->paint = s->paint;
-        InvalidateRect(h, NULL, FALSE);
-    } else if (w->paint != s->paint) {
-        w->paint = s->paint;
-        InvalidateRect(h, NULL, FALSE);
+        w->select = s->select;
     }
+    if ((resized || s->reveal != w->reveal) && s->reveal >= 0 && s->reveal < s->rows) {
+        ListView_SetItemState(h, s->reveal, LVIS_FOCUSED, LVIS_FOCUSED);
+        ListView_EnsureVisible(h, s->reveal, FALSE);
+    }
+    w->reveal = s->reveal;
     p->applying--;
 
-    // A row event recorded before the application changed the rows may name another row now.
-    if (p->event.id != id || (p->event.kind != EV_SORT && p->event.version != s->version))
+    // A row event recorded before the rows changed may name another row now.
+    if (p->event.id != id || (p->event.kind != EV_SORT && p->event.gen != w->gen))
         return e;
     switch (p->event.kind) {
     case EV_SELECT: e.selected = p->event.index; break;
@@ -1125,7 +1158,7 @@ static int list_notify(UiPane *p, Msg *m)
         if (w->multi)
             SetTimer(p->hwnd, (UINT_PTR)w->ctl, SETTLE_MS, NULL);   // a drag selects row by row
         else if (now)
-            push_event(p, (Event){ w->id, EV_SELECT, nl->iItem, w->version, { 0, 0 } });
+            push_event(p, (Event){ w->id, EV_SELECT, nl->iItem, w->gen, { 0, 0 } });
         break;
     }
     case LVN_ODSTATECHANGED:
@@ -1134,11 +1167,11 @@ static int list_notify(UiPane *p, Msg *m)
         break;
     case LVN_ITEMACTIVATE:
         if (!p->applying)
-            push_event(p, (Event){ w->id, EV_ACTIVATE, ((NMITEMACTIVATE *)m->lp)->iItem, w->version, { 0, 0 } });
+            push_event(p, (Event){ w->id, EV_ACTIVATE, ((NMITEMACTIVATE *)m->lp)->iItem, w->gen, { 0, 0 } });
         break;
     case LVN_COLUMNCLICK:
         if (!p->applying)
-            push_event(p, (Event){ w->id, EV_SORT, ((NMLISTVIEW *)m->lp)->iSubItem, w->version, { 0, 0 } });
+            push_event(p, (Event){ w->id, EV_SORT, ((NMLISTVIEW *)m->lp)->iSubItem, w->gen, { 0, 0 } });
         break;
     default:
         return 0;
@@ -1182,7 +1215,7 @@ int ui_common(Msg *m)
         KillTimer(p->hwnd, m->wp);
         Widget *w = widget_of(p, (int)m->wp);
         if (w)
-            push_event(p, (Event){ w->id, w->kind == W_LIST ? EV_SELECTION : EV_TIMER, -1, w->version, { 0, 0 } });
+            push_event(p, (Event){ w->id, w->kind == W_LIST ? EV_SELECTION : EV_TIMER, -1, w->gen, { 0, 0 } });
         ui_reply(m, 0);
         return 1;
     }
@@ -1257,7 +1290,7 @@ int ui_common(Msg *m)
             row = ListView_HitTest(from, &ht) >= 0 ? ht.iItem : -1;
         }
         if (row >= 0)
-            push_event(p, (Event){ w->id, EV_CONTEXT, row, w->version, at });
+            push_event(p, (Event){ w->id, EV_CONTEXT, row, w->gen, at });
         ui_reply(m, 0);
         return 1;
     }

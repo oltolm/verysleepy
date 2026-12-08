@@ -78,15 +78,14 @@ typedef struct {
     int kept;                                   // its column widths and order: g_settings.columns[kept]
     int sort_col;                               // -1: unsorted
     bool asc;
-    unsigned version;                           // bumped when the rows or the selection below change
     int select;                                 // the selected row, as the views know it; -1 for none
-    int reveal;                                 // the thread filter: the focused thread's row, once
+    int reveal;                                 // the thread filter: the focused thread's row, for one frame
     bool has_sel;                               // a function list: its selected function, kept over a refresh
     unsigned long long sel_fn;
 } List;
 
 #define LIST(title, cols, fields, pane, kept, sort, asc) \
-    { STR_INIT(title), COUNTOF(cols), cols, fields, pane, kept, sort, asc, 0, -1, -1 }
+    { STR_INIT(title), COUNTOF(cols), cols, fields, pane, kept, sort, asc, -1, -1 }
 
 static List lists[NVIEWS] = {
     [VC_FUNCS] = LIST(L"Functions", ui_funcs, fields_funcs, P_FUNCS, COLS_FUNCTIONS, 1, false),
@@ -294,7 +293,6 @@ static void show_lists(unsigned what)
 {
     for (int v = 0; v < NVIEWS; v++)
         if (what & R(v)) {
-            lists[v].version++;
             ui_redraw(panes[lists[v].pane]);
         }
 }
@@ -418,8 +416,6 @@ static void refresh(unsigned what)
             lists[v].select = st.has_focus && lists[v].has_sel ? row_of_fn(v, lists[v].sel_fn) : -1;
     if (what & R(VC_STACK))
         lists[VC_STACK].select = -1;
-    if (what & R(VC_TFILTER))
-        lists[VC_TFILTER].reveal = -1;
     show_lists(what);
     show_source();
     menu_update();
@@ -832,11 +828,12 @@ static void list_frame(UiPane *p, int v, MenuRequest *menu)
 {
     List *l = &lists[v];
     UiList spec = { .name = l->name, .ncolumns = l->ncols, .columns = l->columns, .multi = v == VC_TFILTER,
-                    .rows = row_count(v), .version = l->version, .select = l->select,
+                    .rows = row_count(v), .select = l->select,
                     .selected = v == VC_TFILTER ? thread_selected : NULL, .reveal = l->reveal,
                     .sort_col = l->sort_col, .sort_asc = l->asc, .cell = cell, .style = style, .ctx = l,
                     .column_state = g_settings.columns ? &g_settings.columns[l->kept] : NULL };
     UiListEvent e = ui_list(p, ids[v], &spec);
+    l->reveal = -1;
     if (busy())
         return;
     Row r;
