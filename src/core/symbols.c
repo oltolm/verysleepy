@@ -329,6 +329,11 @@ SleepyErr symbols_load(unsigned pid, bool download, Symbols **out)
     return SLEEPY_OK;
 }
 
+bool symbols_is64(Symbols *s)
+{
+    return s->is64;
+}
+
 bool symbols_walk(Symbols *s, DWORD machine, HANDLE thread, STACKFRAME64 *frame, void *context)
 {
     return s->dbghelp->StackWalk64(machine, s->process, thread, frame, context, NULL, s->dbghelp->SymFunctionTableAccess64,

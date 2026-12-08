@@ -25,20 +25,5 @@ http://www.gnu.org/copyleft/gpl.html
 #include <windows.h>
 #include <string>
 
-// `Stream` is any wide output stream.
-template<typename Stream>
-void writeQuote(Stream& stream, const std::wstring& s, wchar_t escape = '\\')
-{
-	stream << '"';
-	for (size_t i = 0; i < s.length(); i++)
-	{
-		wchar_t c = s[i];
-		if (c == escape || c == '"')
-			stream << escape;
-		stream << c;
-	}
-	stream << '"';
-}
-
 std::string wideToUtf8(const std::wstring& wideString);
 std::wstring utf8ToWide(const std::string& utf8tring);

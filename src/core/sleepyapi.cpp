@@ -1,16 +1,15 @@
 // The extern "C" API over the core, see sleepyapi.h.
 #include "sleepyapi.h"
 #include "bridge.h"
+#include "sampler.h"
 #include "symbols.h"
-#include "../profiler/debugger.h"
 #include "../profiler/prefs.h"
 #include "../profiler/processinfo.h"
-#include "../profiler/profiler.h"
-#include "../profiler/profilerthread.h"
 #include "../utils/except.h"
 #include "../utils/log.h"
 #include "../utils/osutils.h"
 #include <algorithm>
+#include <map>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -420,39 +419,37 @@ SleepyErr sleepy_picker_locate(SleepyPicker *picker, const unsigned *tids, int c
 		std::wstring suspended;
 		for (int i = 0; pid && symbols && i < count; i++)
 		{
-			PROFILER_ADDR at = 0;
-			try
+			unsigned long long stack[256], at = 0;
+			int depth;
+			if (sampler_stack(symbols.get(), tids[i], stack, 256, &depth) != SLEEPY_OK)
 			{
-				std::map<CallStack, SAMPLE_TYPE> callstacks;
-				Profiler profiler(pid, tids[i], callstacks);
-				if (!profiler.sampleTarget(0, symbols.get(), false) || profiler.targetExited() || callstacks.empty())
-					continue;
-				const CallStack &stack = callstacks.begin()->first;
-				at = stack.addr[0];
-				// Out of the OS modules to their caller, then to the outermost OS function.
-				for (size_t n = 0; n < stack.depth; n++)
-				{
-					if (!sleepy_is_os_module(symbols_module(symbols.get(), stack.addr[n])))
-						break;
-					at = stack.addr[n];
-				}
-				for (int n = (int)stack.depth - 1; n >= 0; n--)
-				{
-					SleepyStr file;
-					int line;
-					if (sleepy_is_os_function(symbols_function(symbols.get(), stack.addr[n], &file, &line)))
-					{
-						at = stack.addr[n];
-						break;
-					}
-				}
-			}
-			catch (const ProfilerExcep& e)
-			{
-				// Only when the thread it suspended could not be resumed: the target is frozen.
+				// The thread it suspended could not be resumed: the target is frozen.
 				if (suspended.empty())
-					suspended = L"Thread " + std::to_wstring(tids[i]) + L" is left suspended: " + e.what();
+				{
+					SleepyStr m = sleepy_last_error();
+					suspended.assign(m.chars, m.len);
+				}
 				continue;
+			}
+			if (!depth)
+				continue;
+			at = stack[0];
+			// Out of the OS modules to their caller, then to the outermost OS function.
+			for (int n = 0; n < depth; n++)
+			{
+				if (!sleepy_is_os_module(symbols_module(symbols.get(), stack[n])))
+					break;
+				at = stack[n];
+			}
+			for (int n = depth - 1; n >= 0; n--)
+			{
+				SleepyStr file;
+				int line;
+				if (sleepy_is_os_function(symbols_function(symbols.get(), stack[n], &file, &line)))
+				{
+					at = stack[n];
+					break;
+				}
 			}
 			SleepyStr file;
 			int line;
@@ -611,7 +608,7 @@ struct SleepySession
 
 	handle_ptr process; // the launched target
 	std::unique_ptr<Symbols, void (*)(Symbols *)> sym{nullptr, symbols_free};
-	std::unique_ptr<ProfilerThread> pt;
+	std::unique_ptr<Sampler, void (*)(Sampler *)> pt{nullptr, sampler_free};
 
 	ULONGLONG lastNotify = 0;
 	int notifiedSamples = -1;
@@ -737,37 +734,51 @@ struct SleepySession
 
 	SleepyState sample()
 	{
-		// With all threads, a debugger reports the ones the target starts later.
-		Debugger *debugger = follow && pid ? new Debugger(pid) : nullptr;
-		pt = std::make_unique<ProfilerThread>(pid, tids, sym.get(), debugger);
-		pt->launch(THREAD_PRIORITY_TIME_CRITICAL);
+		std::vector<unsigned> threads(tids.begin(), tids.end());
+		SamplerOptions o = {};
+		o.pid = pid;
+		o.threads = threads.data();
+		o.thread_count = (int)threads.size();
+		o.follow = follow; // a debugger reports the threads the target starts later
+		o.cpu_only = prefs.cpuOnly;
+		o.throttle = prefs.throttle.GetValue();
+		o.minidump_s = prefs.saveMinidump.GetValue();
+		Sampler *started;
+		if (SleepyErr e = sampler_start(&o, sym.get(), &started))
+		{
+			SleepyStr m = sleepy_last_error();
+			throw ApiError(e, std::wstring(m.chars, m.len));
+		}
+		pt.reset(started);
 		setState(SLEEPY_SAMPLING);
 
+		SamplerStatus st;
 		for (;;)
 		{
-			bool ended = pt->waitFor(20);
+			bool ended = sampler_wait(pt.get(), 20);
+			sampler_status(pt.get(), &st);
 			{
 				std::lock_guard<std::mutex> lock(mutex);
-				samples = pt->getSampleProgress();
-				elapsed = pt->getDuration();
-				threadsRunning = pt->getNumThreadsRunning();
+				samples = st.samples;
+				elapsed = st.elapsed_s;
+				threadsRunning = st.threads_running;
 			}
 			if (samples != notifiedSamples && GetTickCount64() - lastNotify >= 250)
 			{
 				notifiedSamples = samples;
 				changed();
 			}
-			if (ended || pt->getDone() || pt->getFailed() || cancelReq)
+			if (ended || st.done || st.failed || cancelReq)
 				break;
-			pt->setPaused(paused);
+			sampler_pause(pt.get(), paused);
 			if (stopReq || threadsRunning <= 0 || (limitS > 0 && elapsed >= limitS))
 				break;
 		}
-		pt->commitSuicide();
+		sampler_stop(pt.get());
 		if (cancelReq)
 		{
-			pt->cancel();
-			pt->join();
+			sampler_cancel(pt.get());
+			sampler_wait(pt.get(), INFINITE);
 			return SLEEPY_CANCELLED;
 		}
 
@@ -776,36 +787,34 @@ struct SleepySession
 		std::wstring shownStage;
 		for (;;)
 		{
-			int permilleNow;
-			std::wstring stage;
-			pt->getSymbolsProgress(&permilleNow, &stage);
-			if (permilleNow != shown || stage != shownStage)
+			bool ended = sampler_wait(pt.get(), 20);
+			sampler_status(pt.get(), &st);
+			std::wstring stage(st.stage.chars, st.stage.len);
+			if (st.permille != shown || stage != shownStage)
 			{
-				shown = permilleNow;
+				shown = st.permille;
 				shownStage = stage;
 				{
 					std::lock_guard<std::mutex> lock(mutex);
-					permille = permilleNow;
+					permille = st.permille;
 					text = stage;
 				}
 				changed();
 			}
-			if (pt->getDone() || pt->getFailed())
+			if (ended || st.done || st.failed)
 				break;
 			if (cancelReq)
-				pt->cancel();
-			// A cancelled thread ends without setting either flag.
-			if (pt->waitFor(20))
-				break;
+				sampler_cancel(pt.get());
 		}
-		pt->join();
+		sampler_wait(pt.get(), INFINITE);
+		sampler_status(pt.get(), &st);
 
 		if (cancelReq)
 			return SLEEPY_CANCELLED;
-		if (pt->getFailed() || !pt->getDone())
+		if (st.failed || !st.done)
 			return SLEEPY_FAILED;
-		resultPath = pt->getFilename();
-		enforce(!resultPath.empty(), "There was a problem creating the profile data.");
+		SleepyStr result = sampler_result(pt.get());
+		resultPath.assign(result.chars, result.len);
 		return SLEEPY_DONE;
 	}
 

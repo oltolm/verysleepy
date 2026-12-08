@@ -57,6 +57,7 @@ add_library(sleepycore STATIC ${VERYSLEEPY_CORE_SOURCES}
   src/core/capture.c
   src/core/core.c
   src/core/export.c
+  src/core/sampler.c
   src/core/symbols.c
 )
 target_compile_features(sleepycore PUBLIC cxx_std_17)

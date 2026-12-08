@@ -24,6 +24,9 @@ typedef struct Symbols Symbols;
 SleepyErr symbols_load(unsigned pid, bool download, Symbols **out);
 void symbols_free(Symbols *s);
 
+// Whether the process is 64-bit (else 32-bit, under WoW64).
+bool symbols_is64(Symbols *s);
+
 // One step of StackWalk64 in the process, with the handle dbghelp knows it by.
 bool symbols_walk(Symbols *s, DWORD machine, HANDLE thread, STACKFRAME64 *frame, void *context);
 

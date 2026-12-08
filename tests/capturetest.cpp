@@ -50,7 +50,7 @@ static std::vector<std::string> lines(const std::string &text)
 	return out;
 }
 
-// Reads one "quoted" field written by writeQuote, starting at pos.
+// Reads one "quoted" field as the sampler writes it, starting at pos.
 static std::string readQuoted(const std::string &line, size_t &pos)
 {
 	std::string out;

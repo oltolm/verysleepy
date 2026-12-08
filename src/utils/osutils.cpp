@@ -23,7 +23,6 @@ http://www.gnu.org/copyleft/gpl.html
 =====================================================================*/
 
 #include "osutils.h"
-#include "WoW64.h"
 
 static bool is64BitOS = false;
 static bool is64BitProfiler = false;
@@ -108,14 +107,6 @@ bool CanProfileProcess(HANDLE hProcess)
 	{
 		// 64-bit with a 64-bit profiler only.
 		return is64BitProfiler;
-	}
-
-	//TODO: Check security permissions?
-
-	if (fn_Wow64SuspendThread == NULL || fn_Wow64GetThreadContext == NULL)
-	{
-		// Skip 32 bit processes on system that does not have the needed functions (Windows XP 64).
-		return false;
 	}
 
 	// Any 32-bit profilee is supported.

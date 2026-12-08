@@ -54,10 +54,12 @@ strings, no CRT string functions, `-fsanitize=bounds`.
 3. **Symbols** (done). `symbols.c`: the dbghelp builds as function tables, the settings it
    needs, and a `Symbols` per process in its own arena (sorted modules, name and line tables);
    `symbols.h` is plain, for the sampling C++. Golden output unchanged.
-4. **Sampling.** profiler, profilerthread, debugger, processinfo, threadinfo; call stacks in a
-   hash table keyed by (thread, depth, addresses).
-5. **API layer.** The rest of sleepyapi (picker, session) in C; `guard()` and the last
-   exceptions go.
+4. **Sampling** (done). `sampler.c`: profiler, profilerthread and debugger, with mythread,
+   zipwriter and WoW64. Call stacks sum in a table keyed by the stack's bytes (thread, depth,
+   addresses) and are written in the old order; the capture goes out through miniz on a file
+   handle. `sampler.h` is plain, for the C++ session; `sampler_stack` serves the picker.
+5. **API layer.** The rest of sleepyapi (picker, session) in C, with processinfo and threadinfo,
+   the picker's model; `guard()` and the last exceptions go.
 6. **CMake.** The core builds as C23 with the GUI's warnings; C++ is left only in Scintilla
    and Lexilla (and drmingw until phase 8).
 
