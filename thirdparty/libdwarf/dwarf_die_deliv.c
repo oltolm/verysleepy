@@ -573,26 +573,6 @@ finish_cu_context_via_cudie_inner(
 }
 
 static void
-local_dealloc_cu_context(Dwarf_Debug dbg,
-    Dwarf_CU_Context context)
-{
-    Dwarf_Hash_Table hash_table = 0;
-
-    if (!context) {
-        return;
-    }
-    hash_table = context->cc_abbrev_hash_table;
-    if (hash_table) {
-        _dwarf_free_abbrev_hash_table_contents(dbg, hash_table,
-            FALSE);
-        hash_table->tb_entries = 0;
-        _dwarf_free(dbg, hash_table);
-        context->cc_abbrev_hash_table = 0;
-    }
-    dwarf_dealloc(dbg, context, DW_DLA_CU_CONTEXT);
-}
-
-static void
 report_local_unit_type_error(Dwarf_Debug dbg,
     int unit_type,
     const char *msg,
@@ -671,7 +651,8 @@ _dwarf_make_CU_Context(Dwarf_Debug dbg,
 
     signaturedata = dwarfsig8zero;
     cu_context =
-        (Dwarf_CU_Context)_dwarf_get_alloc(dbg, DW_DLA_CU_CONTEXT, 1);
+        (Dwarf_CU_Context)_dwarf_arena_calloc(&dbg->de_arena, 1,
+        sizeof(struct Dwarf_CU_Context_s));
     if (!cu_context) {
         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
         return DW_DLV_ERROR;
@@ -683,17 +664,14 @@ _dwarf_make_CU_Context(Dwarf_Debug dbg,
         dbg->de_debug_types.dss_data;
     /*  Preliminary sanity checking. */
     if (!dataptr) {
-        local_dealloc_cu_context(dbg,cu_context);
         _dwarf_error(dbg, error, DW_DLE_INFO_HEADER_ERROR);
         return DW_DLV_ERROR;
     }
     if (offset >= section_size) {
-        local_dealloc_cu_context(dbg,cu_context);
         _dwarf_error(dbg, error, DW_DLE_INFO_HEADER_ERROR);
         return DW_DLV_ERROR;
     }
     if ((offset+4) > section_size) {
-        local_dealloc_cu_context(dbg,cu_context);
         _dwarf_error(dbg, error, DW_DLE_INFO_HEADER_ERROR);
         return DW_DLV_ERROR;
     }
@@ -712,7 +690,6 @@ _dwarf_make_CU_Context(Dwarf_Debug dbg,
         &max_cu_global_offset,
         error);
     if (res != DW_DLV_OK) {
-        local_dealloc_cu_context(dbg,cu_context);
         return res;
     }
     local_length_size = cu_context->cc_length_size;
@@ -726,14 +703,12 @@ _dwarf_make_CU_Context(Dwarf_Debug dbg,
         section_end_ptr,
         &bytes_read,error);
     if (res != DW_DLV_OK) {
-        local_dealloc_cu_context(dbg,cu_context);
         return res;
     }
     version = cu_context->cc_version_stamp;
     cu_ptr += bytes_read;
     unit_type = cu_context->cc_unit_type;
     if (cu_ptr > section_end_ptr) {
-        local_dealloc_cu_context(dbg,cu_context);
         _dwarf_error(dbg, error, DW_DLE_INFO_HEADER_ERROR);
         return DW_DLV_ERROR;
     }
@@ -770,7 +745,6 @@ _dwarf_make_CU_Context(Dwarf_Debug dbg,
             /*  Data corruption in libdwarf? */
             report_local_unit_type_error(dbg, unit_type,
                 "(DW4 or DW5)",error);
-            local_dealloc_cu_context(dbg,cu_context);
             return DW_DLV_ERROR;
         }
     }
@@ -784,7 +758,6 @@ _dwarf_make_CU_Context(Dwarf_Debug dbg,
         /* and finally size of the rest of the header: */
         types_extra_len)) {
 
-        local_dealloc_cu_context(dbg,cu_context);
         _dwarf_error_string(dbg, error, DW_DLE_CU_LENGTH_ERROR,
             "DW_DLE_CU_LENGTH_ERROR: reading version "
             "stamp and address size fields");
@@ -811,7 +784,6 @@ _dwarf_make_CU_Context(Dwarf_Debug dbg,
             _dwarf_error_string(dbg, error, DW_DLE_CU_LENGTH_ERROR,
                 "DW_DLE_CU_LENGTH_ERROR: reading "
                 "Dwarf_Sig8 signature field");
-            local_dealloc_cu_context(dbg,cu_context);
             return DW_DLV_ERROR;
         }
         memcpy(&signaturedata,cu_ptr,sizeof(signaturedata));
@@ -820,14 +792,12 @@ _dwarf_make_CU_Context(Dwarf_Debug dbg,
             &typeoffset,cu_ptr,local_length_size,
             section_end_ptr,error);
         if (tres != DW_DLV_OK ) {
-            local_dealloc_cu_context(dbg,cu_context);
             return tres;
         }
         cu_context->cc_signature = signaturedata;
         cu_context->cc_signature_present = TRUE;
         cu_context->cc_signature_offset = typeoffset;
         if (typeoffset >= max_cu_local_offset) {
-            local_dealloc_cu_context(dbg,cu_context);
             _dwarf_error(dbg, error,
                 DW_DLE_DEBUG_TYPEOFFSET_BAD);
             return DW_DLV_ERROR;
@@ -840,7 +810,6 @@ _dwarf_make_CU_Context(Dwarf_Debug dbg,
             _dwarf_error_string(dbg, error, DW_DLE_CU_LENGTH_ERROR,
                 "DW_DLE_CU_LENGTH_ERROR: reading "
                 "Dwarf_Sig8 signature field");
-            local_dealloc_cu_context(dbg,cu_context);
             return DW_DLV_ERROR;
         }
         /*  These unit types make a pair and
@@ -859,15 +828,13 @@ _dwarf_make_CU_Context(Dwarf_Debug dbg,
         /*  Data corruption in libdwarf? */
         report_local_unit_type_error(dbg, unit_type,
             "",error);
-        local_dealloc_cu_context(dbg,cu_context);
         return DW_DLV_ERROR;
         }
     }
     cu_context->cc_abbrev_hash_table =
-        (Dwarf_Hash_Table) _dwarf_calloc(dbg, 1,
+        (Dwarf_Hash_Table) _dwarf_arena_calloc(&dbg->de_arena, 1,
         sizeof(struct Dwarf_Hash_Table_s));
     if (!cu_context->cc_abbrev_hash_table) {
-        local_dealloc_cu_context(dbg,cu_context);
         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
         return DW_DLV_ERROR;
     }
@@ -1658,18 +1625,15 @@ _dwarf_create_a_new_cu_context_record_on_list(
     res = finish_up_cu_context_from_cudie(dbg,new_cu_offset,
         cu_context,error);
     if (res == DW_DLV_ERROR) {
-        local_dealloc_cu_context(dbg,cu_context);
         return res;
     }
     if (res == DW_DLV_NO_ENTRY) {
-        local_dealloc_cu_context(dbg,cu_context);
         return res;
     }
     /*  Add the new cu_context to a list of contexts
         Never returns DW_DLV_NO_ENTRY */
     icres = insert_into_cu_context_list(dis,cu_context);
     if (icres == DW_DLV_ERROR) {
-        local_dealloc_cu_context(dbg,cu_context);
         _dwarf_error_string(dbg,error,DW_DLE_DIE_NO_CU_CONTEXT,
             "DW_DLE_DIE_NO_CU_CONTEXT"
             "Impossible error inserting into internal context list");
@@ -2221,7 +2185,6 @@ dw_start_load_root_die(Dwarf_Debug dbg,
     /*  If we've not loaded debug_info
         context will be NULL. */
     if (!context) {
-        local_dealloc_cu_context(dbg,context);
         _dwarf_error_string(dbg,error,
             DW_DLE_DBG_NO_CU_CONTEXT,
             "DW_DLE_DBG_NO_CU_CONTEXT:"

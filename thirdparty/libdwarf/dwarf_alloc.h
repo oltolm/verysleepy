@@ -35,26 +35,18 @@
 extern "C" {
 #endif /* __cplusplus */
 
-char * _dwarf_get_alloc(Dwarf_Debug, Dwarf_Small, Dwarf_Unsigned);
-/*  count zeroed objects of size bytes in the Dwarf_Debug's arena,
-    NULL when it is full; _dwarf_free() or dwarf_finish() gives
-    them back. */
-void * _dwarf_calloc(Dwarf_Debug, Dwarf_Unsigned count, size_t size);
-void _dwarf_free(Dwarf_Debug, void *);
-
-/*  count zeroed objects of size bytes in arena, which the caller
-    keeps; NULL when it is full, or NULL itself (a scratch that did
-    not begin). */
-void * _dwarf_arena_calloc(Arena *arena, Dwarf_Unsigned count,
-    size_t size);
-
-Dwarf_Debug _dwarf_get_debug(void);
-void _dwarf_free_debug(Dwarf_Debug);
-
-/*  ALLOC_AREA_INDEX_TABLE_MAX is the size of the
-    struct ial_s index_into_allocated array in dwarf_alloc.c
-*/
-#define ALLOC_AREA_INDEX_TABLE_MAX 66
+/*  count zeroed objects of size bytes in arena; NULL when it is
+    full, or NULL itself (a scratch that did not begin). Nothing
+    frees them: the arena's owner gives them back at once. A
+    Dwarf_Debug's own go to dbg->de_arena. */
+static inline void *
+_dwarf_arena_calloc(Arena *arena, Dwarf_Unsigned count, size_t size)
+{
+    if (!arena || (size && count > (size_t)-1 / size)) {
+        return NULL;
+    }
+    return arena_push(arena, (size_t)count * size, 16);
+}
 
 #ifdef __cplusplus
 }

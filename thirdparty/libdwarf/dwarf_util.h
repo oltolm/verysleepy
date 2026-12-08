@@ -453,9 +453,6 @@ Dwarf_Unsigned _dwarf_length_of_cu_header_simple(Dwarf_Debug,
 
 int  _dwarf_load_debug_info(Dwarf_Debug dbg, Dwarf_Error *error);
 int  _dwarf_load_debug_types(Dwarf_Debug dbg, Dwarf_Error *error);
-void _dwarf_free_abbrev_hash_table_contents(Dwarf_Debug dbg,
-    struct Dwarf_Hash_Table_s* hash_table,
-    Dwarf_Bool keep_abbrev_content);
 int _dwarf_get_address_size(Dwarf_Debug dbg, Dwarf_Die die);
 int _dwarf_reference_outside_section(Dwarf_Die die,
     Dwarf_Small * startaddr,

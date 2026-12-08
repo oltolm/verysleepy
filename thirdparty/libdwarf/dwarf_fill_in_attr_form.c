@@ -80,7 +80,7 @@ _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
 
     dbg = context->cc_dbg;
     abbrev_list->abl_attr = (Dwarf_Half*)
-        _dwarf_calloc(dbg, abbrev_list->abl_abbrev_count,
+        _dwarf_arena_calloc(&dbg->de_arena, abbrev_list->abl_abbrev_count,
             SIZEOFT16);
     if (!abbrev_list->abl_attr) {
         build_alloc_ab_error(dbg,abbrev_list->abl_abbrev_count,
@@ -88,7 +88,7 @@ _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
         return DW_DLV_ERROR;
     }
     abbrev_list->abl_form = (Dwarf_Half *)
-        _dwarf_calloc(dbg, abbrev_list->abl_abbrev_count,
+        _dwarf_arena_calloc(&dbg->de_arena, abbrev_list->abl_abbrev_count,
             SIZEOFT16);
     if (!abbrev_list->abl_form) {
         build_alloc_ab_error(dbg,abbrev_list->abl_abbrev_count,
@@ -97,7 +97,7 @@ _dwarf_fill_in_attr_form_abtable(Dwarf_CU_Context context,
     }
     if (abbrev_list->abl_implicit_const_count > 0) {
         abbrev_list->abl_implicit_const = (Dwarf_Signed *)
-        _dwarf_calloc(dbg, abbrev_list->abl_abbrev_count,
+        _dwarf_arena_calloc(&dbg->de_arena, abbrev_list->abl_abbrev_count,
             sizeof(Dwarf_Signed));
         if (!abbrev_list->abl_implicit_const) {
             build_alloc_ab_error(dbg,abbrev_list->abl_abbrev_count,

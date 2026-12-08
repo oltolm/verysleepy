@@ -7,7 +7,6 @@ set(libiberty "${CMAKE_CURRENT_SOURCE_DIR}/../libiberty")
 
 add_library(dwarf STATIC
   ${libdwarf}/dwarf_abbrev.c
-  ${libdwarf}/dwarf_alloc.c
   ${libdwarf}/dwarf_debuglink.c
   ${libdwarf}/dwarf_die_deliv.c
   ${libdwarf}/dwarf_error.c

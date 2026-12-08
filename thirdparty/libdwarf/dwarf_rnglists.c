@@ -56,41 +56,6 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define SIZEOFT64 8
 
 
-static void
-free_rnglists_context(Dwarf_Debug dbg, Dwarf_Rnglists_Context cx)
-{
-    if (cx) {
-        _dwarf_free(dbg, cx->rc_offset_value_array);
-        cx->rc_offset_value_array = 0;
-        cx->rc_magic = 0;
-        _dwarf_free(dbg, cx);
-    }
-}
-
-/*  Used in case of error reading the
-    rnglists headers (not referring to Dwarf_Rnglists_Head
-    here), to clean up. */
-static void
-free_rnglists_chain(Dwarf_Debug dbg, Dwarf_Chain head)
-{
-    Dwarf_Chain cur = head;
-    Dwarf_Chain next = 0;
-
-    if (!head || IS_INVALID_DBG(dbg)) {
-        return;
-    }
-    for ( ;cur; cur = next) {
-        next = cur->ch_next;
-        if (cur->ch_item) {
-            /* ch_item is Dwarf_Rnglists_Context */
-            Dwarf_Rnglists_Context cx =
-                (Dwarf_Rnglists_Context)cur->ch_item;
-            free_rnglists_context(dbg, cx);
-            cur->ch_item = 0;
-            dwarf_dealloc(dbg,cur,DW_DLA_CHAIN);
-        }
-    }
-}
 /*  See also read_single_lle_entry() for similar code */
 static int
 read_single_rle_entry(Dwarf_Debug dbg,
@@ -375,7 +340,7 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
             Dwarf_Unsigned tabentrynum = 0;
 
             buildhere->rc_offset_value_array = (Dwarf_Unsigned *)
-                _dwarf_calloc(dbg, offset_entry_count, sizeof(Dwarf_Unsigned));
+                _dwarf_arena_calloc(&dbg->de_arena, offset_entry_count, sizeof(Dwarf_Unsigned));
             if (!buildhere->rc_offset_value_array) {
                 _dwarf_error_string(dbg,error, DW_DLE_ALLOC_FAIL,
                     "dbg,DW_DLE_ALLOC_CAIL: "
@@ -391,7 +356,6 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
                 res = _dwarf_read_unaligned_ck_wrapper(dbg,
                     &entry,data,offset_size,end_data,error);
                 if (res != DW_DLV_OK) {
-                    _dwarf_free(dbg, buildhere->rc_offset_value_array);
                     buildhere->rc_offset_value_array = 0;
                     return res;
                 }
@@ -403,7 +367,6 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     if (offset_entry_count >= secsize_dbg ||
         lists_byte_len >= secsize_dbg) {
 
-        _dwarf_free(dbg, buildhere->rc_offset_value_array);
         buildhere->rc_offset_value_array = 0;
         DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
@@ -420,7 +383,6 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     localoff += lists_byte_len;
     if (localoff > buildhere->rc_length) {
 
-        _dwarf_free(dbg, buildhere->rc_offset_value_array);
         buildhere->rc_offset_value_array = 0;
 
         DWARFSTRING_SCRATCH(m, dbg);
@@ -438,7 +400,6 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     buildhere->rc_endaddr = startdata +buildhere->rc_length;
     if (buildhere->rc_endaddr > end_data) {
 
-        _dwarf_free(dbg, buildhere->rc_offset_value_array);
         buildhere->rc_offset_value_array = 0;
         DWARFSTRING_SCRATCH(m, dbg);
         dwarfstring_append_printf_u(&m,
@@ -453,7 +414,6 @@ _dwarf_internal_read_rnglists_header(Dwarf_Debug dbg,
     buildhere->rc_past_last_rnglist_offset =
         buildhere->rc_header_offset +buildhere->rc_length;
     if (buildhere->rc_past_last_rnglist_offset > secsize_dbg) {
-        _dwarf_free(dbg, buildhere->rc_offset_value_array);
         buildhere->rc_offset_value_array = 0;
         _dwarf_error_string(dbg,error,DW_DLE_RNGLISTS_ERROR,
             "Impossible end of rnglist");
@@ -491,9 +451,8 @@ internal_load_rnglists_contexts(Dwarf_Debug dbg,
         Dwarf_Rnglists_Context newcontext = 0;
 
         /* sizeof the context struct, not sizeof a pointer */
-        newcontext = _dwarf_calloc(dbg, 1, sizeof(*newcontext));
+        newcontext = _dwarf_arena_calloc(&dbg->de_arena, 1, sizeof(*newcontext));
         if (!newcontext) {
-            free_rnglists_chain(dbg,head_chain);
             _dwarf_error_string(dbg,error,
                 DW_DLE_ALLOC_FAIL,
                 "DW_DLE_ALLOC_FAIL: Allocation of "
@@ -508,21 +467,18 @@ internal_load_rnglists_contexts(Dwarf_Debug dbg,
             data,end_data,offset,
             newcontext,&nextoffset,error);
         if (res == DW_DLV_ERROR) {
-            free_rnglists_context(dbg, newcontext);
             newcontext =  0;
-            free_rnglists_chain(dbg,head_chain);
             return res;
         }
         newcontext->rc_magic = RNGLISTS_MAGIC;
         curr_chain = (Dwarf_Chain)
-            _dwarf_get_alloc(dbg, DW_DLA_CHAIN, 1);
+            _dwarf_arena_calloc(&dbg->de_arena, 1,
+        sizeof(struct Dwarf_Chain_s));
         if (curr_chain == NULL) {
             _dwarf_error_string(dbg, error, DW_DLE_ALLOC_FAIL,
                 "DW_DLE_ALLOC_FAIL: allocating Rnglists_Context"
                 " chain entry");
-            free_rnglists_context(dbg, newcontext);
             newcontext =  0;
-            free_rnglists_chain(dbg,head_chain);
             return DW_DLV_ERROR;
         }
         curr_chain->ch_item = newcontext;
@@ -532,10 +488,9 @@ internal_load_rnglists_contexts(Dwarf_Debug dbg,
         offset = nextoffset;
         newcontext = 0;
     }
-    fullarray= (Dwarf_Rnglists_Context *)_dwarf_calloc(dbg,
+    fullarray= (Dwarf_Rnglists_Context *)_dwarf_arena_calloc(&dbg->de_arena,
         chainlength, sizeof(Dwarf_Rnglists_Context /*pointer*/));
     if (!fullarray) {
-        free_rnglists_chain(dbg,head_chain);
         _dwarf_error_string(dbg,error,
             DW_DLE_ALLOC_FAIL,"Allocation of "
             "Rnglists_Context pointer array failed");
@@ -550,7 +505,6 @@ internal_load_rnglists_contexts(Dwarf_Debug dbg,
         curr_chain->ch_item = 0;
         prev = curr_chain;
         curr_chain = curr_chain->ch_next;
-        dwarf_dealloc(dbg, prev, DW_DLA_CHAIN);
     }
     /*  ASSERT: the chain is entirely alloc'd
         and the array of pointers points to
@@ -583,8 +537,6 @@ int dwarf_load_rnglists(
     if (dbg->de_rnglists_context) {
         if (rnglists_count) {
             *rnglists_count = dbg->de_rnglists_context_count;
-    }
-    if (rnglists_count) {
         }
         return DW_DLV_OK;
     }
@@ -609,31 +561,6 @@ int dwarf_load_rnglists(
         *rnglists_count = count;
     }
     return DW_DLV_OK;
-}
-
-/*  Frees the memory in use in all rnglists contexts.
-    Done by dwarf_finish()  */
-void
-_dwarf_dealloc_rnglists_context(Dwarf_Debug dbg)
-{
-    Dwarf_Unsigned i = 0;
-    Dwarf_Rnglists_Context * rngcon = 0;
-
-    if (IS_INVALID_DBG(dbg)) {
-        return;
-    }
-    if (!dbg->de_rnglists_context) {
-        return;
-    }
-    rngcon = dbg->de_rnglists_context;
-    for ( ; i < dbg->de_rnglists_context_count; ++i) {
-        Dwarf_Rnglists_Context con = rngcon[i];
-        free_rnglists_context(dbg, con);
-        rngcon[i] = 0;
-    }
-    _dwarf_free(dbg, dbg->de_rnglists_context);
-    dbg->de_rnglists_context = 0;
-    dbg->de_rnglists_context_count = 0;
 }
 
 static int

@@ -98,7 +98,6 @@ load_xu_loclists_into_cucontext(Dwarf_Debug dbg,
         buildhere,
         &nextset,error);
     if (res != DW_DLV_OK) {
-        _dwarf_free(dbg, buildhere->lc_offset_value_array);
         buildhere->lc_offset_value_array = 0;
         return res;
     }
@@ -106,7 +105,6 @@ load_xu_loclists_into_cucontext(Dwarf_Debug dbg,
     cu_context->cc_loclists_base_contr_size = size;
     cu_context->cc_loclists_base            =
         buildhere->lc_offsets_off_in_sect;
-    _dwarf_free(dbg, buildhere->lc_offset_value_array);
     buildhere->lc_offset_value_array = 0;
     return DW_DLV_OK;
 }

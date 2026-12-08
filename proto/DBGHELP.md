@@ -10,7 +10,7 @@ DLL was built by, kept as the record of what was decided and why.
 | Part | Where | Lines, C + headers | Does |
 |---|---|---|---|
 | mgwhelp | `thirdparty/mgwhelp` | 1.7k + 0.4k | the 111 exports, 20 implemented, 91 forwarded: `pe`, `text`, `modules`, `dwarf_module`, `dwarf_pe` |
-| libdwarf | `thirdparty/libdwarf`, from 2.3.1 | 18k + 11k | DIEs, lines, aranges and inlines on PE sections, in arenas and pools per `Dwarf_Debug` |
+| libdwarf | `thirdparty/libdwarf`, from 2.3.1 | 18k + 11k | DIEs, lines, aranges and inlines on PE sections, in an arena per `Dwarf_Debug` and the caller's |
 | libiberty | `thirdparty/libiberty` | 5.5k + 0.8k | `cplus_demangle_v3_callback` |
 | miniz | `thirdparty/miniz` | | zlib's `uncompress`, for `.zdebug_*` sections |
 
@@ -33,8 +33,7 @@ decorated `dbghelp.def`) was unused.
    dialog and process walk go; libdwarf's ELF and Mach-O readers, CFA/frame, gdbindex,
    debugnames and whatever else nothing reaches.
 3. **C23 with arenas/pools**, the conventions of `src/base` (`Err`, `DEFER`, `COUNTED_BY`,
-   counted strings). A module's DWARF lives in its own arena; libdwarf's central allocator
-   (`dwarf_alloc.c`) is where pools come in.
+   counted strings). A module's DWARF lives in its own arena, and so does each `Dwarf_Debug`.
 4. **No downloads at configure time.** zlib goes for miniz (already vendored; it has zlib's
    `uncompress`), for `.zdebug_*` sections. zstd goes: on PE only `.zdebug_*` (zlib) reaches
    libdwarf, as zstd comes with ELF's `SHF_COMPRESSED` flag, which mgwhelp never sets.
@@ -86,25 +85,24 @@ decorated `dbghelp.def`) was unused.
    mgwhelp is split into interfaces and implementations: `pe` (headers, COFF symbols), `text`
    (conversions, demangling), `modules` (processes, modules, lookups), and `mgwhelp.c` with the
    exports alone.
-5. **libdwarf on arenas/pools**: its allocator first (per `Dwarf_Debug`), then the conventions as
-   far as they pay. The allocator is done: a `Dwarf_Debug` and all `_dwarf_get_alloc` gives out live
-   in one arena, from pools by size class; a live list runs the destructors at finish. Errors made
-   without a `Dwarf_Debug` take one of a few static slots.
+5. **libdwarf on arenas**: its allocator first (per `Dwarf_Debug`), then the conventions as
+   far as they pay. The allocator is gone: a `Dwarf_Debug` and all it caches (abbreviations,
+   sections, CU contexts, loclists, rnglists, line tables, `dwarfstring`s grown on it) live in one
+   arena, never freed until `dwarf_finish` releases it; there are no deallocs or destructors.
    Dead code is gone: what the linker's section GC drops from the DLL, declarations without a
    definition, and `#if` branches no build takes (`PRINTING_DETAILS`, big-endian, MSVC, the
-   debug switches), with the printf callback and verbose mode nothing can turn on. What a
-   `Dwarf_Debug` owns comes from its pools (`_dwarf_calloc`, `_dwarf_free`): abbreviations, sections,
-   ranges, loclists, rnglists, line tables. The tied-file
+   debug switches), with the printf callback and verbose mode nothing can turn on. The tied-file
    (split DWARF secondary) code and the section-group map are gone: nothing set a tied file, and
-   without ELF COMDAT groups a section's group follows from its name; tsearch went with them. An
-   error carries its message in its own allocation. A `dwarfstring` grows in the pools
-   of the `Dwarf_Debug` it is constructed with; one with none is cut at its static space. libdwarf
-   makes no CRT allocation now. Temporaries use the fiber's scratch arenas (base's `scratch_begin`),
+   without ELF COMDAT groups a section's group follows from its name; tsearch went with them.
+   Errors are never freed: a `Dwarf_Debug` interns its first 64 distinct ones, and past those, or
+   without one, an error is a static one per number, without its message. A `dwarfstring`
+   constructed with no `Dwarf_Debug` is cut at its static space. libdwarf makes no CRT allocation
+   now. Temporaries use the fiber's scratch arenas (base's `scratch_begin`),
    reset when a scope ends: the line-table header's format arrays and the error-message strings
    (`DWARFSTRING_SCRATCH`) use it, so neither has frees or destructors on its error paths.
    What libdwarf hands out (DIEs, attributes and their lists, ranges, range-list heads and the
-   `dwarf_srcfiles` names) goes to an arena the caller passes, and has no dealloc; the pools keep
-   only what a `Dwarf_Debug` caches.
+   `dwarf_srcfiles` names) goes to an arena the caller passes; the `Dwarf_Debug`'s arena keeps
+   only what it caches, so lookups do not grow it.
 
 Each stage: golden, ctest (the capture tests resolve DWARF frames, 32-bit targets too), `--auto`
 dark and light, a commit.

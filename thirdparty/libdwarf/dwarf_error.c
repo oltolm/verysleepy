@@ -87,7 +87,7 @@ make_error(Dwarf_Debug dbg, Dwarf_Signed errval, const char *msg)
         }
         if (dbg->de_error_count < DE_ERRORS_MAX) {
             size_t len = msg ? strlen(msg) + 1 : 0;
-            Dwarf_Error e = _dwarf_calloc(dbg, 1,
+            Dwarf_Error e = _dwarf_arena_calloc(&dbg->de_arena, 1,
                 sizeof(struct Dwarf_Error_s) + len);
             if (e) {
                 e->er_errval = errval;

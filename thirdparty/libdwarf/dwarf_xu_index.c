@@ -372,7 +372,8 @@ dwarf_get_xu_index_header(Dwarf_Debug dbg,
         return DW_DLV_ERROR;
     }
     indexptr = (Dwarf_Xu_Index_Header)
-        _dwarf_get_alloc(dbg,DW_DLA_XU_INDEX,1);
+        _dwarf_arena_calloc(&dbg->de_arena, 1,
+        sizeof(struct Dwarf_Xu_Index_Header_s));
     if (indexptr == NULL) {
         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
         return DW_DLV_ERROR;
@@ -400,7 +401,6 @@ dwarf_get_xu_index_header(Dwarf_Debug dbg,
         section_offsets_headerline_offset,
         num_secs,error);
     if (res != DW_DLV_OK) {
-        dwarf_dealloc(dbg,indexptr,DW_DLA_XU_INDEX);
         return res;
     }
     *xuptr             =     indexptr;
@@ -1128,11 +1128,3 @@ dwarf_get_debugfission_for_key(Dwarf_Debug dbg,
     return sres;
 }
 
-void
-dwarf_dealloc_xu_header(Dwarf_Xu_Index_Header indexptr)
-{
-    if (indexptr) {
-        Dwarf_Debug dbg = indexptr->gx_dbg;
-        dwarf_dealloc(dbg,indexptr,DW_DLA_XU_INDEX);
-    }
-}

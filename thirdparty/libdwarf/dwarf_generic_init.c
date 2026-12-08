@@ -46,9 +46,7 @@
 #include "dwarf_error.h"
 
 /*
-    Frees all memory that was not previously freed
-    by dwarf_dealloc.
-    Aside from certain categories.
+    Releases all memory of dbg.
 
     Applicable when dwarf_init() or dwarf_elf_init()
     or the -b() form was used to init 'dbg'.

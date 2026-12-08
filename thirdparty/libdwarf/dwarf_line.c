@@ -581,11 +581,14 @@ dwarf_srcfiles(Dwarf_Die die,
     /* Horrible cast away const to match historical interfaces. */
     comp_dir = (Dwarf_Small *)const_comp_dir;
     line_context = (Dwarf_Line_Context)
-        _dwarf_get_alloc(dbg, DW_DLA_LINE_CONTEXT, 1);
+        _dwarf_arena_calloc(&dbg->de_arena, 1,
+        sizeof(struct Dwarf_Line_Context_s));
     if (line_context == NULL) {
         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
         return DW_DLV_ERROR;
     }
+    line_context->lc_magic = DW_CONTEXT_MAGIC;
+    line_context->lc_dbg = dbg;
     line_context->lc_new_style_access = FALSE;
     /*  We are in dwarf_srcfiles() */
     {
@@ -602,12 +605,10 @@ dwarf_srcfiles(Dwarf_Die die,
             NULL, NULL,error);
 
         if (dres == DW_DLV_ERROR) {
-            dwarf_dealloc(dbg, line_context, DW_DLA_LINE_CONTEXT);
             line_context = 0;
             return dres;
         }
         if (dres == DW_DLV_NO_ENTRY) {
-            dwarf_dealloc(dbg, line_context, DW_DLA_LINE_CONTEXT);
             line_context = 0;
             return dres;
         }
@@ -639,13 +640,11 @@ dwarf_srcfiles(Dwarf_Die die,
             sres = create_fullest_file_path(dbg,arena,fe,line_context,
                 &name_out,error);
             if (sres != DW_DLV_OK) {
-                dwarf_dealloc(dbg, line_context, DW_DLA_LINE_CONTEXT);
                 return sres;
             }
             curr_chain = _dwarf_arena_calloc(scratch.arena, 1,
                 sizeof(struct Dwarf_Chain_s));
             if (curr_chain == NULL) {
-                dwarf_dealloc(dbg, line_context, DW_DLA_LINE_CONTEXT);
                 _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                 return DW_DLV_ERROR;
             }
@@ -655,7 +654,6 @@ dwarf_srcfiles(Dwarf_Die die,
         }
     }
     if (!head_chain) {
-        dwarf_dealloc(dbg, line_context, DW_DLA_LINE_CONTEXT);
         *srcfiles = NULL;
         *srcfilecount = 0;
         return DW_DLV_NO_ENTRY;
@@ -663,7 +661,6 @@ dwarf_srcfiles(Dwarf_Die die,
 
     /* We are in dwarf_srcfiles() */
     if (line_context->lc_file_entry_count == 0) {
-        dwarf_dealloc(dbg, line_context, DW_DLA_LINE_CONTEXT);
         *srcfiles = NULL;
         *srcfilecount = 0;
         return DW_DLV_NO_ENTRY;
@@ -672,7 +669,6 @@ dwarf_srcfiles(Dwarf_Die die,
     ret_files = _dwarf_arena_calloc(arena,
         line_context->lc_file_entry_count, sizeof(char *));
     if (ret_files == NULL) {
-        dwarf_dealloc(dbg, line_context, DW_DLA_LINE_CONTEXT);
         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
         return DW_DLV_ERROR;
     }
@@ -696,7 +692,6 @@ dwarf_srcfiles(Dwarf_Die die,
         *srcfiles = ret_files;
         *srcfilecount = srccount;
     }
-    dwarf_dealloc(dbg, line_context, DW_DLA_LINE_CONTEXT);
     return DW_DLV_OK;
 }
 
@@ -861,11 +856,14 @@ _dwarf_internal_srclines(Dwarf_Die die,
     /* Horrible cast to match historic interfaces. */
     comp_dir = (Dwarf_Small *)const_comp_dir;
     line_context = (Dwarf_Line_Context)
-        _dwarf_get_alloc(dbg, DW_DLA_LINE_CONTEXT, 1);
+        _dwarf_arena_calloc(&dbg->de_arena, 1,
+        sizeof(struct Dwarf_Line_Context_s));
     if (line_context == NULL) {
         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
         return DW_DLV_ERROR;
     }
+    line_context->lc_magic = DW_CONTEXT_MAGIC;
+    line_context->lc_dbg = dbg;
     line_context->lc_new_style_access =
         (unsigned char)is_new_interface;
     line_context->lc_compilation_directory = comp_dir;
@@ -883,19 +881,9 @@ _dwarf_internal_srclines(Dwarf_Die die,
             error);
 
         if (resp == DW_DLV_ERROR) {
-            if (is_new_interface) {
-                dwarf_srclines_dealloc_b(line_context);
-            } else {
-                dwarf_dealloc(dbg,line_context,DW_DLA_LINE_CONTEXT);
-            }
             return resp;
         }
         if (resp == DW_DLV_NO_ENTRY) {
-            if (is_new_interface) {
-                dwarf_srclines_dealloc_b(line_context);
-            } else {
-                dwarf_dealloc(dbg,line_context,DW_DLA_LINE_CONTEXT);
-            }
             return resp;
         }
         line_ptr_end = line_context->lc_line_ptr_end;
@@ -920,11 +908,6 @@ _dwarf_internal_srclines(Dwarf_Die die,
             is_actuals_table,
             error);
         if (res != DW_DLV_OK) {
-            if (is_new_interface) {
-                dwarf_srclines_dealloc_b(line_context);
-            } else {
-                dwarf_dealloc(dbg,line_context,DW_DLA_LINE_CONTEXT);
-            }
             return res;
         }
         if (linebuf) {
@@ -963,11 +946,6 @@ _dwarf_internal_srclines(Dwarf_Die die,
             local2_is_single_table,
             is_actuals_table, error);
         if (res != DW_DLV_OK) {
-            if (is_new_interface) {
-                dwarf_srclines_dealloc_b(line_context);
-            } else {
-                dwarf_dealloc(dbg,line_context,DW_DLA_LINE_CONTEXT);
-            }
             return res;
         }
 
@@ -1000,7 +978,6 @@ _dwarf_internal_srclines(Dwarf_Die die,
                 local2_is_single_table,
                 is_actuals_table, error);
             if (res != DW_DLV_OK) {
-                dwarf_srclines_dealloc_b(line_context);
                 return res;
             }
             if (linebuf_actuals) {
@@ -1029,9 +1006,7 @@ _dwarf_internal_srclines(Dwarf_Die die,
             (now called split dwarf) line table skeleton or
             a caller not prepared for skeletons or two-level reading..
             In that case there are no line entries so the context
-            had nowhere to be recorded. Hence we have to delete it
-            else we would leak the context.  */
-        dwarf_dealloc(dbg, line_context, DW_DLA_LINE_CONTEXT);
+            has nowhere to be recorded; it stays in the arena. */
         line_context = 0;
         return DW_DLV_OK;
     }
@@ -1270,102 +1245,6 @@ dwarf_lineaddr(Dwarf_Line line,
 
     *ret_lineaddr = (line->li_address);
     return DW_DLV_OK;
-}
-
-/*  This is another line_context_destructor. */
-static void
-delete_line_context_itself(Dwarf_Line_Context context)
-{
-
-    Dwarf_Debug dbg = 0;
-    Dwarf_File_Entry fe = 0;
-
-    if (context->lc_magic != DW_CONTEXT_MAGIC) {
-        /* Something is wrong. */
-        return;
-    }
-    dbg = context->lc_dbg;
-    fe = context->lc_file_entries;
-    while (fe) {
-        Dwarf_File_Entry fenext = fe->fi_next;
-        fe->fi_next = 0;
-        _dwarf_free(dbg, fe);
-        fe = fenext;
-    }
-    context->lc_file_entries = 0;
-    context->lc_file_entry_count = 0;
-    context->lc_file_entry_baseindex = 0;
-    context->lc_file_entry_endindex = 0;
-    if (context->lc_subprogs) {
-        _dwarf_free(dbg, context->lc_subprogs);
-        context->lc_subprogs = 0;
-    }
-    if (context->lc_include_directories) {
-        _dwarf_free(dbg, context->lc_include_directories);
-        context->lc_include_directories = 0;
-    }
-    context->lc_magic = 0xdead;
-    dwarf_dealloc(dbg, context, DW_DLA_LINE_CONTEXT);
-}
-
-/*  It's impossible for callers of dwarf_srclines() to get to and
-    free all the resources (in particular, the li_context and its
-    lc_file_entries).
-    So this function, new July 2005, does it.
-
-    Those using standard DWARF should use
-    dwarf_srclines_b() and dwarf_srclines_dealloc_b()
-    instead of dwarf_srclines and dwarf_srclines_dealloc()
-    as that gives access to various bits of useful information.
-
-    New October 2015.
-    This should be used to deallocate all
-    lines data that is
-    set up by dwarf_srclines_b().
-    This and dwarf_srclines_b() are now (October 2015)
-    the preferred routine to use.  */
-void
-dwarf_srclines_dealloc_b(Dwarf_Line_Context line_context)
-{
-    Dwarf_Line *linestable = 0;
-    Dwarf_Signed linescount = 0;
-    Dwarf_Signed i = 0;
-    Dwarf_Debug dbg = 0;
-
-    if (!line_context) {
-        return;
-    }
-    if (!line_context || line_context->lc_magic != DW_CONTEXT_MAGIC) {
-        /*  Something is badly wrong here.*/
-        return;
-    }
-    dbg = line_context->lc_dbg;
-    linestable = line_context->lc_linebuf_logicals;
-    if (linestable) {
-        linescount = line_context->lc_linecount_logicals;
-        if (linescount >= 0) {
-            for (i = 0; i < linescount ; ++i) {
-                dwarf_dealloc(dbg, linestable[i], DW_DLA_LINE);
-            }
-        } /* else bogus negative count. do not dealloc things. */
-        dwarf_dealloc(dbg, linestable, DW_DLA_LIST);
-    }
-    line_context->lc_linebuf_logicals = 0;
-    line_context->lc_linecount_logicals = 0;
-
-    linestable = line_context->lc_linebuf_actuals;
-    if (linestable) {
-        linescount = line_context->lc_linecount_actuals;
-        if (linescount >= 0) {
-            for (i = 0; i <linescount ; ++i) {
-                dwarf_dealloc(dbg, linestable[i], DW_DLA_LINE);
-            }
-        } /* else bogus negative count. do not dealloc things. */
-        dwarf_dealloc(dbg, linestable, DW_DLA_LIST);
-    }
-    line_context->lc_linebuf_actuals = 0;
-    line_context->lc_linecount_actuals = 0;
-    delete_line_context_itself(line_context);
 }
 
 void
@@ -1684,26 +1563,6 @@ _dwarf_update_chain_list( Dwarf_Chain chain_line,
     *curr_chain = chain_line;
 }
 
-void
-_dwarf_free_chain_entries(Dwarf_Debug dbg,Dwarf_Chain head,
-    Dwarf_Unsigned count)
-{
-    Dwarf_Unsigned i = 0;
-    Dwarf_Chain curr_chain = head;
-    for (i = 0; i < count; i++) {
-        Dwarf_Chain t = curr_chain;
-        void *item = t->ch_item;
-        int itype = t->ch_itemtype;
-
-        if (item && itype) { /* valid DW_DLA types are never 0 */
-            dwarf_dealloc(dbg,item,itype);
-            t->ch_item = 0;
-        }
-        curr_chain = curr_chain->ch_next;
-        dwarf_dealloc(dbg, t, DW_DLA_CHAIN);
-    }
-}
-
 int
 _dwarf_add_to_files_list(Dwarf_Line_Context context,
     Dwarf_File_Entry fe)
@@ -1733,60 +1592,3 @@ _dwarf_add_to_files_list(Dwarf_Line_Context context,
     return DW_DLV_OK;
 }
 
-int
-_dwarf_line_context_constructor(Dwarf_Debug dbg, void *m)
-{
-    Dwarf_Line_Context line_context = (Dwarf_Line_Context)m;
-    /*  dwarf_get_alloc ensures the bytes are all zero
-        when m is passed to us. */
-    line_context->lc_magic = DW_CONTEXT_MAGIC;
-    line_context->lc_dbg =  dbg;
-    return DW_DLV_OK;
-}
-
-/*  This cleans up a contex record.
-    The lines tables (actuals and logicals)
-    are themselves items that will
-    be dealloc'd either manually
-    or, at closing the libdwarf dbg,
-    automatically.  So we DO NOT
-    touch the lines tables here
-    See also: delete_line_context_itself()
-*/
-void
-_dwarf_line_context_destructor(void *m)
-{
-    Dwarf_Line_Context line_context = (Dwarf_Line_Context)m;
-    if (line_context->lc_magic != DW_CONTEXT_MAGIC) {
-        /* Nothing is safe, do nothing. */
-        return;
-    }
-    Dwarf_Debug dbg = line_context->lc_dbg;
-    if (line_context->lc_include_directories) {
-        _dwarf_free(dbg, line_context->lc_include_directories);
-        line_context->lc_include_directories = 0;
-        line_context->lc_include_directories_count = 0;
-    }
-    if (line_context->lc_file_entries) {
-        Dwarf_File_Entry fe = line_context->lc_file_entries;
-        while(fe) {
-            Dwarf_File_Entry t = fe;
-            fe = t->fi_next;
-            t->fi_next = 0;
-            _dwarf_free(dbg, t);
-        }
-        line_context->lc_file_entries     = 0;
-        line_context->lc_last_entry       = 0;
-        line_context->lc_file_entry_count = 0;
-        line_context->lc_file_entry_baseindex   = 0;
-        line_context->lc_file_entry_endindex    = 0;
-    }
-
-    if (line_context->lc_subprogs) {
-        _dwarf_free(dbg, line_context->lc_subprogs);
-        line_context->lc_subprogs = 0;
-        line_context->lc_subprogs_count = 0;
-    }
-    line_context->lc_magic = 0;
-    return;
-}

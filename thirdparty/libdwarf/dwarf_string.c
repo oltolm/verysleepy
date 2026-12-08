@@ -52,6 +52,8 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "libdwarf.h"
 #include "libdwarf_private.h"
+#include "dwarf_base_types.h"
+#include "dwarf_opaque.h"
 #include "dwarf_alloc.h"
 #include "dwarf_string.h"
 
@@ -95,7 +97,7 @@ dwarfstring_add_to(struct dwarfstring_s *g,size_t newlen)
     if (g->s_arena) {
         b = _dwarf_arena_calloc(g->s_arena, 1, malloclen);
     } else if (g->s_dbg) {
-        b = _dwarf_calloc(g->s_dbg, 1, malloclen);
+        b = _dwarf_arena_calloc(&g->s_dbg->de_arena, 1, malloclen);
     }
     if (!b) {
         return FALSE;
@@ -103,9 +105,6 @@ dwarfstring_add_to(struct dwarfstring_s *g,size_t newlen)
     if (lastpos > 0) {
         /* Copying the non-null bytes in s_data. */
         memcpy(b,g->s_data,lastpos);
-    }
-    if (g->s_malloc) {
-        _dwarf_free(g->s_dbg, g->s_data);
     }
     g->s_data = b;
     /*  s_data[lastpos] is one past the end of anything
@@ -182,9 +181,6 @@ dwarfstring_constructor_static(struct dwarfstring_s *g,
 void
 dwarfstring_destructor(struct dwarfstring_s *g)
 {
-    if (g->s_malloc) {
-        _dwarf_free(g->s_dbg, g->s_data);
-    }
     /*  Back to the empty string, still of the same dbg. */
     Arena *arena = g->s_arena;
     dwarfstring_constructor(g, g->s_dbg);

@@ -2616,16 +2616,6 @@ DW_API int dwarf_srclines_from_linecontext(
     Dwarf_Signed * dw_linecount,
     Dwarf_Error  * dw_error);
 
-/*! @brief Dealloc the memory allocated by dwarf_srclines_b
-
-    The way to deallocate (free) a Dwarf_Line_Context
-
-    @param dw_context
-    The context to be dealloced (freed).
-    On return the pointer passed in is stale and
-    calling applications should zero the pointer.
-*/
-DW_API void dwarf_srclines_dealloc_b(Dwarf_Line_Context dw_context);
 
 /*! @brief Return values easing indexing line table file numbers.
     Count is the real count of files array entries.
@@ -3323,29 +3313,6 @@ DW_API char* dwarf_errmsg_by_number(Dwarf_Unsigned dw_errornum);
     @see dwarf_srclines_dealloc_b
 
 */
-/*! @brief The generic dealloc (free) function.
-    It requires you know the correct DW_DLA value
-    to pass in, and in a few cases such is
-    not provided. The functions doing allocations
-    tell you which dealloc to use.
-
-    @param dw_dbg
-    Must be a valid open Dwarf_Debug.
-    and must be the dw_dbg that the error
-    was created on.
-    If it is not the dealloc will do nothing.
-    @param dw_space
-    Must be an address returned directly
-    by a libdwarf call that the
-    call specifies as requiring
-    dealloc/free.  If it is not
-    a segfault or address fault is possible.
-    @param dw_type
-    Must be a correct naming of the DW_DLA type.
-    If it is not the dealloc will do nothing.
-*/
-DW_API void dwarf_dealloc(Dwarf_Debug dw_dbg,
-    void* dw_space, Dwarf_Unsigned dw_type);
 /*! @} endgroup dwarfdealloc */
 /*! @defgroup debugsup Access to Section .debug_sup
     @{
@@ -3538,15 +3505,6 @@ DW_API int dwarf_get_xu_index_header(Dwarf_Debug dw_dbg,
     const char           ** dw_sect_name,
     Dwarf_Error           * dw_error);
 
-/*! @brief Dealloc (free) memory associated with dw_xuhdr.
-
-    Should be named dwarf_dealloc_xuhdr instead.
-    @param dw_xuhdr
-    Dealloc (free) all associated memory.
-    The caller should zero the passed in value
-    on return as it is then a stale value.
-*/
-DW_API void dwarf_dealloc_xu_header(Dwarf_Xu_Index_Header dw_xuhdr);
 
 /*! @brief Get a Hash Entry
 

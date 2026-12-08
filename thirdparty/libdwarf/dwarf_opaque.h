@@ -70,6 +70,8 @@
     .debug_tu_index         -      -      -      5
 
 */
+#include "arena.h"
+
 struct Dwarf_Rnglists_Context_s;
 typedef struct Dwarf_Rnglists_Context_s *Dwarf_Rnglists_Context;
 struct Dwarf_Loclists_Context_s;
@@ -630,9 +632,9 @@ struct Dwarf_Debug_s {
         non-zero means do not do the check. */
     Dwarf_Small de_assume_string_in_bounds;
 
-    /*  Keep track of allocations so a dwarf_finish call can clean up.
-        Null till a tree is created */
-    struct Dwarf_Alloc_s *de_alloc;
+    /*  Holds this and all the Dwarf_Debug makes, released at
+        dwarf_finish(); nothing in it is freed before. */
+    Arena de_arena;
 
     /*  These fields are used to process debug_frame section.
         Updated
@@ -828,8 +830,6 @@ int _dwarf_load_section(Dwarf_Debug,
     struct Dwarf_Section_s *,
     Dwarf_Error *);
 
-void _dwarf_dealloc_rnglists_context(Dwarf_Debug dbg);
-void _dwarf_dealloc_loclists_context(Dwarf_Debug dbg);
 
 int _dwarf_look_in_local_and_tied_by_index(
     Dwarf_Debug dbg,
@@ -942,8 +942,6 @@ Dwarf_Byte_Ptr _dwarf_calculate_abbrev_section_end_ptr(
 
 
 /*   This does free or munmap as appropriate. */
-void _dwarf_malloc_section_free(Dwarf_Debug dbg,
-    struct Dwarf_Section_s * sec);
 
 enum Dwarf_Sec_Alloc_Pref
     _dwarf_determine_section_allocation_type(void);

@@ -55,42 +55,6 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define SIZEOFT64 8
 
 
-static void
-free_loclists_context(Dwarf_Debug dbg, Dwarf_Loclists_Context cx)
-{
-    if (cx) {
-        _dwarf_free(dbg, cx->lc_offset_value_array);
-        cx->lc_offset_value_array = 0;
-        cx->lc_magic = 0;
-        _dwarf_free(dbg, cx);
-    }
-}
-
-/*  Used in case of error reading the
-    loclists headers (not referring to Dwarf_Loc_Head_c
-    here), to clean up. The chain is of
-    Dwarf_Loclists_Context items */
-static void
-free_loclists_chain(Dwarf_Debug dbg, Dwarf_Chain head)
-{
-    Dwarf_Chain cur = head;
-    Dwarf_Chain next = 0;
-
-    if (!head || IS_INVALID_DBG(dbg)) {
-        return;
-    }
-    for ( ;cur; cur = next) {
-        next = cur->ch_next;
-        if (cur->ch_item) {
-            Dwarf_Loclists_Context cx =
-                (Dwarf_Loclists_Context)cur->ch_item;
-            free_loclists_context(dbg, cx);
-            cur->ch_item = 0;
-            dwarf_dealloc(dbg,cur,DW_DLA_CHAIN);
-        }
-    }
-}
-
 /*  Reads the header. Determines the
     various offsets, including offset
     of the next header. Does no memory
@@ -205,7 +169,7 @@ _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
             Dwarf_Unsigned tabentrynum = 0;
 
             buildhere->lc_offset_value_array = (Dwarf_Unsigned *)
-                _dwarf_calloc(dbg, offset_entry_count, sizeof(Dwarf_Unsigned));
+                _dwarf_arena_calloc(&dbg->de_arena, offset_entry_count, sizeof(Dwarf_Unsigned));
             if (!buildhere->lc_offset_value_array) {
                 _dwarf_error_string(dbg,error, DW_DLE_ALLOC_FAIL,
                     "dbg,DW_DLE_ALLOC_CAIL: "
@@ -221,7 +185,6 @@ _dwarf_internal_read_loclists_header(Dwarf_Debug dbg,
                 res = _dwarf_read_unaligned_ck_wrapper(dbg,
                     &entry,data,offset_size,end_data,error);
                 if (res != DW_DLV_OK) {
-                    _dwarf_free(dbg, buildhere->lc_offset_value_array);
                     buildhere->lc_offset_value_array = 0;
                     return res;
                 }
@@ -270,9 +233,8 @@ internal_load_loclists_contexts(Dwarf_Debug dbg,
         Dwarf_Loclists_Context newcontext = 0;
 
         /* sizeof the context struct, not sizeof a pointer */
-        newcontext = _dwarf_calloc(dbg, 1, sizeof(*newcontext));
+        newcontext = _dwarf_arena_calloc(&dbg->de_arena, 1, sizeof(*newcontext));
         if (!newcontext) {
-            free_loclists_chain(dbg,head_chain);
             _dwarf_error_string(dbg,error,
                 DW_DLE_ALLOC_FAIL,
                 "DW_DLE_ALLOC_FAIL: Allocation of "
@@ -286,20 +248,17 @@ internal_load_loclists_contexts(Dwarf_Debug dbg,
             data,end_data,offset,
             newcontext,&nextoffset,error);
         if (res == DW_DLV_ERROR) {
-            free_loclists_chain(dbg,head_chain);
-            free_loclists_context(dbg, newcontext);
             newcontext = 0;
             return DW_DLV_ERROR;
         }
         newcontext->lc_magic = LOCLISTS_MAGIC;
         curr_chain = (Dwarf_Chain)
-            _dwarf_get_alloc(dbg, DW_DLA_CHAIN, 1);
+            _dwarf_arena_calloc(&dbg->de_arena, 1,
+        sizeof(struct Dwarf_Chain_s));
         if (curr_chain == NULL) {
             _dwarf_error_string(dbg, error, DW_DLE_ALLOC_FAIL,
                 "DW_DLE_ALLOC_FAIL: allocating Loclists_Context"
                 " chain entry");
-            free_loclists_chain(dbg,head_chain);
-            free_loclists_context(dbg, newcontext);
             newcontext = 0;
             return DW_DLV_ERROR;
         }
@@ -309,10 +268,9 @@ internal_load_loclists_contexts(Dwarf_Debug dbg,
         plast = &(curr_chain->ch_next);
         offset = nextoffset;
     }
-    fullarray= (Dwarf_Loclists_Context *)_dwarf_calloc(dbg,
+    fullarray= (Dwarf_Loclists_Context *)_dwarf_arena_calloc(&dbg->de_arena,
         chainlength, sizeof(Dwarf_Loclists_Context /*pointer*/));
     if (!fullarray) {
-        free_loclists_chain(dbg,head_chain);
         _dwarf_error_string(dbg,error,
             DW_DLE_ALLOC_FAIL,"Allocation of "
             "Loclists_Context pointer array failed");
@@ -325,7 +283,6 @@ internal_load_loclists_contexts(Dwarf_Debug dbg,
         curr_chain->ch_item = 0;
         prev = curr_chain;
         curr_chain = curr_chain->ch_next;
-        dwarf_dealloc(dbg, prev, DW_DLA_CHAIN);
     }
     /*  ASSERT: the chain is entirely alloc'd
         and the array of pointers points to
@@ -387,27 +344,5 @@ dwarf_load_loclists(Dwarf_Debug dbg,
         *loclists_count = count;
     }
     return DW_DLV_OK;
-}
-
-/*  Frees the memory in use in all loclists contexts.
-    Done by dwarf_finish()  */
-void
-_dwarf_dealloc_loclists_context(Dwarf_Debug dbg)
-{
-    Dwarf_Unsigned i = 0;
-    Dwarf_Loclists_Context * loccon = 0;
-
-    if (!dbg->de_loclists_context) {
-        return;
-    }
-    loccon = dbg->de_loclists_context;
-    for ( ; i < dbg->de_loclists_context_count; ++i) {
-        Dwarf_Loclists_Context con = loccon[i];
-        free_loclists_context(dbg, con);
-        loccon[i] = 0;
-    }
-    _dwarf_free(dbg, dbg->de_loclists_context);
-    dbg->de_loclists_context = 0;
-    dbg->de_loclists_context_count = 0;
 }
 

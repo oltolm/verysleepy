@@ -438,7 +438,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
         Dwarf_Unsigned directories_count = 0;
         Dwarf_Unsigned directories_malloc = 5;
         line_context->lc_include_directories =
-            _dwarf_calloc(dbg, directories_malloc, sizeof(Dwarf_Small *));
+            _dwarf_arena_calloc(&dbg->de_arena, directories_malloc, sizeof(Dwarf_Small *));
         if (line_context->lc_include_directories == NULL) {
             _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
             return DW_DLV_ERROR;
@@ -448,7 +448,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             if (directories_count >= directories_malloc) {
                 Dwarf_Unsigned expand = 2 * directories_malloc;
                 Dwarf_Small **newdirs =
-                    _dwarf_calloc(dbg, expand, sizeof(Dwarf_Small *));
+                    _dwarf_arena_calloc(&dbg->de_arena, expand, sizeof(Dwarf_Small *));
 
                 if (!newdirs) {
                     _dwarf_error_string(dbg, err, DW_DLE_ALLOC_FAIL,
@@ -459,7 +459,6 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
                 }
                 memcpy(newdirs, line_context->lc_include_directories,
                     sizeof(Dwarf_Small *) * directories_malloc);
-                _dwarf_free(dbg, line_context->lc_include_directories);
                 directories_malloc = expand;
                 line_context->lc_include_directories = newdirs;
             }
@@ -509,7 +508,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             Dwarf_File_Entry currfile  = 0;
 
             currfile = (Dwarf_File_Entry)
-                _dwarf_calloc(dbg, 1, sizeof(struct Dwarf_File_Entry_s));
+                _dwarf_arena_calloc(&dbg->de_arena, 1, sizeof(struct Dwarf_File_Entry_s));
             if (currfile == NULL) {
                 _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
                 return DW_DLV_ERROR;
@@ -700,7 +699,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             return DW_DLV_ERROR;
         }
         line_context->lc_include_directories =
-            _dwarf_calloc(dbg, directories_count, sizeof(Dwarf_Small *));
+            _dwarf_arena_calloc(&dbg->de_arena, directories_count, sizeof(Dwarf_Small *));
         if (line_context->lc_include_directories == NULL) {
             _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
             return DW_DLV_ERROR;
@@ -836,7 +835,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
         for (i = 0; i < files_count; i++) {
             Dwarf_File_Entry curline = 0;
             curline = (Dwarf_File_Entry)
-                _dwarf_calloc(dbg, 1, sizeof(struct Dwarf_File_Entry_s));
+                _dwarf_arena_calloc(&dbg->de_arena, 1, sizeof(struct Dwarf_File_Entry_s));
             if (curline == NULL) {
                 _dwarf_error_string(dbg, err, DW_DLE_ALLOC_FAIL,
                     "DW_DLE_ALLOC_FAIL: "
@@ -1099,7 +1098,7 @@ _dwarf_read_line_table_header(Dwarf_Debug dbg,
             return DW_DLV_ERROR;
         }
         line_context->lc_subprogs =
-            _dwarf_calloc(dbg, subprogs_count,
+            _dwarf_arena_calloc(&dbg->de_arena, subprogs_count,
                 sizeof(struct Dwarf_Subprog_Entry_s));
         if (line_context->lc_subprogs == NULL) {
             _dwarf_error(dbg, err, DW_DLE_ALLOC_FAIL);
@@ -1286,6 +1285,11 @@ read_line_table_program(Dwarf_Debug dbg,
     /*  Mark a line record as being DW_LNS_set_address */
     Dwarf_Bool is_addr_set = FALSE;
 
+    /*  The chain; if it cannot begin, the allocations from it
+        fail. */
+    SCRATCH(scratch);
+    (void)scratch_begin(NULL, 0, &scratch);
+
     (void)orig_line_ptr;
     /*  Initialize the one state machine variable that depends on the
         prefix.  */
@@ -1320,10 +1324,7 @@ read_line_table_program(Dwarf_Debug dbg,
                 ocres =  read_uword_de( &line_ptr,&utmp2,
                     dbg,error,line_ptr_end);
                 if (ocres == DW_DLV_ERROR) {
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
                     if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
                         curr_line = 0;
                     }
                     return DW_DLV_ERROR;
@@ -1371,10 +1372,7 @@ read_line_table_program(Dwarf_Debug dbg,
                     DW_DLE_LINE_TABLE_LINENO_ERROR,
                     dwarfstring_string(&m));
                 regs.lr_line = 0;
-                _dwarf_free_chain_entries(dbg,head_chain,
-                    line_count);
                 if (curr_line) {
-                    dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
                     curr_line = 0;
                 }
                 return DW_DLV_ERROR;
@@ -1382,10 +1380,9 @@ read_line_table_program(Dwarf_Debug dbg,
 
             if (dolines) {
                 curr_line =
-                    (Dwarf_Line) _dwarf_get_alloc(dbg,DW_DLA_LINE,1);
+                    (Dwarf_Line) _dwarf_arena_calloc(&dbg->de_arena, 1,
+        sizeof(struct Dwarf_Line_s));
                 if (curr_line == NULL) {
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
                     _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                     return DW_DLV_ERROR;
                 }
@@ -1423,13 +1420,9 @@ read_line_table_program(Dwarf_Debug dbg,
                 line_count++;
 
                 chain_line = (Dwarf_Chain)
-                    _dwarf_get_alloc(dbg, DW_DLA_CHAIN, 1);
+                    _dwarf_arena_calloc(scratch.arena, 1,
+        sizeof(struct Dwarf_Chain_s));
                 if (chain_line == NULL) {
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
                     _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                     return DW_DLV_ERROR;
                 }
@@ -1450,11 +1443,9 @@ read_line_table_program(Dwarf_Debug dbg,
             case DW_LNS_copy:{
 
                 if (dolines) {
-                    curr_line = (Dwarf_Line) _dwarf_get_alloc(dbg,
-                        DW_DLA_LINE, 1);
+                    curr_line = (Dwarf_Line) _dwarf_arena_calloc(&dbg->de_arena, 1,
+        sizeof(struct Dwarf_Line_s));
                     if (curr_line == NULL) {
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                         return DW_DLV_ERROR;
                     }
@@ -1494,11 +1485,9 @@ read_line_table_program(Dwarf_Debug dbg,
                     line_count++;
 
                     chain_line = (Dwarf_Chain)
-                        _dwarf_get_alloc(dbg, DW_DLA_CHAIN, 1);
+                        _dwarf_arena_calloc(scratch.arena, 1,
+        sizeof(struct Dwarf_Chain_s));
                     if (chain_line == NULL) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                         return DW_DLV_ERROR;
                     }
@@ -1522,11 +1511,6 @@ read_line_table_program(Dwarf_Debug dbg,
                 advres =  read_uword_de( &line_ptr,&utmp2,
                     dbg,error,line_ptr_end);
                 if (advres == DW_DLV_ERROR) {
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
                     return DW_DLV_ERROR;
                 }
 
@@ -1543,11 +1527,6 @@ read_line_table_program(Dwarf_Debug dbg,
                 alres =  read_sword_de( &line_ptr,&stmp,
                     dbg,error,line_ptr_end);
                 if (alres == DW_DLV_ERROR) {
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
                     return DW_DLV_ERROR;
                 }
                 advance_line = (Dwarf_Signed) stmp;
@@ -1568,11 +1547,6 @@ read_line_table_program(Dwarf_Debug dbg,
                         DW_DLE_LINE_TABLE_LINENO_ERROR,
                         dwarfstring_string(&m));
                     regs.lr_line = 0;
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
                     return DW_DLV_ERROR;
                 }
                 }
@@ -1584,21 +1558,11 @@ read_line_table_program(Dwarf_Debug dbg,
                 sfres =  read_uword_de( &line_ptr,&utmp2,
                     dbg,error,line_ptr_end);
                 if (sfres == DW_DLV_ERROR) {
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
                     return DW_DLV_ERROR;
                 }
                 {
                     Dwarf_Signed fno = (Dwarf_Signed)utmp2;
                     if (fno < 0) {
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
-                        if (curr_line) {
-                            dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                        }
                         _dwarf_error_string(dbg,error,
                             DW_DLE_LINE_INDEX_WRONG,
                             "DW_DLE_LINE_INDEX_WRONG "
@@ -1619,21 +1583,11 @@ read_line_table_program(Dwarf_Debug dbg,
                 scres =  read_uword_de( &line_ptr,&utmp2,
                     dbg,error,line_ptr_end);
                 if (scres == DW_DLV_ERROR) {
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
                     return DW_DLV_ERROR;
                 }
                 {
                     Dwarf_Signed cno = (Dwarf_Signed)utmp2;
                     if (cno < 0) {
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
-                        if (curr_line) {
-                            dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                        }
                         _dwarf_error_string(dbg,error,
                             DW_DLE_LINE_INDEX_WRONG,
                             "DW_DLE_LINE_INDEX_WRONG "
@@ -1687,11 +1641,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     error);
                 fixed_advance_pc = fpc;
                 if (apres == DW_DLV_ERROR) {
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
                     return apres;
                 }
                 line_ptr += DWARF_HALF_SIZE;
@@ -1711,11 +1660,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     _dwarf_error_string(dbg, error,
                         DW_DLE_LINE_TABLE_BAD,
                         dwarfstring_string(&g));
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
                     return DW_DLV_ERROR;
                 }
                 {   Dwarf_Unsigned oldad = regs.lr_address;
@@ -1753,11 +1697,6 @@ read_line_table_program(Dwarf_Debug dbg,
                 sires =  read_uword_de( &line_ptr,&utmp2,
                     dbg,error,line_ptr_end);
                 if (sires == DW_DLV_ERROR) {
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
                     return DW_DLV_ERROR;
                 }
 
@@ -1768,11 +1707,6 @@ read_line_table_program(Dwarf_Debug dbg,
                         not fit in our
                         local so we record it wrong.
                         declare an error. */
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
-                    _dwarf_free_chain_entries(dbg,
-                        head_chain,line_count);
                     _dwarf_error(dbg, error,
                         DW_DLE_LINE_NUM_OPERANDS_BAD);
                     return DW_DLV_ERROR;
@@ -1795,11 +1729,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     atres =  read_sword_de( &line_ptr,&stmp,
                         dbg,error,line_ptr_end);
                     if (atres == DW_DLV_ERROR) {
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
-                        if (curr_line) {
-                            dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                        }
                         return DW_DLV_ERROR;
                     }
                     advance_line = (Dwarf_Signed) stmp;
@@ -1819,11 +1748,6 @@ read_line_table_program(Dwarf_Debug dbg,
                             DW_DLE_LINE_TABLE_LINENO_ERROR,
                             dwarfstring_string(&m));
                         regs.lr_line = 0;
-                        _dwarf_free_chain_entries(dbg,
-                            head_chain,line_count);
-                        if (curr_line) {
-                            dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                        }
                         return DW_DLV_ERROR;
 
                     }
@@ -1832,7 +1756,6 @@ read_line_table_program(Dwarf_Debug dbg,
                         regs.lr_address =
                             logicals[regs.lr_line - 1]->li_address;
                         regs.lr_op_index = 0;
-                    } else {
                     }
                 } else {
                     /*  DW_LNS_set_subprogram,
@@ -1844,11 +1767,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     spres =  read_uword_de( &line_ptr,&utmp2,
                         dbg,error,line_ptr_end);
                     if (spres == DW_DLV_ERROR) {
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
-                        if (curr_line) {
-                            dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                        }
                         return DW_DLV_ERROR;
                     }
                     regs.lr_subprogram = utmp2;
@@ -1863,11 +1781,6 @@ read_line_table_program(Dwarf_Debug dbg,
                 icres =  read_sword_de( &line_ptr,&stmp,
                     dbg,error,line_ptr_end);
                 if (icres == DW_DLV_ERROR) {
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
                     return DW_DLV_ERROR;
                 }
                 regs.lr_call_context = line_count + stmp;
@@ -1875,11 +1788,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     dbg,error,line_ptr_end);
                 regs.lr_subprogram = ilcuw;
                 if (icres == DW_DLV_ERROR) {
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
                     return DW_DLV_ERROR;
                 }
 
@@ -1935,11 +1843,6 @@ read_line_table_program(Dwarf_Debug dbg,
             leres =  read_uword_de( &line_ptr,&utmp3,
                 dbg,error,line_ptr_end);
             if (leres == DW_DLV_ERROR) {
-                _dwarf_free_chain_entries(dbg,head_chain,
-                    line_count);
-                if (curr_line) {
-                    dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                }
                 return DW_DLV_ERROR;
             }
 
@@ -1963,10 +1866,6 @@ read_line_table_program(Dwarf_Debug dbg,
                 _dwarf_error_string(dbg, error,
                     DW_DLE_LINE_TABLE_BAD,
                     dwarfstring_string(&g));
-                if (curr_line) {
-                    dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                }
-                _dwarf_free_chain_entries(dbg,head_chain,line_count);
                 return DW_DLV_ERROR;
             }
             ext_opcode = *(Dwarf_Small *) line_ptr;
@@ -1987,10 +1886,6 @@ read_line_table_program(Dwarf_Debug dbg,
                 _dwarf_error_string(dbg, error,
                     DW_DLE_LINE_TABLE_BAD,
                     dwarfstring_string(&g));
-                _dwarf_free_chain_entries(dbg,head_chain,line_count);
-                if (curr_line) {
-                    dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                }
                 return DW_DLV_ERROR;
             }
             switch (ext_opcode) {
@@ -1999,10 +1894,9 @@ read_line_table_program(Dwarf_Debug dbg,
                 regs.lr_end_sequence = TRUE;
                 if (dolines) {
                     curr_line = (Dwarf_Line)
-                        _dwarf_get_alloc(dbg, DW_DLA_LINE, 1);
+                        _dwarf_arena_calloc(&dbg->de_arena, 1,
+        sizeof(struct Dwarf_Line_s));
                     if (!curr_line) {
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                         return DW_DLV_ERROR;
                     }
@@ -2036,11 +1930,9 @@ read_line_table_program(Dwarf_Debug dbg,
                         regs.lr_subprogram;
                     line_count++;
                     chain_line = (Dwarf_Chain)
-                        _dwarf_get_alloc(dbg, DW_DLA_CHAIN, 1);
+                        _dwarf_arena_calloc(scratch.arena, 1,
+        sizeof(struct Dwarf_Chain_s));
                     if (chain_line == NULL) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                         return DW_DLV_ERROR;
                     }
@@ -2066,11 +1958,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     address_size,line_ptr_end,
                     error);
                 if (sares == DW_DLV_ERROR) {
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
                     return sares;
                 }
 
@@ -2078,11 +1965,9 @@ read_line_table_program(Dwarf_Debug dbg,
                 is_addr_set = TRUE;
                 if (doaddrs) {
                     /* SGI IRIX rqs processing only. */
-                    curr_line = (Dwarf_Line) _dwarf_get_alloc(dbg,
-                        DW_DLA_LINE, 1);
+                    curr_line = (Dwarf_Line) _dwarf_arena_calloc(&dbg->de_arena, 1,
+        sizeof(struct Dwarf_Line_s));
                     if (!curr_line) {
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                         return DW_DLV_ERROR;
                     }
@@ -2094,11 +1979,9 @@ read_line_table_program(Dwarf_Debug dbg,
                     curr_line->li_address = regs.lr_address;
                     line_count++;
                     chain_line = (Dwarf_Chain)
-                        _dwarf_get_alloc(dbg, DW_DLA_CHAIN, 1);
+                        _dwarf_arena_calloc(scratch.arena, 1,
+        sizeof(struct Dwarf_Chain_s));
                     if (chain_line == NULL) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
                         return DW_DLV_ERROR;
                     }
@@ -2126,11 +2009,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     _dwarf_error_string(dbg, error,
                         DW_DLE_LINE_TABLE_BAD,
                         dwarfstring_string(&g));
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
                     return DW_DLV_ERROR;
                 }
                 }
@@ -2142,14 +2020,9 @@ read_line_table_program(Dwarf_Debug dbg,
                     Dwarf_Unsigned value = 0;
 
                     cur_file_entry = (Dwarf_File_Entry)
-                        _dwarf_calloc(dbg, 1, sizeof(struct Dwarf_File_Entry_s));
+                        _dwarf_arena_calloc(&dbg->de_arena, 1, sizeof(struct Dwarf_File_Entry_s));
                     if (cur_file_entry == NULL) {
                         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
-                        if (curr_line) {
-                            dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                        }
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
                         return DW_DLV_ERROR;
                     }
                     memset(cur_file_entry,0,
@@ -2162,11 +2035,6 @@ read_line_table_program(Dwarf_Debug dbg,
                         line_ptr,line_ptr,line_ptr_end,
                         DW_DLE_DEFINE_FILE_STRING_BAD,error);
                     if (dlres != DW_DLV_OK) {
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
-                        if (curr_line) {
-                            dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                        }
                         return dlres;
                     }
                     line_ptr = line_ptr + strlen((char *) line_ptr)
@@ -2174,11 +2042,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     dlres =  read_uword_de( &line_ptr,&value,
                         dbg,error,line_ptr_end);
                     if (dlres == DW_DLV_ERROR) {
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
-                        if (curr_line) {
-                            dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                        }
                         return DW_DLV_ERROR;
                     }
                     cur_file_entry->fi_dir_index =
@@ -2187,22 +2050,12 @@ read_line_table_program(Dwarf_Debug dbg,
                     dlres =  read_uword_de( &line_ptr,&value,
                         dbg,error,line_ptr_end);
                     if (dlres == DW_DLV_ERROR) {
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
-                        if (curr_line) {
-                            dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                        }
                         return DW_DLV_ERROR;
                     }
                     cur_file_entry->fi_time_last_mod = value;
                     dlres =  read_uword_de( &line_ptr,&value,
                         dbg,error,line_ptr_end);
                     if (dlres == DW_DLV_ERROR) {
-                        _dwarf_free_chain_entries(dbg,head_chain,
-                            line_count);
-                        if (curr_line) {
-                            dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                        }
                         return DW_DLV_ERROR;
                     }
                     cur_file_entry->fi_file_length = value;
@@ -2219,11 +2072,6 @@ read_line_table_program(Dwarf_Debug dbg,
                 sdres =  read_uword_de( &line_ptr,&utmp2,
                     dbg,error,line_ptr_end);
                 if (sdres == DW_DLV_ERROR) {
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
                     return DW_DLV_ERROR;
                 }
                 regs.lr_discriminator = utmp2;
@@ -2269,11 +2117,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     _dwarf_error_string(dbg, error,
                         DW_DLE_LINE_TABLE_BAD,
                         dwarfstring_string(&g));
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
                     return DW_DLV_ERROR;
                 }
 
@@ -2295,11 +2138,6 @@ read_line_table_program(Dwarf_Debug dbg,
                     _dwarf_error_string(dbg, error,
                         DW_DLE_LINE_TABLE_BAD,
                         dwarfstring_string(&g));
-                    if (curr_line) {
-                        dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-                    }
-                    _dwarf_free_chain_entries(dbg,head_chain,
-                        line_count);
                     return DW_DLV_ERROR;
                 }
                 }
@@ -2307,8 +2145,6 @@ read_line_table_program(Dwarf_Debug dbg,
             } /* End switch. */
         } else {
             /* ASSERT: impossible, see the macro definition */
-            _dwarf_free_chain_entries(dbg,head_chain,
-                line_count);
             _dwarf_error_string(dbg,error,
                 DW_DLE_LINE_TABLE_BAD,
                 "DW_DLE_LINE_TABLE_BAD: Actually is "
@@ -2317,27 +2153,17 @@ read_line_table_program(Dwarf_Debug dbg,
         }
     }
     block_line = (Dwarf_Line *)
-        _dwarf_get_alloc(dbg, DW_DLA_LIST, line_count);
+        _dwarf_arena_calloc(&dbg->de_arena, line_count,
+        sizeof(Dwarf_Ptr));
     if (block_line == NULL) {
-        curr_chain = head_chain;
-        _dwarf_free_chain_entries(dbg,head_chain,line_count);
-        if (curr_line) {
-            dwarf_dealloc(dbg,curr_line,DW_DLA_LINE);
-            curr_line = 0;
-        }
         _dwarf_error(dbg, error, DW_DLE_ALLOC_FAIL);
         return DW_DLV_ERROR;
     }
 
     curr_chain = head_chain;
     for (i = 0; i < line_count; i++) {
-        Dwarf_Chain t = 0;
         *(block_line + i) = curr_chain->ch_item;
-        curr_chain->ch_item = 0;
-        curr_chain->ch_itemtype = 0;
-        t = curr_chain;
         curr_chain = curr_chain->ch_next;
-        dwarf_dealloc(dbg, t, DW_DLA_CHAIN);
     }
 
     if (is_single_table || !is_actuals_table) {

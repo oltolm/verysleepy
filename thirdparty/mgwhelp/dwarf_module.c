@@ -355,7 +355,6 @@ Err dwarf_module_find_frames(DwarfModule *m, uint64_t load_base, uint64_t addr, 
             Dwarf_Signed line_count = 0;
             if (dwarf_srclines_b(die, &version, &table_count, &context, NULL) != DW_DLV_OK || table_count != 1
                 || dwarf_srclines_from_linecontext(context, &lines, &line_count, NULL) != DW_DLV_OK) {
-                dwarf_srclines_dealloc_b(context);
                 lines = NULL;
                 line_count = 0;
                 context = NULL;
@@ -536,11 +535,6 @@ void dwarf_module_close(DwarfModule *m)
 {
     if (!m)
         return;
-    for (int j = 0; j < m->units.count; j++) {
-        Unit *u = &m->units.items[j];
-        if (u->lines)
-            dwarf_srclines_dealloc_b(u->line_context);
-    }
     pe_dwarf_close(m->dbg);
     Arena a = m->arena;   // m lives in it
     arena_release(&a);
