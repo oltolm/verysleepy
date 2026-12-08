@@ -79,6 +79,7 @@ Each phase ends with a working build; the wx GUI keeps shipping until phase 6.
 6. **Switch over.** Parity check against the wx GUI (checklist from its menus and views),
    accessibility pass (Narrator/Inspect on every view), dark/light, DPI. Then delete
    `src/wxProfilerGUI`, drop wx from CMake and the MSYS2 dependency; retire the local wx patches.
+   Done 2026-12-07: the new GUI is sleepy.exe/sleepy.com; `proto/PARITY.md` records what differs.
 7. **Later: core to C with arenas** (idea 1), behind the same C API so the GUI doesn't change.
 8. **Later: symbol DLL without drmingw** (idea 4). Vendor mgwhelp, dwarfstack and libdwarf into
    `thirdparty/` and drop the drmingw submodule. Cut them to what the dbghelp functions

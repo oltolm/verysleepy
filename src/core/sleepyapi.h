@@ -171,7 +171,7 @@ SleepyErr sleepy_picker_load_symbols(SleepyPicker *picker);
 
 // Samples where each of these threads of the selected process is: the function at its
 // instruction pointer, moved out of OS modules to their caller and then to the outermost OS
-// function, as the wx GUI shows it. The next sleepy_picker_threads has it in location; the
+// function, for the picker's Location column. The next sleepy_picker_threads has it in location; the
 // threads not given have "-". Needs sleepy_picker_load_symbols; suspends each thread for a
 // moment. Blocks; the picker's other calls are safe from another thread meanwhile.
 SleepyErr sleepy_picker_locate(SleepyPicker *picker, const unsigned *tids, int count);
