@@ -853,21 +853,6 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         }
                 }
 
-                // `T v = { .f = x }`: a store into each field it names, held
-                // where no mark can say.
-                if (suggestions) {
-                        const Expr *r = strip(v->getInit());
-
-                        if (const auto *c = dyn_cast<CompoundLiteralExpr>(r)) {
-                                r = c->getInitializer();
-                        }
-
-                        if (const auto *list = dyn_cast<InitListExpr>(r)) {
-                                initialized(list, v->getName().str(), nullptr,
-                                            "", nullptr);
-                        }
-                }
-
                 std::string r = valueRegion(v->getInit());
                 std::string said = declaredRegion(v);
 
@@ -907,6 +892,23 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         }
                 }
 
+                // `T v = { .f = x }`: a store into each field it names, kept
+                // in v until it is copied somewhere. `T w = v`: v's, kept in w.
+                {
+                        const Expr *r = strip(v->getInit());
+
+                        if (const auto *c = dyn_cast<CompoundLiteralExpr>(r)) {
+                                r = c->getInitializer();
+                        }
+
+                        if (const auto *list = dyn_cast<InitListExpr>(r)) {
+                                initialized(list, ownKey(v), nullptr, "", nullptr,
+                                            v);
+                        } else if (const VarDecl *from = localStruct(r)) {
+                                copyInto(from, v, ownKey(v));
+                        }
+                }
+
                 // A struct made with an arena in it, or by a call given one,
                 // carries the arena.
                 if (const auto *init =
@@ -937,7 +939,9 @@ class Walk : public RecursiveASTVisitor<Walk> {
                 const Expr *lhs = strip(b->getLHS());
                 std::string src = valueRegion(b->getRHS());
 
-                // `*p = (T){ .f = x }`: a store into each field it names.
+                // A whole struct assigned: `*p = (T){ .f = x }` stores into
+                // each field it names, `*p = v` what was stored in local v.
+                // Into a local struct, by `.` only, they wait there.
                 {
                         const Expr *r = strip(b->getRHS());
 
@@ -945,7 +949,24 @@ class Walk : public RecursiveASTVisitor<Walk> {
                                 r = c->getInitializer();
                         }
 
-                        if (const auto *list = dyn_cast<InitListExpr>(r)) {
+                        const auto *list = dyn_cast<InitListExpr>(r);
+                        const VarDecl *from = localStruct(r);
+                        std::vector<Pending> was;
+
+                        if (from && pending.count(from)) {
+                                was = pending[from];
+                        }
+
+                        // All of a local struct: what it held before goes.
+                        if (const VarDecl *whole = localStruct(lhs)) {
+                                pending.erase(whole);
+                        }
+
+                        if (from) {
+                                pending[from] = was;
+                        }
+
+                        if (list || (from && !was.empty())) {
                                 const Expr *base = lhs;
                                 std::string holder;
                                 const auto *u = dyn_cast<UnaryOperator>(lhs);
@@ -960,16 +981,24 @@ class Walk : public RecursiveASTVisitor<Walk> {
                                         holder = holderRegion(m);
                                 }
 
-                                // A struct in a local goes unchecked, as at
-                                // `v.f = x` below.
-                                const DeclRefExpr *at = baseOf(lhs);
-                                const auto *v = at ? dyn_cast<VarDecl>(at->getDecl())
-                                                   : nullptr;
-                                bool local = v && v->hasLocalStorage() &&
-                                             !v->getType()->isPointerType();
+                                const Expr *e = lhs;
 
-                                initialized(list, objectKey(lhs), base, holder,
-                                            local ? nullptr : lhs);
+                                while (isa<MemberExpr>(e) &&
+                                       !cast<MemberExpr>(e)->isArrow()) {
+                                        e = strip(cast<MemberExpr>(e)->getBase());
+                                }
+
+                                const VarDecl *into = localStruct(e);
+
+                                if (list) {
+                                        initialized(list, objectKey(lhs), base,
+                                                    holder, into ? nullptr : lhs,
+                                                    into);
+                                } else if (into) {
+                                        copyInto(from, into, objectKey(lhs));
+                                } else {
+                                        copyOut(from, objectKey(lhs), base, holder);
+                                }
                         }
                 }
 
@@ -1056,7 +1085,10 @@ class Walk : public RecursiveASTVisitor<Walk> {
                             isPointerish(f->getType()) &&
                             !isArenaValue(f->getType())) {
                                 suggest(f, objectKey(m->getBase()),
-                                        holderRegion(m), b->getRHS(),
+                                        holderRegion(m),
+                                        isArena(f->getType())
+                                                ? arenaRegion(b->getRHS())
+                                                : valueRegion(b->getRHS()),
                                         b->getOperatorLoc());
                         }
 
@@ -1079,6 +1111,23 @@ class Walk : public RecursiveASTVisitor<Walk> {
                                     !v->getType()->isPointerType()) {
                                         if (!src.empty() && src == "scope") {
                                                 locals[v] = src;
+                                        }
+
+                                        // Within it, by `.` only: checked where
+                                        // it is copied to.
+                                        const Expr *e = lhs;
+
+                                        while (isa<MemberExpr>(e) &&
+                                               !cast<MemberExpr>(e)->isArrow()) {
+                                                e = strip(cast<MemberExpr>(e)
+                                                                  ->getBase());
+                                        }
+
+                                        if (f && e == base &&
+                                            markOf(f).kind != Mark::Region) {
+                                                pend(v, f, objectKey(m->getBase()),
+                                                     b->getRHS(),
+                                                     b->getOperatorLoc());
                                         }
 
                                         return true;
@@ -1340,6 +1389,21 @@ class Walk : public RecursiveASTVisitor<Walk> {
                         return true;
                 }
 
+                // A struct returned whole: what its literal gives, or what was
+                // stored in local v, goes to the caller's.
+                const Expr *whole = strip(r->getRetValue());
+
+                if (const auto *c = dyn_cast<CompoundLiteralExpr>(whole)) {
+                        whole = c->getInitializer();
+                }
+
+                if (const auto *list = dyn_cast<InitListExpr>(whole)) {
+                        initialized(list, "return", nullptr, "", r->getRetValue(),
+                                    nullptr);
+                } else if (const VarDecl *from = localStruct(whole)) {
+                        copyOut(from, "return", nullptr, "");
+                }
+
                 std::string got = valueRegion(r->getRetValue());
                 std::string said = instantiatedReturnRegion(fn, nullptr);
 
@@ -1378,6 +1442,138 @@ class Walk : public RecursiveASTVisitor<Walk> {
         std::map<const VarDecl *, std::set<std::string>> carried;
         // The region each unmarked handle was last given, by object path.
         std::map<std::string, std::string> handles;
+
+        // A store into a field of a local struct, by its path below the
+        // struct (`.a` for `v.a.f`): checked where the struct is copied to.
+        struct Pending {
+                const FieldDecl *field;
+                std::string path;
+                std::string src; // as the check takes it
+                std::string suggested; // as suggest takes it
+                SourceLocation at;
+        };
+
+        std::map<const VarDecl *, std::vector<Pending>> pending;
+
+        /// A local's object path, as objectKey has it.
+        std::string ownKey(const VarDecl *v)
+        {
+                auto alias = aliases.find(v);
+
+                return alias != aliases.end() ? alias->second : v->getName().str();
+        }
+
+        /// A local struct held by value, if `e` names one.
+        static const VarDecl *localStruct(const Expr *e)
+        {
+                const auto *d = dyn_cast<DeclRefExpr>(strip(e));
+                const auto *v = d ? dyn_cast<VarDecl>(d->getDecl()) : nullptr;
+
+                return v && v->hasLocalStorage() && v->getType()->isRecordType()
+                               ? v
+                               : nullptr;
+        }
+
+        void pend(const VarDecl *v, const FieldDecl *f, const std::string &key,
+                  const Expr *rhs, SourceLocation at)
+        {
+                std::string own = ownKey(v);
+
+                if (key.rfind(own, 0) != 0) {
+                        return;
+                }
+
+                pending[v].push_back({f, key.substr(own.size()), valueRegion(rhs),
+                                      isArena(f->getType()) ? arenaRegion(rhs)
+                                                            : valueRegion(rhs),
+                                      at});
+        }
+
+        /// A region named for the object at `from`, `owned:v.arena`, named
+        /// for where it was copied to.
+        static std::string moved(const std::string &r, const std::string &from,
+                                 const std::string &to)
+        {
+                if (r.rfind("either:", 0) == 0) {
+                        std::string out;
+
+                        for (const std::string &one : alternatives(r)) {
+                                std::string m = moved(one, from, to);
+
+                                out = out.empty() ? m : joined(out, m);
+                        }
+
+                        return out;
+                }
+
+                for (const char *prefix : {"owned:", "named:"}) {
+                        std::string was = prefix + from + ".";
+
+                        if (r.rfind(was, 0) == 0) {
+                                return prefix + to + "." + r.substr(was.size());
+                        }
+                }
+
+                return r;
+        }
+
+        /// Local struct `from` copied into local struct `to`, at `key`
+        /// within it: what waits in `from` waits there too.
+        void copyInto(const VarDecl *from, const VarDecl *to,
+                      const std::string &key)
+        {
+                auto it = pending.find(from);
+
+                if (it == pending.end()) {
+                        return;
+                }
+
+                std::vector<Pending> copies = it->second;
+                std::string own = ownKey(from);
+                std::string inside = key.substr(std::min(ownKey(to).size(), key.size()));
+
+                for (Pending p : copies) {
+                        p.path = inside + p.path;
+                        p.src = moved(p.src, own, key);
+                        p.suggested = moved(p.suggested, own, key);
+                        pending[to].push_back(p);
+                }
+        }
+
+        /// Local struct `from` copied to the object at `to`, reached through
+        /// `base`, held in `holder`: each store that waits in it, there.
+        void copyOut(const VarDecl *from, const std::string &to,
+                     const Expr *base, const std::string &holder)
+        {
+                auto it = pending.find(from);
+
+                if (it == pending.end()) {
+                        return;
+                }
+
+                std::string own = ownKey(from);
+
+                for (const Pending &p : it->second) {
+                        const FieldDecl *f = p.field;
+                        std::string key = to + p.path;
+
+                        if (suggestions && !annotated(f) &&
+                            isPointerish(f->getType()) &&
+                            !isArenaValue(f->getType())) {
+                                suggest(f, key, holder,
+                                        moved(p.suggested, own, to), p.at);
+                        }
+
+                        std::string src = moved(p.src, own, to);
+
+                        if (!src.empty() && markOf(f).kind != Mark::Region) {
+                                stored(p.at, f, key,
+                                       fieldRegion(f, key,
+                                                   p.path.empty() ? base : nullptr),
+                                       src);
+                        }
+                }
+        }
 
         static std::map<const VarDecl *, std::string> joinedLocals(
                 const std::map<const VarDecl *, std::string> &a,
@@ -2107,11 +2303,11 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
         /// What an initializer gives the fields of the object at `key`: a
         /// store into each. `base` reaches the object, `holder` is where it
-        /// is held, `lhs` is what it is assigned to; none for a local's,
-        /// which goes unchecked.
+        /// is held, `lhs` is what it is assigned to - or, for local struct
+        /// `into`, none: its stores wait there.
         void initialized(const InitListExpr *list, const std::string &key,
                          const Expr *base, const std::string &holder,
-                         const Expr *lhs)
+                         const Expr *lhs, const VarDecl *into)
         {
                 if (!list->isSemanticForm()) {
                         list = list->getSemanticForm();
@@ -2153,13 +2349,47 @@ class Walk : public RecursiveASTVisitor<Walk> {
 
                         if (const auto *sub = dyn_cast<InitListExpr>(inner)) {
                                 initialized(sub, key + "." + f->getName().str(),
-                                            nullptr, holder, lhs);
+                                            nullptr, holder, lhs, into);
                         } else {
                                 if (suggestions && !annotated(f) &&
                                     isPointerish(f->getType()) &&
                                     !isArenaValue(f->getType())) {
-                                        suggest(f, key, holder, e,
+                                        suggest(f, key, holder,
+                                                isArena(f->getType())
+                                                        ? arenaRegion(e)
+                                                        : valueRegion(e),
                                                 e->getBeginLoc());
+                                }
+
+                                // An arena given as the struct's own: from here
+                                // on it is that region, and one held by value
+                                // takes what was pushed on it along.
+                                const VarDecl *given = localOf(e);
+
+                                if (given &&
+                                    (isArena(given->getType()) ||
+                                     isArenaValue(given->getType())) &&
+                                    markOf(f).kind == Mark::Region) {
+                                        std::string to = fieldRegion(f, key, base);
+
+                                        if (isArenaValue(given->getType())) {
+                                                std::string from =
+                                                        "local:" +
+                                                        given->getName().str();
+
+                                                for (auto &l : locals) {
+                                                        if (l.second == from) {
+                                                                l.second = to;
+                                                        }
+                                                }
+                                        }
+
+                                        locals[given] = to;
+                                }
+
+                                if (!lhs && into &&
+                                    markOf(f).kind != Mark::Region) {
+                                        pend(into, f, key, e, e->getBeginLoc());
                                 }
 
                                 if (isArena(f->getType()) &&
@@ -2204,14 +2434,12 @@ class Walk : public RecursiveASTVisitor<Walk> {
         /// What a store into an unmarked field says its mark would be: its
         /// struct's own region, its holder's, the host's - or a region no
         /// mark of its struct names.
+        /// `src` is where the store's value points; for an arena handle,
+        /// the region it names.
         void suggest(const FieldDecl *f, const std::string &key,
-                     const std::string &holder, const Expr *rhs,
+                     const std::string &holder, const std::string &src,
                      SourceLocation at)
         {
-                // An arena handle is the region it names.
-                std::string src = isArena(f->getType()) ? arenaRegion(rhs)
-                                                         : valueRegion(rhs);
-
                 if (src.empty() || src == "null") {
                         return;
                 }

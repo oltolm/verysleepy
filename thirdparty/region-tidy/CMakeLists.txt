@@ -169,6 +169,27 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "context.c:25:[0-9]+: warning: 'kept' is in the context's region, but is given memory in the tick's region"
         FAIL_REGULAR_EXPRESSION "context.c:19:")
 
+    # A store into a local struct, checked where the struct is copied to.
+    set(REGION_TIDY_LOCAL
+        "--config={CheckOptions: [{key: regions.ProjectRoot, value: '${REGION_TIDY_TEST_ROOT}'}]}"
+        "${REGION_TIDY_TEST_ROOT}/local_wrong.c" -- -std=c11)
+
+    add_test(NAME local_checked_when_copied
+        COMMAND region-tidy "--checks=-*,regions" ${REGION_TIDY_LOCAL})
+    set_tests_properties(local_checked_when_copied PROPERTIES
+        PASS_REGULAR_EXPRESSION "local_wrong.c:25:[0-9]+: warning: 'value' is in the region 'to.arena' owns, but is given memory in the region 'from.arena' owns"
+        FAIL_REGULAR_EXPRESSION "local_wrong.c:(35|66):")
+
+    add_test(NAME local_through_local
+        COMMAND region-tidy "--checks=-*,regions" ${REGION_TIDY_LOCAL})
+    set_tests_properties(local_through_local PROPERTIES
+        PASS_REGULAR_EXPRESSION "local_wrong.c:44:[0-9]+: warning: 'value' is in the context's region, but is given memory in the param:tick's region")
+
+    add_test(NAME local_returned
+        COMMAND region-tidy "--checks=-*,regions" ${REGION_TIDY_LOCAL})
+    set_tests_properties(local_returned PROPERTIES
+        PASS_REGULAR_EXPRESSION "local_wrong.c:57:[0-9]+: warning: 'value' is in the context's region, but is given memory in the param:tick's region")
+
     add_test(NAME root_ignores_outside
         COMMAND region-tidy "--checks=-*,regions-unmarked"
                 "--warnings-as-errors=regions*"
