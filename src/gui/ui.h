@@ -127,8 +127,9 @@ typedef struct {
     const UiColumn *columns COUNTED_BY(ncolumns);  // compared by address: keep them in static tables
     bool multi;                                    // several rows can be selected (fixed at creation)
     int rows;
-    // The list keeps the user's selection and scroll. When version (or rows) differs from what was
-    // applied, the layer applies the selection below and scrolls to reveal instead.
+    // The native list selects on the user's input itself, and an owner-data list cannot be stopped
+    // (it sends no LVN_ITEMCHANGING). So it keeps the user's selection and scroll; bump version (or
+    // change rows) to apply the selection below and scroll to reveal instead.
     unsigned version;
     int select;                                    // single: the row to select, -1 for none
     bool (*selected)(void *ctx, int row);          // multi: whether the row is selected
