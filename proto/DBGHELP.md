@@ -102,10 +102,12 @@ decorated `dbghelp.def`) was unused.
    (`DWARFSTRING_SCRATCH`) use it, so neither has frees or destructors on its error paths.
    What libdwarf hands out (DIEs, attributes and their lists, ranges, range-list heads and the
    `dwarf_srcfiles` names) goes to an arena the caller passes; the `Dwarf_Debug`'s arena keeps
-   only what it caches, so lookups do not grow it.
+   only what it caches, so lookups do not grow it; `dwarf_srcfiles` reads its line table header in
+   scratch.
 
-Each stage: golden, ctest (the capture tests resolve DWARF frames, 32-bit targets too), `--auto`
-dark and light, a commit.
+Each stage: golden, ctest (the capture tests resolve DWARF frames, 32-bit targets too), a commit.
+`--auto` dark and light only when a stage touches the GUI or what mgwhelp exports: its checks are
+the GUI's, slow and at times flaky, and catch nothing in libdwarf that ctest misses.
 
 ## Risks
 
