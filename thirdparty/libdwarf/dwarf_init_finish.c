@@ -912,7 +912,6 @@ do_decompress(Dwarf_Debug dbg,
     /* Z_OK */
     section->dss_data = dest;
     section->dss_size = destlen;
-    section->dss_was_alloc= TRUE;
     section->dss_actual_load_type= Dwarf_Alloc_Malloc;
     section->dss_did_decompress = TRUE;
     return DW_DLV_OK;
@@ -1011,7 +1010,6 @@ _dwarf_load_section(Dwarf_Debug dbg,
             zero-size. */
         return res;
     }
-    section->dss_was_alloc = FALSE;
     section->dss_computed_mmap_offset = mmap_offset;
     section->dss_computed_mmap_len = mmap_len;
     section->dss_mmap_realarea = mmap_real_area;
@@ -1036,8 +1034,7 @@ _dwarf_load_section(Dwarf_Debug dbg,
         }
 #if defined(HAVE_ZLIB)
         /*  This handles both malloc and mmap case.
-            Possibly updating dss_was_malloc if required,
-            and setting pref to Dwarf_Alloc_Malloc if
+            Possibly setting pref to Dwarf_Alloc_Malloc if
             required. */
         res = do_decompress(dbg,section,error);
         if (res != DW_DLV_OK) {
@@ -1053,7 +1050,6 @@ _dwarf_load_section(Dwarf_Debug dbg,
 #endif /* defined(HAVE_ZLIB) */
         section->dss_did_decompress = TRUE;
         section->dss_actual_load_type = Dwarf_Alloc_Malloc;
-        section->dss_was_alloc = TRUE;
     }
     if (_dwarf_apply_relocs == 0) {
         return res;

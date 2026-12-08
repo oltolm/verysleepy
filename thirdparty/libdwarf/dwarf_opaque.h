@@ -427,7 +427,6 @@ struct Dwarf_Section_s {
     /*  If this is zdebug, to start  data/size are the
         raw section bytes.
         Initially for all sections
-            dss_was_alloc set FALSE
             dss_requires_decompress set FALSE.
         For zdebug set dss_zdebug_requires_decompress set TRUE
             In that case it is likely ZLIB compressed but
@@ -438,12 +437,10 @@ struct Dwarf_Section_s {
         On translation (ie zlib use and malloc)
         Set dss_data dss_size to point to malloc space and
             malloc size.
-        Set dss_did_decompress FALSE
-        Set dss_was_alloc  TRUE */
+        Set dss_did_decompress FALSE */
     Dwarf_Small    dss_zdebug_requires_decompress;
     Dwarf_Small    dss_did_decompress;
     Dwarf_Small    dss_shf_compressed; /* section SHF_COMPRESS */
-    Dwarf_Small    dss_was_alloc;
 
     /* Section compression starts with ZLIB chars*/
     Dwarf_Small dss_ZLIB_compressed;
