@@ -191,6 +191,12 @@ void profile_autotest(void)
     HWND launch = wait_pane_dialog(L"Launch an EXE", 5000);
     check(launch != NULL, "the launch dialog opens");
     check(!IsWindowEnabled(dlg), "it is modal over the picker");
+    check(click(pane_of_dialog(launch), L"Cancel"), "the dialog's Cancel is there");
+    check(wait_pane_dialog(L"" APPNAME L" - Profile", 5000) == dlg && !wait_pane_dialog(L"Launch an EXE", 500) &&
+          IsWindowEnabled(dlg), "Cancel closes the launch dialog, and it stays closed");
+    check(click(pane_of_dialog(dlg), L"&Launch..."), "Launch is there again");
+    launch = wait_pane_dialog(L"Launch an EXE", 5000);
+    check(launch != NULL, "the launch dialog opens again");
     HWND lpane = pane_of_dialog(launch);
     HWND command = FindWindowExW(lpane, NULL, WC_EDITW, NULL);
     sync_ui();

@@ -63,7 +63,7 @@ void ui_acc_name(HWND h, Str name);
 UiId ui_id(Str name);
 
 void ui_begin(UiPane *p);
-// Lays out and shows the frame.
+// Lays out and shows the frame; its event is spent.
 void ui_end(UiPane *p);
 // Waits for the pane's next input, a ui_redraw, or a message matching extra (at most 16). NULL:
 // the pane's own (the next frame reads it); otherwise the extra message, which the caller may

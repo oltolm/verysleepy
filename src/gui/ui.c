@@ -569,6 +569,7 @@ void ui_begin(UiPane *p)
 void ui_end(UiPane *p)
 {
     p->in_frame = false;
+    p->event = (Event){ 0 };   // read by this frame only, even if the next comes without ui_next
     place(p);
     p->created = false;
     // As a dialog's: the focused button is drawn as the default, else the pane's default.
@@ -591,7 +592,6 @@ Err ui_next(UiPane *p, Wants extra, Msg **out)
 {
     if (out)
         *out = NULL;
-    p->event = (Event){ 0 };
     if (p->dirty || p->events.count)
         post(p);   // a wake-up that came while the fiber waited elsewhere went to common()
     Want all[1 + MAX_EXTRA] = { { p->hwnd, WM_APP_UI, WM_APP_UI, 0 } };
