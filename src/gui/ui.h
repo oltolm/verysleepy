@@ -128,9 +128,8 @@ typedef struct {
     bool multi;                                    // several rows can be selected (fixed at creation)
     int rows;
     // The native list selects on the user's input itself, and an owner-data list cannot be stopped
-    // (it sends no LVN_ITEMCHANGING). So it keeps the user's selection and scroll; bump version (or
-    // change rows) to apply the selection below and scroll to reveal instead.
-    unsigned version;
+    // (it sends no LVN_ITEMCHANGING). So it keeps the user's selection and scroll, and applies the
+    // selection below and reveal only when it is made, when rows changes, or after ui_list_reselect.
     int select;                                    // single: the row to select, -1 for none
     bool (*selected)(void *ctx, int row);          // multi: whether the row is selected
     int reveal;                                    // the row to scroll to and mark focused, -1 for none
@@ -155,6 +154,8 @@ typedef struct {
 
 UiListEvent ui_list(UiPane *p, UiId id, const UiList *spec);
 bool ui_list_selected(UiPane *p, UiId id, int row);
+// The app moved the selection: the list's next ui_list applies its select (or selected) and reveal.
+void ui_list_reselect(UiPane *p, UiId id);
 
 // A progress bar: permille 0..1000, or -1 for one that moves without a known end.
 void ui_progress(UiPane *p, UiId id, int permille);

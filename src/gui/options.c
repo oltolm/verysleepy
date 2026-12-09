@@ -61,7 +61,7 @@ Err options_dialog(HWND owner)
     buf_printf(&seconds, "%d", minidump ? cur.save_minidump : 0);
     BUF(status, 256);
     int sel = paths.count ? 0 : -1;
-    unsigned version = 0;
+    const UiId id_paths = ui_id(STR(L"paths"));
 
     static const FileDialog pick_dir = { FD_FOLDER, STR_INIT(L"Select a directory"), STR_INIT(L""), STR_INIT(L""),
                                          STR_INIT(L""), STR_INIT(L""), false };
@@ -82,9 +82,9 @@ Err options_dialog(HWND owner)
         ui_label(p, ui_id(STR(L"search label")), STR(L"Symbol search path:"));
         ui_row(p, UI_GROW, UI_PAD);
         ui_enabled(p, !(given & OV_SEARCH_PATH));
-        UiListEvent le = ui_list(p, ui_id(STR(L"paths")), &(UiList){
+        UiListEvent le = ui_list(p, id_paths, &(UiList){
             .name = STR(L"Symbol search path"), .ncolumns = COUNTOF(path_columns), .columns = path_columns,
-            .rows = paths.count, .version = version, .select = sel, .reveal = sel, .sort_col = -1,
+            .rows = paths.count, .select = sel, .reveal = sel, .sort_col = -1,
             .cell = path_cell, .ctx = &paths });
         if (le.selected >= 0)
             sel = le.selected;
@@ -178,7 +178,7 @@ Err options_dialog(HWND owner)
             Str copy;
             if (fe == OK && add && str_copy(&arena, path_str(&path), &copy) == OK && array_push(&paths, copy) == OK) {
                 sel = paths.count - 1;
-                version++;
+                ui_list_reselect(p, id_paths);
             } else if (fe == OK && pick_cache) {
                 buf_clear(&cache);
                 buf_put(&cache, path_str(&path));
@@ -190,7 +190,7 @@ Err options_dialog(HWND owner)
         if (remove && sel >= 0 && sel < paths.count) {
             array_remove(&paths, sel);
             sel = sel < paths.count ? sel : paths.count - 1;
-            version++;
+            ui_list_reselect(p, id_paths);
             ui_redraw(p);
         }
         if ((up && sel > 0) || (down && sel >= 0 && sel < paths.count - 1)) {
@@ -199,7 +199,7 @@ Err options_dialog(HWND owner)
             paths.items[sel] = paths.items[other];
             paths.items[other] = t;
             sel = other;
-            version++;
+            ui_list_reselect(p, id_paths);
             ui_redraw(p);
         }
 

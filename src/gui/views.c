@@ -78,15 +78,14 @@ typedef struct {
     int kept;                                   // its column widths and order: g_settings.columns[kept]
     int sort_col;                               // -1: unsorted
     bool asc;
-    unsigned version;                           // bumped when the rows or the selection below change
-    int select;                                 // the selected row, as the views know it; -1 for none
+    int select;                                // the selected row, as the views know it; -1 for none
     int reveal;                                 // the thread filter: the focused thread's row, once
     bool has_sel;                               // a function list: its selected function, kept over a refresh
     unsigned long long sel_fn;
 } List;
 
 #define LIST(title, cols, fields, pane, kept, sort, asc) \
-    { STR_INIT(title), COUNTOF(cols), cols, fields, pane, kept, sort, asc, 0, -1, -1 }
+    { STR_INIT(title), COUNTOF(cols), cols, fields, pane, kept, sort, asc, -1, -1 }
 
 static List lists[NVIEWS] = {
     [VC_FUNCS] = LIST(L"Functions", ui_funcs, fields_funcs, P_FUNCS, COLS_FUNCTIONS, 1, false),
@@ -294,7 +293,7 @@ static void show_lists(unsigned what)
 {
     for (int v = 0; v < NVIEWS; v++)
         if (what & R(v)) {
-            lists[v].version++;
+            ui_list_reselect(panes[lists[v].pane], ids[v]);
             ui_redraw(panes[lists[v].pane]);
         }
 }
@@ -832,7 +831,7 @@ static void list_frame(UiPane *p, int v, MenuRequest *menu)
 {
     List *l = &lists[v];
     UiList spec = { .name = l->name, .ncolumns = l->ncols, .columns = l->columns, .multi = v == VC_TFILTER,
-                    .rows = row_count(v), .version = l->version, .select = l->select,
+                    .rows = row_count(v), .select = l->select,
                     .selected = v == VC_TFILTER ? thread_selected : NULL, .reveal = l->reveal,
                     .sort_col = l->sort_col, .sort_asc = l->asc, .cell = cell, .style = style, .ctx = l,
                     .column_state = g_settings.columns ? &g_settings.columns[l->kept] : NULL };

@@ -35,8 +35,8 @@ typedef struct {
     int ncolumns;
     const UiColumn *columns COUNTED_BY(ncolumns);
     int rows;
-    unsigned version;
-    int value;                      // progress: the permille applied, -1 marquee
+    bool reselect;                  // ui_list_reselect asked for the selection to be applied
+    int value;                     // progress: the permille applied, -1 marquee
     int sort_col;
     bool sort_asc;
     void (*cell)(void *ctx, int row, int col, Buf *out);
@@ -940,10 +940,10 @@ UiListEvent ui_list(UiPane *p, UiId id, const UiList *s)
         w->sort_col = s->sort_col;
         w->sort_asc = s->sort_asc;
     }
-    if (fresh || w->version != s->version || w->rows != s->rows) {
+    if (fresh || w->reselect || w->rows != s->rows) {
         ListView_SetItemCountEx(h, s->rows, LVSICF_NOSCROLL);
         w->rows = s->rows;
-        w->version = s->version;
+        w->reselect = false;
         if (w->multi) {
             ListView_SetItemState(h, -1, 0, LVIS_SELECTED);
             for (int i = 0; s->selected && i < s->rows; i++)
@@ -984,6 +984,13 @@ bool ui_list_selected(UiPane *p, UiId id, int row)
     Widget *w = find(p, id);
     return w && w->kind == W_LIST && w->hwnd && row >= 0 && row < w->rows &&
            (ListView_GetItemState(w->hwnd, row, LVIS_SELECTED) & LVIS_SELECTED);
+}
+
+void ui_list_reselect(UiPane *p, UiId id)
+{
+    Widget *w = find(p, id);
+    if (w && w->kind == W_LIST)
+        w->reselect = true;   // none yet: the list applies its selection when it is made
 }
 
 void ui_progress(UiPane *p, UiId id, int permille)
