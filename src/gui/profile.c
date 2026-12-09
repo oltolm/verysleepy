@@ -16,7 +16,7 @@ volatile int g_picker_refreshes, g_sessions_done, g_session_state = -1;
 
 enum { REQ_NONE, REQ_ATTACH, REQ_LAUNCH };
 // WORK_LOCATE runs each second behind the user's back: it does not make the picker busy.
-enum { WORK_REFRESH, WORK_DOWNLOAD, WORK_SYMBOLS, WORK_LOCATE };
+enum { WORK_NONE, WORK_REFRESH, WORK_DOWNLOAD, WORK_SYMBOLS, WORK_LOCATE };
 enum { COMMAND_CAP = 4096, SETTLE_MS = 200, UPDATE_MS = 1000, LOCATE_MAX = 100 };
 
 // What the picker or the command line asks for; the texts and threads are in the caller's arena.
@@ -32,14 +32,24 @@ typedef struct {
     Str command, cwd;                   // launch
 } Request;
 
-// The picker's worker: one at a time.
 typedef struct {
     int kind;
-    unsigned gen;               // its WM_APP_WORK_DONE's wp; an older one's is stale
-    SleepyPicker *picker;
     unsigned pid;               // download
     int ntids;                  // locate: as wx, the first rows shown
     unsigned tids[LOCATE_MAX];
+} Job;
+
+// The picker's worker, one job at a time. Who owns what:
+// - job: handed to the worker when it starts; only read while it runs.
+// - next: the dialog's command, a job asked for while one runs, started when that one is done
+//   (the last asked counts); kind WORK_NONE: none.
+// - message, done, total: the worker's; the dialog reads them under lock when its
+//   WM_APP_WORK_PROGRESS comes, and clears posted, which lets the worker post again.
+// - err, error: the worker's until WM_APP_WORK_DONE, the dialog's once it has joined the thread.
+typedef struct {
+    Job job;
+    Job next;
+    SleepyPicker *picker;
     HWND to;
     SleepyErr err;
     Buf error;                  // sleepy_last_error() of the worker's thread
@@ -257,24 +267,25 @@ static bool work_progress(void *ctx, SleepyStr message, int done, int total)
 static DWORD WINAPI work_thread(void *arg)
 {
     Work *w = arg;
-    if (w->kind == WORK_REFRESH) {
+    const Job *job = &w->job;
+    if (job->kind == WORK_REFRESH) {
         w->err = sleepy_picker_refresh(w->picker);
         if (w->err == SLEEPY_OK) {
             Sleep(SETTLE_MS);   // CPU figures need time since the baseline
             w->err = sleepy_picker_update(w->picker);
         }
-    } else if (w->kind == WORK_DOWNLOAD) {
-        w->err = sleepy_download_symbols(w->pid, work_progress, w);
+    } else if (job->kind == WORK_DOWNLOAD) {
+        w->err = sleepy_download_symbols(job->pid, work_progress, w);
         if (w->err == SLEEPY_OK)
             w->err = sleepy_picker_load_symbols(w->picker);   // as wx: the new symbols for the locations
-    } else if (w->kind == WORK_SYMBOLS) {
+    } else if (job->kind == WORK_SYMBOLS) {
         w->err = sleepy_picker_load_symbols(w->picker);
     } else {
-        w->err = sleepy_picker_locate(w->picker, w->tids, w->ntids);
+        w->err = sleepy_picker_locate(w->picker, job->tids, job->ntids);
     }
     if (w->err != SLEEPY_OK)
         buf_put(&w->error, sleepy_last_error());
-    PostMessageW(w->to, WM_APP_WORK_DONE, (WPARAM)w->gen, 0);
+    PostMessageW(w->to, WM_APP_WORK_DONE, 0, 0);
     return 0;
 }
 
@@ -367,16 +378,15 @@ static bool launch_dialog(HWND owner, Arena *arena, Request *rq, Err *err)
 
 // ---- Picker --------------------------------------------------------------------------------
 
-// A locate still running is waited for: it is short, and the worker is one at a time.
-static Err start_work(Work *w, HANDLE *thread, int kind)
+// Starts job now, or as next when the running one is done.
+static Err start_work(Work *w, HANDLE *thread, const Job *job)
 {
     if (*thread) {
-        WaitForSingleObject(*thread, INFINITE);
-        CloseHandle(*thread);
-        *thread = NULL;
+        w->next = *job;
+        return OK;
     }
-    w->gen++;
-    w->kind = kind;
+    w->job = *job;
+    w->next.kind = WORK_NONE;
     w->err = SLEEPY_OK;
     w->posted = 0;
     w->done = w->total = 0;
@@ -448,11 +458,11 @@ static Err picker(Arena *arena, Request *rq)
             permille = -1;
             buf_clear(&status);
             buf_put(&status, STR(L"Reading the processes..."));
-            e = start_work(&work, &thread, WORK_REFRESH);
+            e = start_work(&work, &thread, &(Job){ .kind = WORK_REFRESH });
             if (e != OK)
                 return e;
         }
-        bool busy = thread != NULL && work.kind != WORK_LOCATE, can_profile = !busy && pk.pid && pk.torder.count && !g_job_active;
+        bool busy = (thread != NULL && work.job.kind != WORK_LOCATE) || work.next.kind != WORK_NONE, can_profile = !busy && pk.pid && pk.torder.count && !g_job_active;
         ui_begin(p);
         ui_row(p, UI_FIT, UI_PAD);
         ui_width(p, UI_PCT(60));
@@ -521,7 +531,7 @@ static Err picker(Arena *arena, Request *rq)
                 buf_clear(&status);
                 buf_put(&status, STR(L"Loading symbols..."));
                 permille = -1;
-                if (start_work(&work, &thread, WORK_SYMBOLS) != OK)
+                if (start_work(&work, &thread, &(Job){ .kind = WORK_SYMBOLS }) != OK)
                     log_line(STR(L"could not start the worker thread"));
             }
             ui_redraw(p);
@@ -543,10 +553,10 @@ static Err picker(Arena *arena, Request *rq)
                 log_line(sleepy_last_error());
             load_threads(&pk, true);   // as wx: sorted again each second
             if (!thread && pk.pid && pk.torder.count) {   // the first rows' locations, as wx's
-                work.ntids = 0;
-                for (int r = 0; r < pk.torder.count && work.ntids < LOCATE_MAX; r++)
-                    work.tids[work.ntids++] = pk.threads.items[pk.torder.items[r]].tid;
-                if (start_work(&work, &thread, WORK_LOCATE) != OK)
+                Job job = { .kind = WORK_LOCATE };
+                for (int r = 0; r < pk.torder.count && job.ntids < LOCATE_MAX; r++)
+                    job.tids[job.ntids++] = pk.threads.items[pk.torder.items[r]].tid;
+                if (start_work(&work, &thread, &job) != OK)
                     log_line(STR(L"could not start the worker thread"));
             }
             ui_redraw(p);
@@ -558,11 +568,10 @@ static Err picker(Arena *arena, Request *rq)
             continue;
         }
         if (download && !busy && pk.pid) {
-            work.pid = pk.pid;
             buf_clear(&status);
             buf_put(&status, STR(L"Downloading symbols..."));
             permille = -1;
-            if (start_work(&work, &thread, WORK_DOWNLOAD) != OK)
+            if (start_work(&work, &thread, &(Job){ .kind = WORK_DOWNLOAD, .pid = pk.pid }) != OK)
                 log_line(STR(L"could not start the worker thread"));
             ui_redraw(p);
         }
@@ -589,27 +598,28 @@ static Err picker(Arena *arena, Request *rq)
             continue;
         }
         if (m && m->msg == WM_APP_WORK_DONE) {
-            if (m->wp != work.gen || !thread)
-                continue;   // a locate start_work waited for
             WaitForSingleObject(thread, INFINITE);
             CloseHandle(thread);
             thread = NULL;
-            if (work.kind == WORK_LOCATE) {
+            if (work.job.kind == WORK_LOCATE) {
                 if (work.err != SLEEPY_OK)
                     log_line(buf_str(&work.error));
-                load_threads(&pk, true);
+                if (work.next.kind == WORK_NONE)
+                    load_threads(&pk, true);
+                else if (start_work(&work, &thread, &work.next) != OK)   // it supersedes the locate's rows
+                    log_line(STR(L"could not start the worker thread"));
                 continue;
             }
             buf_clear(&status);
             if (work.err != SLEEPY_OK) {
                 buf_put(&status, buf_str(&work.error));
                 log_line(buf_str(&work.error));
-            } else if (work.kind == WORK_DOWNLOAD) {
+            } else if (work.job.kind == WORK_DOWNLOAD) {
                 buf_put(&status, STR(L"Symbols downloaded."));
             }
-            if (work.kind == WORK_DOWNLOAD)
+            if (work.job.kind == WORK_DOWNLOAD)
                 load_threads(&pk, true);   // as wx: the thread list again after a download
-            if (work.kind == WORK_REFRESH) {
+            if (work.job.kind == WORK_REFRESH) {
                 // The lists were empty while it ran; the picker kept the selection if the process is still there.
                 pk.procs = (SleepyProcesses){ 0 };
                 if (work.err == SLEEPY_OK && sleepy_picker_processes(sp, &pk.procs) != SLEEPY_OK)
@@ -623,7 +633,7 @@ static Err picker(Arena *arena, Request *rq)
                 select_process(&pk, pid);
                 if (pk.pid) {
                     buf_put(&status, STR(L"Loading symbols..."));
-                    if (start_work(&work, &thread, WORK_SYMBOLS) != OK)
+                    if (start_work(&work, &thread, &(Job){ .kind = WORK_SYMBOLS }) != OK)
                         log_line(STR(L"could not start the worker thread"));
                 }
                 ui_timer_start(p, id_update, UPDATE_MS);
