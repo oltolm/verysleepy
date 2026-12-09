@@ -1,5 +1,6 @@
-// The Log page. The core logs from any thread: its lines wait in a locked queue whose text lives
-// in an arena; the UI thread is woken once per batch, appends them, and resets the arena.
+// The Log page. The core logs from any thread: it copies each line into the filling batch, and the
+// first line of a batch wakes the UI thread. The UI thread takes that batch, leaving the other one
+// filling, appends its lines and empties it. The lock is held only to copy a line in and to swap.
 #include "logview.h"
 #include "cmdline.h"
 #include "views.h"
@@ -8,11 +9,16 @@ enum { QUEUE_ARENA = 4 << 20, SCRATCH_ARENA = 1 << 20 };
 
 typedef struct { int level; Str text; } Entry;
 
-static struct {
-    CRITICAL_SECTION lock;
-    Arena arena;                // the entries' text; reset when the queue is drained
+typedef struct {
+    Arena arena;                // the entries' text
     DEQUE(Entry) queue;         // in arena
-    int dropped;                // lines that did not fit since the last drain
+    int dropped;                // lines that did not fit
+} Batch;
+
+static struct {
+    CRITICAL_SECTION lock;      // filling, and the filling batch
+    Batch batches[2];
+    int filling;
     Arena scratch;              // UI thread: the line being appended
     bool mid_line;              // UI thread: the page ends in a core fragment without its newline
 } lg;
@@ -20,10 +26,13 @@ static struct {
 Err logview_init(void)
 {
     InitializeCriticalSection(&lg.lock);
-    Err e = arena_init(&lg.arena, QUEUE_ARENA);
+    Err e = arena_init(&lg.batches[0].arena, QUEUE_ARENA);
+    if (e == OK)
+        e = arena_init(&lg.batches[1].arena, QUEUE_ARENA);
     if (e == OK)
         e = arena_init(&lg.scratch, SCRATCH_ARENA);
-    deque_init(&lg.queue, &lg.arena, 0);
+    deque_init(&lg.batches[0].queue, &lg.batches[0].arena, 0);
+    deque_init(&lg.batches[1].queue, &lg.batches[1].arena, 0);
     return e;
 }
 
@@ -55,12 +64,11 @@ void log_from_core(void *ctx, int level, SleepyStr message)
     (void)ctx;
     CRITICAL_SECTION *held DEFER(defer_leave) = &lg.lock;
     EnterCriticalSection(held);
+    Batch *b = &lg.batches[lg.filling];
     Entry entry = { level, { 0, L"" } };
-    if (str_copy(&lg.arena, message, &entry.text) != OK || deque_push_back(&lg.queue, entry) != OK) {
-        lg.dropped++;
-        return;
-    }
-    if (lg.queue.count == 1 && g_main)   // the first of a batch wakes the UI thread
+    if (str_copy(&b->arena, message, &entry.text) != OK || deque_push_back(&b->queue, entry) != OK)
+        b->dropped++;
+    if (b->queue.count + b->dropped == 1 && g_main)   // the first of a batch wakes the UI thread
         PostMessageW(g_main, WM_APP_LOG, 0, 0);
 }
 
@@ -69,10 +77,12 @@ int logview_common(Msg *m)
     if (m->msg != WM_APP_LOG)
         return 0;
     static const Str prefix[] = { STR_INIT(L"error: "), STR_INIT(L"warning: "), STR_INIT(L"") };
-    CRITICAL_SECTION *held DEFER(defer_leave) = &lg.lock;
-    EnterCriticalSection(held);
-    while (lg.queue.count) {
-        Entry entry = deque_pop_front(&lg.queue);
+    EnterCriticalSection(&lg.lock);
+    Batch *b = &lg.batches[lg.filling];
+    lg.filling ^= 1;
+    LeaveCriticalSection(&lg.lock);
+    while (b->queue.count) {
+        Entry entry = deque_pop_front(&b->queue);
         ARENA_SCOPE(scope, &lg.scratch);
         Buf line;
         if (buf_in_arena(&lg.scratch, entry.text.len + 16, &line) != OK)
@@ -118,14 +128,14 @@ int logview_common(Msg *m)
             out_line(text);   // as wx: one line per message on the console
         }
     }
-    if (lg.dropped) {
+    if (b->dropped) {
         BUF(line, 64);
-        buf_printf(&line, "%d log lines were dropped", lg.dropped);
+        buf_printf(&line, "%d log lines were dropped", b->dropped);
         log_line(buf_str(&line));
-        lg.dropped = 0;
+        b->dropped = 0;
     }
-    deque_init(&lg.queue, &lg.arena, 0);
-    arena_reset(&lg.arena, 0);
+    deque_init(&b->queue, &b->arena, 0);
+    arena_reset(&b->arena, 0);
     ui_reply(m, 0);
     return 1;
 }
