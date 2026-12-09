@@ -1,4 +1,5 @@
 // The file commands: dialogs, worker thread, progress and results.
+#include <stdatomic.h>
 #include "open.h"
 #include "menu.h"
 #include "statusbar.h"
@@ -42,7 +43,7 @@ typedef struct {
     int back, front;
     volatile LONG middle;
     Buf stage;
-    volatile LONG cancel;
+    atomic_bool cancel;
 } Job;
 
 static inline void defer_job(Job *j) { arena_release(&j->arena); }
@@ -91,7 +92,7 @@ static bool job_progress(void *ctx, SleepyStr message, int done, int total)
     j->back = was & 3;
     if (!(was & REPORT_FRESH))
         PostMessageW(g_main, WM_APP_JOB_PROGRESS, 0, (LPARAM)j);
-    return !j->cancel;
+    return !atomic_load(&j->cancel);
 }
 
 static DWORD WINAPI job_thread(void *p)
@@ -260,7 +261,7 @@ Err open_fiber(void *arg)
             Msg *w = ui_wait(WANTS(job_wants));
             if (!w) {
                 // Cancelled: the worker stops at its next progress report; a capture it opened is dropped.
-                InterlockedExchange(&job.cancel, 1);
+                atomic_store(&job.cancel, true);
                 WaitForSingleObject(thread, INFINITE);
                 g_job_active = 0;
                 if (job.err == SLEEPY_OK && (kind == JOB_OPEN || kind == JOB_SESSION) && job.result)
@@ -269,16 +270,16 @@ Err open_fiber(void *arg)
             }
             if (w->msg == WM_CLOSE) {
                 closing = true;
-                InterlockedExchange(&job.cancel, 1);
+                atomic_store(&job.cancel, true);
             } else if (w->msg == WM_APP_JOB_CANCEL) {
-                InterlockedExchange(&job.cancel, 1);
+                atomic_store(&job.cancel, true);
             } else if (w->msg == WM_APP_JOB_PROGRESS) {
                 job.front = InterlockedExchange(&job.middle, job.front) & 3;
                 const Report *r = &job.reports[job.front];
                 int done = r->done, total = r->total;
                 buf_clear(&text);
                 buf_printf(&text, "%.*ls %.*ls: %.*ls  %s", STR_ARG(verbs[kind]), STR_ARG(name),
-                           STR_ARG(buf_str(&r->message)), job.cancel ? "(cancelling)" : "(Esc cancels)");
+                           STR_ARG(buf_str(&r->message)), atomic_load(&job.cancel) ? "(cancelling)" : "(Esc cancels)");
                 status_set(buf_str(&text));
                 if (total > 0) {
                     BUF(detail, 32);
