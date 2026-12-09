@@ -27,6 +27,7 @@ typedef struct Sampler Sampler;
 
 // Starts sampling on a thread of its own. symbols (the process's) must outlive the sampler.
 SleepyErr sampler_start(const SamplerOptions *o, Symbols *symbols, Sampler **out);
+// The latest status the sampling thread published. Call it from one thread.
 void sampler_status(Sampler *s, SamplerStatus *out);
 // true once the thread has ended.
 bool sampler_wait(Sampler *s, unsigned ms);
@@ -35,7 +36,8 @@ void sampler_pause(Sampler *s, bool paused);
 void sampler_stop(Sampler *s);
 // Ends sampling or writing, without a capture.
 void sampler_cancel(Sampler *s);
-// The capture, once done; the file is the caller's to delete.
+// The capture, once the thread has ended (sampler_wait) and it is done; the file is the
+// caller's to delete.
 SleepyStr sampler_result(Sampler *s);
 // Cancels, waits for the thread and frees; deletes the file unless done.
 void sampler_free(Sampler *s);

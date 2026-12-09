@@ -247,7 +247,8 @@ typedef struct SleepyStatus {
 	SleepyStr text;           // what it is doing, or the failure; may be empty
 } SleepyStatus;
 
-// A snapshot, never blocks. text stays valid until the next call on this session.
+// The latest snapshot the worker published; never blocks. Call it from one thread. text stays
+// valid until the next call on this session.
 void sleepy_session_status(SleepySession *session, SleepyStatus *out);
 
 void sleepy_session_pause(SleepySession *session, bool paused);

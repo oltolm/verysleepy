@@ -64,24 +64,34 @@ struct Sampler {
 
     atomic_bool paused, stop, cancel;
 
-    SRWLOCK lock;                    // the status
-    int samples, threads_running;
-    double elapsed;
-    bool done, failed;
-    Str stage;
+    // The status: now is the sampling thread's, and publish hands a copy of it to sampler_status.
+    // Each report is the sampling thread's (back), sampler_status's (front) or on its way
+    // (middle). publish fills back and exchanges it for middle; sampler_status exchanges front
+    // for middle when middle is fresh. middle is the only word both touch, and the latest counts.
+    SamplerStatus now;
     int progress_done, progress_total;
+    SamplerStatus reports[3];
+    int back, front;
+    volatile LONG middle;
 };
 
+enum { REPORT_FRESH = 4 };   // with a report's index in middle: sampler_status has not taken it
+
 static void defer_unlock(SRWLOCK **l) { if (*l) ReleaseSRWLockExclusive(*l); }
-static void defer_unlock_shared(SRWLOCK **l) { if (*l) ReleaseSRWLockShared(*l); }
+
+static void publish(Sampler *s)
+{
+    s->now.permille = s->progress_total > 0 ? (int)((long long)s->progress_done * 1000 / s->progress_total) : -1;
+    s->reports[s->back] = s->now;
+    s->back = InterlockedExchange(&s->middle, s->back | REPORT_FRESH) & 3;
+}
 
 static void fail(Sampler *s, Str why)
 {
     if (why.len)
         core_logf(SLEEPY_LOG_ERROR, "%.*ls", STR_ARG(why));
-    SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-    AcquireSRWLockExclusive(held);
-    s->failed = true;
+    s->now.failed = true;
+    publish(s);
 }
 
 // ---- One sample --------------------------------------------------------------------------
@@ -351,11 +361,7 @@ static void take_fresh_threads(Sampler *s)
 
 static void sample_all(Sampler *s, double interval)
 {
-    {
-        SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-        AcquireSRWLockExclusive(held);
-        s->elapsed += interval;
-    }
+    s->now.elapsed_s += interval;
     // In random order: sampling makes the scheduler reschedule, and in a fixed order it
     // would always favour the first thread and starve the rest.
     for (int i = s->targets.count - 1; i > 0; i--) {
@@ -409,10 +415,9 @@ static void sample_all(Sampler *s, double interval)
         *t = array_pop(&s->targets);
     }
 
-    SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-    AcquireSRWLockExclusive(held);
-    s->samples += sampled;
-    s->threads_running = s->targets.count;   // none: the capture is over
+    s->now.samples += sampled;
+    s->now.threads_running = s->targets.count;   // none: the capture is over
+    publish(s);
 }
 
 static void sample_loop(Sampler *s)
@@ -523,21 +528,17 @@ static bool add_entry(mz_zip_archive *zip, const char *name, Text *t)
 
 static void begin_progress(Sampler *s, Str stage, int total)
 {
-    SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-    AcquireSRWLockExclusive(held);
-    s->stage = stage;
+    s->now.stage = stage;
     s->progress_done = 0;
     s->progress_total = total;
+    publish(s);
 }
 
 // false: cancelled.
 static bool update_progress(Sampler *s)
 {
-    {
-        SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-        AcquireSRWLockExclusive(held);
-        s->progress_done++;
-    }
+    s->progress_done++;
+    publish(s);
     return !atomic_load(&s->cancel);
 }
 
@@ -625,20 +626,12 @@ static bool save(Sampler *s)
                                              L"Jul", L"Aug", L"Sep", L"Oct", L"Nov", L"Dec" };
     SYSTEMTIME now;
     GetLocalTime(&now);
-    double elapsed;
-    int samples;
-    {
-        SRWLOCK *held DEFER(defer_unlock_shared) = &s->lock;
-        AcquireSRWLockShared(held);
-        elapsed = s->elapsed;
-        samples = s->samples;
-    }
     text_put(&text, STR(L"Filename: "));
     text_put(&text, s->target_file.len ? path_str(&s->target_file) : STR(L"?"));
-    text_printf(&text, "\r\nDuration: %f\r\n", elapsed);
+    text_printf(&text, "\r\nDuration: %f\r\n", s->now.elapsed_s);
     text_printf(&text, "Date: %ls %ls %02d %02d:%02d:%02d %d\r\n", days[now.wDayOfWeek % 7], months[(now.wMonth + 11) % 12],
                 now.wDay, now.wHour, now.wMinute, now.wSecond, now.wYear);
-    text_printf(&text, "Samples: %d\r\n", samples);
+    text_printf(&text, "Samples: %d\r\n", s->now.samples);
     if (!add_entry(&zip, "Stats.txt", &text)) {
         fail(s, STR(L"Error writing to file"));
         return false;
@@ -787,9 +780,8 @@ static DWORD WINAPI sampler_main(void *p)
         DeleteFileW(path_cstr(&s->minidump));
         s->minidump.len = 0;
     }
-    SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-    AcquireSRWLockExclusive(held);
-    s->done = saved;
+    s->now.done = saved;
+    publish(s);
     return 0;
 }
 
@@ -811,8 +803,9 @@ SleepyErr sampler_start(const SamplerOptions *o, Symbols *symbols, Sampler **out
     s->throttle = o->throttle < 1 ? 1 : o->throttle > 100 ? 100 : o->throttle;
     s->minidump_s = o->minidump_s;
     s->fresh_lock = (SRWLOCK)SRWLOCK_INIT;
-    s->lock = (SRWLOCK)SRWLOCK_INIT;
-    s->stage = STR(L"");
+    s->now.stage = STR(L"");
+    s->middle = 1;
+    s->back = 2;
     array_init(&s->targets, &s->arena);
     table_init(&s->stacks, &s->arena, KEY_STR, sizeof(double));
     table_init(&s->names, &s->arena, KEY_U64, sizeof(Str));
@@ -833,7 +826,8 @@ SleepyErr sampler_start(const SamplerOptions *o, Symbols *symbols, Sampler **out
     if (!s->follow)
         for (int i = 0; i < o->thread_count; i++)
             add_target(s, o->threads[i], true);
-    s->threads_running = o->thread_count;
+    s->now.threads_running = o->thread_count;
+    publish(s);
 
     // The image's path now: a target that runs to completion is gone when the capture is written.
     HANDLE process DEFER(defer_close_handle) =
@@ -865,17 +859,9 @@ SleepyErr sampler_start(const SamplerOptions *o, Symbols *symbols, Sampler **out
 
 void sampler_status(Sampler *s, SamplerStatus *out)
 {
-    SRWLOCK *held DEFER(defer_unlock_shared) = &s->lock;
-    AcquireSRWLockShared(held);
-    *out = (SamplerStatus){
-        .samples = s->samples,
-        .elapsed_s = s->elapsed,
-        .threads_running = s->threads_running,
-        .done = s->done,
-        .failed = s->failed,
-        .stage = s->stage,
-        .permille = s->progress_total > 0 ? (int)((long long)s->progress_done * 1000 / s->progress_total) : -1,
-    };
+    if (s->middle & REPORT_FRESH)   // only this exchange clears it
+        s->front = InterlockedExchange(&s->middle, s->front) & 3;
+    *out = s->reports[s->front];
 }
 
 bool sampler_wait(Sampler *s, unsigned ms)
@@ -901,9 +887,7 @@ void sampler_cancel(Sampler *s)
 
 SleepyStr sampler_result(Sampler *s)
 {
-    SRWLOCK *held DEFER(defer_unlock_shared) = &s->lock;
-    AcquireSRWLockShared(held);
-    return s->done ? path_str(&s->file) : STR(L"");
+    return s->now.done ? path_str(&s->file) : STR(L"");
 }
 
 void sampler_free(Sampler *s)
@@ -921,7 +905,7 @@ void sampler_free(Sampler *s)
         CloseHandle(s->attached);
     if (s->minidump.len)
         DeleteFileW(path_cstr(&s->minidump));
-    if (!s->done && s->file.len)
+    if (!s->now.done && s->file.len)
         DeleteFileW(path_cstr(&s->file));
     if (s->debug_arena.base)
         arena_release(&s->debug_arena);

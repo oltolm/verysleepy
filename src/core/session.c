@@ -10,6 +10,16 @@
 
 typedef ARRAY(unsigned) Tids;
 
+typedef struct {
+    SleepyState state;
+    unsigned pid;
+    int samples, threads_running, permille;
+    double elapsed;
+    Buf text;
+} Report;
+
+enum { REPORT_FRESH = 4 };   // with a report's index in middle: sleepy_session_status has not taken it
+
 struct SleepySession {
     Arena arena;                     // holds this struct
     // Options.
@@ -26,12 +36,15 @@ struct SleepySession {
     HANDLE worker;
     atomic_bool cancel, stop, paused, skip;
 
-    SRWLOCK lock;                    // the status
-    SleepyState state;
-    Buf text;
-    int samples, threads_running, permille;
-    double elapsed;
-    Buf shown;                       // what status hands out
+    // The status: now is the worker's, and publish hands a copy of it to sleepy_session_status.
+    // Each report is the worker's (back), sleepy_session_status's (front) or on its way (middle).
+    // publish fills back and exchanges it for middle; sleepy_session_status exchanges front for
+    // middle when middle is fresh. middle is the only word both touch, and the latest counts.
+    Report now;
+    Report reports[3];
+    int back, front;
+    volatile LONG middle;
+    _Atomic SleepyState outcome;     // the final state, stored before it is published; STARTING before
     Path result;
     bool opened;
 
@@ -42,7 +55,19 @@ struct SleepySession {
     int notified_samples;
 };
 
-static void defer_unlock(SRWLOCK **l) { if (*l) ReleaseSRWLockExclusive(*l); }
+static void publish(SleepySession *s)
+{
+    Report *r = &s->reports[s->back];
+    r->state = s->now.state;
+    r->pid = s->now.pid;
+    r->samples = s->now.samples;
+    r->threads_running = s->now.threads_running;
+    r->permille = s->now.permille;
+    r->elapsed = s->now.elapsed;
+    buf_clear(&r->text);
+    buf_put(&r->text, buf_str(&s->now.text));
+    s->back = InterlockedExchange(&s->middle, s->back | REPORT_FRESH) & 3;
+}
 
 static void changed(SleepySession *s)
 {
@@ -53,14 +78,11 @@ static void changed(SleepySession *s)
 
 static void set_state(SleepySession *s, SleepyState state, Str text)
 {
-    {
-        SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-        AcquireSRWLockExclusive(held);
-        s->state = state;
-        buf_clear(&s->text);
-        buf_put(&s->text, text);
-        s->permille = -1;
-    }
+    s->now.state = state;
+    buf_clear(&s->now.text);
+    buf_put(&s->now.text, text);
+    s->now.permille = -1;
+    publish(s);
     changed(s);
 }
 
@@ -183,11 +205,8 @@ static SleepyErr start_target(SleepySession *s)
         return core_fail_win32(STR(L"CreateProcess"));
     s->process = pi.hProcess;   // terminated when the session ends
     HANDLE thread DEFER(defer_close_handle) = pi.hThread;
-    {
-        SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-        AcquireSRWLockExclusive(held);
-        s->pid = pi.dwProcessId;
-    }
+    s->pid = s->now.pid = pi.dwProcessId;
+    publish(s);
 
     // The target has to outlive the debugging; we only debug it while it starts.
     BOOL wow64 = FALSE;
@@ -270,13 +289,10 @@ static SleepyErr sample(SleepySession *s, SleepyState *final)
     for (;;) {
         bool ended = sampler_wait(s->sampler, 20);
         sampler_status(s->sampler, &st);
-        {
-            SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-            AcquireSRWLockExclusive(held);
-            s->samples = st.samples;
-            s->elapsed = st.elapsed_s;
-            s->threads_running = st.threads_running;
-        }
+        s->now.samples = st.samples;
+        s->now.elapsed = st.elapsed_s;
+        s->now.threads_running = st.threads_running;
+        publish(s);
         if (st.samples != s->notified_samples && GetTickCount64() - s->last_notify >= 250) {
             s->notified_samples = st.samples;
             changed(s);
@@ -302,13 +318,10 @@ static SleepyErr sample(SleepySession *s, SleepyState *final)
         if (st.permille != shown || !str_eq(st.stage, shown_stage)) {
             shown = st.permille;
             shown_stage = st.stage;
-            {
-                SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-                AcquireSRWLockExclusive(held);
-                s->permille = st.permille;
-                buf_clear(&s->text);
-                buf_put(&s->text, st.stage);
-            }
+            s->now.permille = st.permille;
+            buf_clear(&s->now.text);
+            buf_put(&s->now.text, st.stage);
+            publish(s);
             changed(s);
         }
         if (ended || st.done || st.failed)
@@ -351,14 +364,12 @@ static DWORD WINAPI session_main(void *p)
     s->sampler = NULL;
     symbols_free(s->symbols);
     s->symbols = NULL;
-    {
-        SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-        AcquireSRWLockExclusive(held);
-        s->state = final;
-        buf_clear(&s->text);
-        buf_put(&s->text, final == SLEEPY_FAILED ? buf_str(&error) : STR(L""));
-        s->permille = -1;
-    }
+    atomic_store(&s->outcome, final);
+    s->now.state = final;
+    buf_clear(&s->now.text);
+    buf_put(&s->now.text, final == SLEEPY_FAILED ? buf_str(&error) : STR(L""));
+    s->now.permille = -1;
+    publish(s);
     changed(s);
     return 0;
 }
@@ -380,12 +391,16 @@ static SleepyErr new_session(SleepyNotifyFn notify, void *ctx, int delay_s, int 
     s->notify_ctx = ctx;
     s->delay_s = delay_s;
     s->limit_s = limit_s;
-    s->lock = (SRWLOCK)SRWLOCK_INIT;
-    s->state = SLEEPY_STARTING;
-    s->permille = -1;
+    s->now.state = SLEEPY_STARTING;
+    s->now.permille = -1;
+    s->middle = 1;
+    s->back = 2;
+    s->outcome = SLEEPY_STARTING;
     s->notified_samples = -1;
     array_init(&s->tids, &s->arena);
-    if (buf_in_arena(&s->arena, 1024, &s->text) != OK || buf_in_arena(&s->arena, 1024, &s->shown) != OK) {
+    if (buf_in_arena(&s->arena, 1024, &s->now.text) != OK || buf_in_arena(&s->arena, 1024, &s->reports[0].text) != OK ||
+        buf_in_arena(&s->arena, 1024, &s->reports[1].text) != OK ||
+        buf_in_arena(&s->arena, 1024, &s->reports[2].text) != OK) {
         sleepy_session_free(s);
         return core_fail_memory();
     }
@@ -395,6 +410,8 @@ static SleepyErr new_session(SleepyNotifyFn notify, void *ctx, int delay_s, int 
 
 static SleepyErr start_worker(SleepySession *s, SleepySession **out)
 {
+    s->now.pid = s->pid;
+    publish(s);
     s->worker = CreateThread(NULL, 0, session_main, s, 0, NULL);
     if (!s->worker) {
         SleepyErr e = core_fail_win32(STR(L"CreateThread"));
@@ -456,20 +473,19 @@ SleepyErr sleepy_session_attach(const SleepyAttachOptions *options, SleepyNotify
 
 void sleepy_session_status(SleepySession *s, SleepyStatus *out)
 {
-    SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-    AcquireSRWLockExclusive(held);
-    buf_clear(&s->shown);
-    buf_put(&s->shown, buf_str(&s->text));
+    if (s->middle & REPORT_FRESH)   // only this exchange clears it
+        s->front = InterlockedExchange(&s->middle, s->front) & 3;
+    const Report *r = &s->reports[s->front];
     *out = (SleepyStatus){
-        .state = s->state,
-        .pid = s->pid,
-        .samples = s->samples,
-        .elapsed_s = s->elapsed,
-        .threads_running = s->threads_running,
+        .state = r->state,
+        .pid = r->pid,
+        .samples = r->samples,
+        .elapsed_s = r->elapsed,
+        .threads_running = r->threads_running,
         .time_limit_s = s->limit_s,
         .paused = atomic_load(&s->paused),
-        .progress_permille = s->permille,
-        .text = buf_str(&s->shown),
+        .progress_permille = r->permille,
+        .text = buf_str(&r->text),
     };
 }
 
@@ -496,12 +512,8 @@ void sleepy_session_skip_delay(SleepySession *s)
 SleepyErr sleepy_session_open_result(SleepySession *s, bool collapse_os, SleepyProgressFn progress, void *ctx,
                                      SleepyCapture **out)
 {
-    {
-        SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-        AcquireSRWLockExclusive(held);
-        if (s->state != SLEEPY_DONE || s->opened)
-            return core_fail(SLEEPY_ERR_STATE, "The session has no result to open");
-    }
+    if (atomic_load(&s->outcome) != SLEEPY_DONE || s->opened)
+        return core_fail(SLEEPY_ERR_STATE, "The session has no result to open");
     SleepyErr e = sleepy_capture_open(path_str(&s->result), collapse_os, progress, ctx, out);
     if (e != SLEEPY_OK)
         return e;
@@ -512,12 +524,8 @@ SleepyErr sleepy_session_open_result(SleepySession *s, bool collapse_os, SleepyP
 
 SleepyErr sleepy_session_save_result(SleepySession *s, SleepyStr path)
 {
-    {
-        SRWLOCK *held DEFER(defer_unlock) = &s->lock;
-        AcquireSRWLockExclusive(held);
-        if (s->state != SLEEPY_DONE || s->opened)
-            return core_fail(SLEEPY_ERR_STATE, "The session has no result to save");
-    }
+    if (atomic_load(&s->outcome) != SLEEPY_DONE || s->opened)
+        return core_fail(SLEEPY_ERR_STATE, "The session has no result to save");
     SleepyErr e = check_str(path);
     if (e != SLEEPY_OK)
         return e;
@@ -538,7 +546,7 @@ void sleepy_session_free(SleepySession *s)
         WaitForSingleObject(s->worker, INFINITE);
         CloseHandle(s->worker);
     }
-    if (!s->opened && s->state == SLEEPY_DONE && s->result.len)
+    if (!s->opened && atomic_load(&s->outcome) == SLEEPY_DONE && s->result.len)
         DeleteFileW(path_cstr(&s->result));
     if (s->process)
         CloseHandle(s->process);
