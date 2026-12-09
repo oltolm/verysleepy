@@ -53,14 +53,17 @@ struct Sampler {
     Table names;                     // tid -> Str
     Path file, target_file, minidump;
 
-    // The debugger: its thread reports threads into fresh.
+    // The debugger: its thread reports threads into the filling batch of fresh; the sampling
+    // thread takes that batch, leaving the other one filling, adds its threads and empties it.
+    // The lock is held only to report a thread and to swap.
     HANDLE debugger;
     HANDLE attached;                 // event: the threads there were at the start are reported
     atomic_bool debugger_stop;
     Arena debug_arena;               // the debugger thread's
     Table known, seen;               // tids, the debugger thread's
-    SRWLOCK fresh_lock;
-    ARRAY(unsigned) fresh;
+    SRWLOCK fresh_lock;              // filling, and the filling batch
+    ARRAY(unsigned) fresh[2];        // in debug_arena
+    int filling;
 
     atomic_bool paused, stop, cancel;
 
@@ -267,7 +270,7 @@ static void report_thread(Sampler *s, unsigned tid)
     (void)set_add(&s->known, KEY_U(tid));
     SRWLOCK *held DEFER(defer_unlock) = &s->fresh_lock;
     AcquireSRWLockExclusive(held);
-    (void)array_push(&s->fresh, tid);
+    (void)array_push(&s->fresh[s->filling], tid);
 }
 
 static void update_from_snapshot(Sampler *s)
@@ -350,11 +353,13 @@ static DWORD WINAPI debugger_main(void *p)
 
 static void take_fresh_threads(Sampler *s)
 {
-    SRWLOCK *held DEFER(defer_unlock) = &s->fresh_lock;
-    AcquireSRWLockExclusive(held);
-    for (int i = 0; i < s->fresh.count; i++)
-        add_target(s, s->fresh.items[i], false);
-    array_clear(&s->fresh);
+    AcquireSRWLockExclusive(&s->fresh_lock);
+    int taken = s->filling;
+    s->filling ^= 1;
+    ReleaseSRWLockExclusive(&s->fresh_lock);
+    for (int i = 0; i < s->fresh[taken].count; i++)
+        add_target(s, s->fresh[taken].items[i], false);
+    array_clear(&s->fresh[taken]);
 }
 
 // ---- Sampling ----------------------------------------------------------------------------
@@ -815,7 +820,8 @@ SleepyErr sampler_start(const SamplerOptions *o, Symbols *symbols, Sampler **out
     }
     set_init(&s->known, &s->debug_arena, KEY_U64);
     set_init(&s->seen, &s->debug_arena, KEY_U64);
-    array_init(&s->fresh, &s->debug_arena);
+    array_init(&s->fresh[0], &s->debug_arena);
+    array_init(&s->fresh[1], &s->debug_arena);
     s->attached = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!s->attached) {
         SleepyErr e = core_fail_win32(STR(L"CreateEvent"));
