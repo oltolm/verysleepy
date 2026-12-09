@@ -27,8 +27,9 @@
 //   returns it as that frame's event (one per frame), or the app asks (ui_list_selected). A value
 //   both sides change (a check box, a slider, an edit) is written back to the app's variable in
 //   that frame, and is the app's declaration from then on; a change still queued is never undone.
-// - Commands: what the app did, or wants done once (ui_focus, ui_list_reselect), is noted and
-//   applied by the next frame, which the command asks for. Timers start and stop at once.
+// - Commands: what the app did, or wants done once (ui_focus, ui_list_reselect, the timers), is
+//   noted and applied by the next frame (the current one, for a command given during a frame,
+//   except ui_list_reselect after its ui_list); the command asks for that frame.
 //
 // The layer answers the synchronous messages itself (list rows, colours, type-ahead, sizing)
 // through a list's callbacks, and drops the notifications its own changes cause, so the
@@ -107,7 +108,7 @@ void ui_tip(UiPane *p, Str text);
 void ui_icon(UiPane *p, int icon, bool only);
 // The button declared next is the pane's default, drawn so while no other button has the focus.
 void ui_default(UiPane *p);
-// Gives the control the keyboard focus at the end of the next frame, if that frame declares it.
+// Gives the control the keyboard focus at the end of the frame, if that frame declares it.
 void ui_focus(UiPane *p, UiId id);
 
 // ---- Controls ------------------------------------------------------------------------------
@@ -173,7 +174,8 @@ void ui_list_reselect(UiPane *p, UiId id);
 // A progress bar: permille 0..1000, or -1 for one that moves without a known end.
 void ui_progress(UiPane *p, UiId id, int permille);
 
-// One-shot timers on the pane: ui_timer is true in the frame after it fired.
+// One-shot timers on the pane, started and stopped when the frame ends (the last command counts);
+// one being stopped fires no more. ui_timer is true in the frame after it fired.
 void ui_timer_start(UiPane *p, UiId id, int ms);
 void ui_timer_stop(UiPane *p, UiId id);
 bool ui_timer(UiPane *p, UiId id);

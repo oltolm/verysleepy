@@ -36,7 +36,8 @@ typedef struct {
     const UiColumn *columns COUNTED_BY(ncolumns);
     int rows;
     bool reselect;                  // ui_list_reselect asked for the selection to be applied
-    int value;                      // applied: progress permille (-1 marquee), check 0/1, slider position
+    int value;                      // applied: progress permille (-1 marquee), check 0/1, slider position;
+                                    // a timer's pending command: ms to start, -1 stop, 0 none
     int sort_col;
     bool sort_asc;
     void (*cell)(void *ctx, int row, int col, Buf *out);
@@ -82,7 +83,7 @@ struct UiPane {
     int next_icon;              // ui_icon's, for the next button
     bool next_icon_only;
     UiId default_id;            // the pane's default button; 0: none
-    UiId focus;                 // ui_focus's, for the end of the next frame; 0: none
+    UiId focus;                 // ui_focus's, for the end of the frame; 0: none
     HWND tip;                   // the tooltip control, made for the first tip
 };
 
@@ -619,6 +620,16 @@ void ui_end(UiPane *p)
         }
         p->focus = 0;
     }
+    for (int i = 0; i < p->widgets.count; i++) {
+        Widget *w = p->widgets.items[i];
+        if (w->kind != W_TIMER || !w->value)
+            continue;
+        if (w->value < 0)
+            KillTimer(p->hwnd, (UINT_PTR)w->ctl);
+        else if (!SetTimer(p->hwnd, (UINT_PTR)w->ctl, (UINT)w->value, NULL))
+            note_err(p, ERR_WIN32);
+        w->value = 0;
+    }
     // As a dialog's: the focused button is drawn as the default, else the pane's default.
     HWND focus = GetFocus();
     bool on_button = false;
@@ -722,7 +733,8 @@ void ui_default(UiPane *p)
 void ui_focus(UiPane *p, UiId id)
 {
     p->focus = id;
-    ui_redraw(p);
+    if (!p->in_frame)
+        ui_redraw(p);
 }
 
 HWND ui_hwnd(UiPane *p, UiId id)
@@ -1032,15 +1044,21 @@ void ui_timer_start(UiPane *p, UiId id, int ms)
 {
     bool fresh;
     Widget *w = declare(p, id, W_TIMER, 0, &fresh);
-    if (w && !SetTimer(p->hwnd, (UINT_PTR)w->ctl, (UINT)ms, NULL))
-        note_err(p, ERR_WIN32);
+    if (!w)
+        return;
+    w->value = ms > 0 ? ms : 1;
+    if (!p->in_frame)
+        ui_redraw(p);
 }
 
 void ui_timer_stop(UiPane *p, UiId id)
 {
     Widget *w = find(p, id);
-    if (w && w->kind == W_TIMER)
-        KillTimer(p->hwnd, (UINT_PTR)w->ctl);
+    if (!w || w->kind != W_TIMER)
+        return;
+    w->value = -1;
+    if (!p->in_frame)
+        ui_redraw(p);
 }
 
 bool ui_timer(UiPane *p, UiId id)
@@ -1196,7 +1214,7 @@ int ui_common(Msg *m)
     case WM_TIMER: {
         KillTimer(p->hwnd, m->wp);
         Widget *w = widget_of(p, (int)m->wp);
-        if (w)
+        if (w && !(w->kind == W_TIMER && w->value < 0))   // a stop not applied yet: it fires no more
             push_event(p, (Event){ w->id, w->kind == W_LIST ? EV_SELECTION : EV_TIMER, -1, { 0, 0 } });
         ui_reply(m, 0);
         return 1;

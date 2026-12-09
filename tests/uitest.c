@@ -283,6 +283,13 @@ static void test_hide_and_timer(void)
     pump(250);
     check(seen.timers == 1, STR(L"a timer fires once"));
 
+    start_timer = true;
+    ui_redraw(pane);
+    pump(20);
+    ui_timer_stop(pane, id_timer);
+    pump(250);
+    check(seen.timers == 1, STR(L"a stopped timer does not fire"));
+
     int frames = seen.frames;
     pump(100);
     check(seen.frames == frames, STR(L"an idle pane declares no frames"));
