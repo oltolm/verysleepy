@@ -13,8 +13,10 @@
 #pragma once
 #include "base.h"
 
-// Three reports, which the caller keeps: each is the writer's (back), the reader's (front) or
-// on its way (middle). Only middle is touched by both.
+// A report is one whole snapshot of what the writer tells the reader, a struct of the caller's
+// (a job's progress, a session's status); the writer fills it completely before publishing it.
+// The caller keeps three: each is the writer's (back), the reader's (front) or on its way
+// (middle). Only middle is touched by both.
 typedef struct {
     int back, front;
     volatile LONG middle;   // with HANDOVER_FRESH until the reader takes it
