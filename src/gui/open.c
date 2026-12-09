@@ -13,6 +13,19 @@
 Path g_job_path;
 volatile int g_job_active, g_job_delay_ms, g_jobs_done, g_job_progress, g_job_ticks, g_job_result;
 
+// A progress report, handed whole from the worker to the UI thread.
+typedef struct {
+    int done, total;
+    Buf message;
+} Report;
+
+enum { REPORT_FRESH = 4 };   // with a report's index in Job.middle: the UI thread has not taken it
+
+// reports: each is the worker's (back), the UI thread's (front) or on its way (middle). The worker
+// fills back and exchanges it for middle, and posts WM_APP_JOB_PROGRESS if the UI thread had
+// taken middle; one it had not is replaced, so the latest counts. The UI thread exchanges front
+// for middle when the message comes. middle is the only word both touch.
+// stage: the worker's, the last stage text, which every report repeats.
 typedef struct {
     JobKind kind;
     Arena arena;                 // the job's texts below; released when the job ends
@@ -25,10 +38,11 @@ typedef struct {
     SleepyCapture *result;       // JOB_OPEN: the new one
     SleepyErr err;
     Buf error;                   // sleepy_last_error() from the worker's thread
-    CRITICAL_SECTION *lock;      // guards message, done and total
-    Buf message;
-    int done, total;
-    volatile LONG cancel, posted;
+    Report reports[3];
+    int back, front;
+    volatile LONG middle;
+    Buf stage;
+    volatile LONG cancel;
 } Job;
 
 static inline void defer_job(Job *j) { arena_release(&j->arena); }
@@ -64,15 +78,18 @@ static bool job_progress(void *ctx, SleepyStr message, int done, int total)
     Job *j = ctx;
     if (g_job_delay_ms)
         Sleep(g_job_delay_ms);
-    EnterCriticalSection(j->lock);
     if (message.len) {
-        buf_clear(&j->message);
-        buf_put(&j->message, message);   // a long stage text is shown cut off
+        buf_clear(&j->stage);
+        buf_put(&j->stage, message);   // a long stage text is shown cut off
     }
-    j->done = done;
-    j->total = total;
-    LeaveCriticalSection(j->lock);
-    if (!InterlockedExchange(&j->posted, 1))
+    Report *r = &j->reports[j->back];
+    buf_clear(&r->message);
+    buf_put(&r->message, buf_str(&j->stage));
+    r->done = done;
+    r->total = total;
+    LONG was = InterlockedExchange(&j->middle, j->back | REPORT_FRESH);
+    j->back = was & 3;
+    if (!(was & REPORT_FRESH))
         PostMessageW(g_main, WM_APP_JOB_PROGRESS, 0, (LPARAM)j);
     return !j->cancel;
 }
@@ -202,13 +219,14 @@ Err open_fiber(void *arg)
             dock_show_page(g_dock, PAGE_LOG, false);   // as wx: the symbol loading shows there
 
         // Run the job on a worker thread and stay on this fiber until it is done.
-        CRITICAL_SECTION lock DEFER(defer_delete_cs);
-        InitializeCriticalSection(&lock);
         bool reload = kind == JOB_MINIDUMP || kind == JOB_COLLAPSE || kind == JOB_OS_FUNCTION || kind == JOB_OS_MODULE;
         Job job DEFER(defer_job) = { .kind = kind, .collapse = g_settings.collapse_os != 0, .flag = g_job_flag != 0,
-                                     .capture = g_capture, .session = session, .lock = &lock };
+                                     .capture = g_capture, .session = session, .middle = 1, .back = 2 };
         if (arena_init(&job.arena, 256 << 10) != OK || str_copy(&job.arena, buf_str(&g_job_name), &job.name) != OK ||
-            buf_in_arena(&job.arena, 512, &job.error) != OK || buf_in_arena(&job.arena, 160, &job.message) != OK) {
+            buf_in_arena(&job.arena, 512, &job.error) != OK || buf_in_arena(&job.arena, 160, &job.stage) != OK ||
+            buf_in_arena(&job.arena, 160, &job.reports[0].message) != OK ||
+            buf_in_arena(&job.arena, 160, &job.reports[1].message) != OK ||
+            buf_in_arena(&job.arena, 160, &job.reports[2].message) != OK) {
             log_line(STR(L"could not allocate the job"));
             continue;
         }
@@ -255,17 +273,12 @@ Err open_fiber(void *arg)
             } else if (w->msg == WM_APP_JOB_CANCEL) {
                 InterlockedExchange(&job.cancel, 1);
             } else if (w->msg == WM_APP_JOB_PROGRESS) {
-                BUF(message, 160);
-                int done, total;
-                EnterCriticalSection(&lock);
-                buf_put(&message, buf_str(&job.message));   // same capacity: it fits
-                done = job.done;
-                total = job.total;
-                InterlockedExchange(&job.posted, 0);
-                LeaveCriticalSection(&lock);
+                job.front = InterlockedExchange(&job.middle, job.front) & 3;
+                const Report *r = &job.reports[job.front];
+                int done = r->done, total = r->total;
                 buf_clear(&text);
                 buf_printf(&text, "%.*ls %.*ls: %.*ls  %s", STR_ARG(verbs[kind]), STR_ARG(name),
-                           STR_ARG(buf_str(&message)), job.cancel ? "(cancelling)" : "(Esc cancels)");
+                           STR_ARG(buf_str(&r->message)), job.cancel ? "(cancelling)" : "(Esc cancels)");
                 status_set(buf_str(&text));
                 if (total > 0) {
                     BUF(detail, 32);

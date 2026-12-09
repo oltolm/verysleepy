@@ -28,7 +28,6 @@ static inline void defer_close_handle(HANDLE *p) { if (*p && *p != INVALID_HANDL
 static inline void defer_close_key(HKEY *p) { if (*p) RegCloseKey(*p); }
 static inline void defer_local_free(void *p) { if (*(void **)p) LocalFree(*(void **)p); }
 static inline void defer_leave(CRITICAL_SECTION **p) { if (*p) LeaveCriticalSection(*p); }
-static inline void defer_delete_cs(CRITICAL_SECTION *p) { DeleteCriticalSection(p); }
 
 // ---- Counted strings and buffers -------------------------------------------------------
 
