@@ -10,6 +10,7 @@
 #include "views.h"
 #include "layout.h"
 #include "appinfo.h"
+#include "handover.h"
 
 Path g_job_path;
 volatile int g_job_active, g_job_delay_ms, g_jobs_done, g_job_progress, g_job_ticks, g_job_result;
@@ -20,13 +21,10 @@ typedef struct {
     Buf message;
 } Report;
 
-enum { REPORT_FRESH = 4 };   // with a report's index in Job.middle: the UI thread has not taken it
-
-// reports: each is the worker's (back), the UI thread's (front) or on its way (middle). The worker
-// fills back and exchanges it for middle, and posts WM_APP_JOB_PROGRESS if the UI thread had
-// taken middle; one it had not is replaced, so the latest counts. The UI thread exchanges front
-// for middle when the message comes. middle is the only word both touch.
+// reports: progress, latest wins (handover.h). The worker posts WM_APP_JOB_PROGRESS when the UI
+// thread had taken the last one, and the UI thread takes the newest when it comes.
 // stage: the worker's, the last stage text, which every report repeats.
+// cancel: a command, the UI thread's; the worker reads it at each progress report.
 typedef struct {
     JobKind kind;
     Arena arena;                 // the job's texts below; released when the job ends
@@ -40,8 +38,7 @@ typedef struct {
     SleepyErr err;
     Buf error;                   // sleepy_last_error() from the worker's thread
     Report reports[3];
-    int back, front;
-    volatile LONG middle;
+    Handover handover;
     Buf stage;
     atomic_bool cancel;
 } Job;
@@ -83,14 +80,12 @@ static bool job_progress(void *ctx, SleepyStr message, int done, int total)
         buf_clear(&j->stage);
         buf_put(&j->stage, message);   // a long stage text is shown cut off
     }
-    Report *r = &j->reports[j->back];
+    Report *r = &j->reports[j->handover.back];
     buf_clear(&r->message);
     buf_put(&r->message, buf_str(&j->stage));
     r->done = done;
     r->total = total;
-    LONG was = InterlockedExchange(&j->middle, j->back | REPORT_FRESH);
-    j->back = was & 3;
-    if (!(was & REPORT_FRESH))
+    if (handover_put(&j->handover))
         PostMessageW(g_main, WM_APP_JOB_PROGRESS, 0, (LPARAM)j);
     return !atomic_load(&j->cancel);
 }
@@ -222,7 +217,8 @@ Err open_fiber(void *arg)
         // Run the job on a worker thread and stay on this fiber until it is done.
         bool reload = kind == JOB_MINIDUMP || kind == JOB_COLLAPSE || kind == JOB_OS_FUNCTION || kind == JOB_OS_MODULE;
         Job job DEFER(defer_job) = { .kind = kind, .collapse = g_settings.collapse_os != 0, .flag = g_job_flag != 0,
-                                     .capture = g_capture, .session = session, .middle = 1, .back = 2 };
+                                     .capture = g_capture, .session = session };
+        handover_init(&job.handover);
         if (arena_init(&job.arena, 256 << 10) != OK || str_copy(&job.arena, buf_str(&g_job_name), &job.name) != OK ||
             buf_in_arena(&job.arena, 512, &job.error) != OK || buf_in_arena(&job.arena, 160, &job.stage) != OK ||
             buf_in_arena(&job.arena, 160, &job.reports[0].message) != OK ||
@@ -274,8 +270,8 @@ Err open_fiber(void *arg)
             } else if (w->msg == WM_APP_JOB_CANCEL) {
                 atomic_store(&job.cancel, true);
             } else if (w->msg == WM_APP_JOB_PROGRESS) {
-                job.front = InterlockedExchange(&job.middle, job.front) & 3;
-                const Report *r = &job.reports[job.front];
+                (void)handover_take(&job.handover);
+                const Report *r = &job.reports[job.handover.front];
                 int done = r->done, total = r->total;
                 buf_clear(&text);
                 buf_printf(&text, "%.*ls %.*ls: %.*ls  %s", STR_ARG(verbs[kind]), STR_ARG(name),

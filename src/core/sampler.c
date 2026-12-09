@@ -9,6 +9,7 @@
 #define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include "miniz.h"
 #include "core.h"
+#include "handover.h"
 #include "sampler.h"
 #include "appinfo.h"
 
@@ -53,40 +54,35 @@ struct Sampler {
     Table names;                     // tid -> Str
     Path file, target_file, minidump;
 
-    // The debugger: its thread reports threads into the filling batch of fresh; the sampling
-    // thread takes that batch, leaving the other one filling, adds its threads and empties it.
-    // The lock is held only to report a thread and to swap.
+    // The debugger: its thread reports threads into fresh, every item (handover.h): the sampling
+    // thread takes the filling batch, leaving the other one filling, adds its threads and
+    // empties it.
     HANDLE debugger;
     HANDLE attached;                 // event: the threads there were at the start are reported
-    atomic_bool debugger_stop;
+    atomic_bool debugger_stop;       // a command, the sampling thread's
     Arena debug_arena;               // the debugger thread's
     Table known, seen;               // tids, the debugger thread's
     SRWLOCK fresh_lock;              // filling, and the filling batch
     ARRAY(unsigned) fresh[2];        // in debug_arena
     int filling;
 
-    atomic_bool paused, stop, cancel;
+    atomic_bool paused, stop, cancel;   // commands: the session's (stop also the sampling thread's own)
 
-    // The status: now is the sampling thread's, and publish hands a copy of it to sampler_status.
-    // Each report is the sampling thread's (back), sampler_status's (front) or on its way
-    // (middle). publish fills back and exchanges it for middle; sampler_status exchanges front
-    // for middle when middle is fresh. middle is the only word both touch, and the latest counts.
+    // The status: now is the sampling thread's, and publish hands a copy of it to sampler_status,
+    // latest wins (handover.h).
     SamplerStatus now;
     int progress_done, progress_total;
     SamplerStatus reports[3];
-    int back, front;
-    volatile LONG middle;
+    Handover handover;
 };
-
-enum { REPORT_FRESH = 4 };   // with a report's index in middle: sampler_status has not taken it
 
 static void defer_unlock(SRWLOCK **l) { if (*l) ReleaseSRWLockExclusive(*l); }
 
 static void publish(Sampler *s)
 {
     s->now.permille = s->progress_total > 0 ? (int)((long long)s->progress_done * 1000 / s->progress_total) : -1;
-    s->reports[s->back] = s->now;
-    s->back = InterlockedExchange(&s->middle, s->back | REPORT_FRESH) & 3;
+    s->reports[s->handover.back] = s->now;
+    (void)handover_put(&s->handover);   // the session looks every 20 ms
 }
 
 static void fail(Sampler *s, Str why)
@@ -814,8 +810,7 @@ SleepyErr sampler_start(const SamplerOptions *o, Symbols *symbols, Sampler **out
     s->minidump_s = o->minidump_s;
     s->fresh_lock = (SRWLOCK)SRWLOCK_INIT;
     s->now.stage = STR(L"");
-    s->middle = 1;
-    s->back = 2;
+    handover_init(&s->handover);
     array_init(&s->targets, &s->arena);
     table_init(&s->stacks, &s->arena, KEY_STR, sizeof(double));
     table_init(&s->names, &s->arena, KEY_U64, sizeof(Str));
@@ -870,9 +865,8 @@ SleepyErr sampler_start(const SamplerOptions *o, Symbols *symbols, Sampler **out
 
 void sampler_status(Sampler *s, SamplerStatus *out)
 {
-    if (s->middle & REPORT_FRESH)   // only this exchange clears it
-        s->front = InterlockedExchange(&s->middle, s->front) & 3;
-    *out = s->reports[s->front];
+    (void)handover_take(&s->handover);
+    *out = s->reports[s->handover.front];
 }
 
 bool sampler_wait(Sampler *s, unsigned ms)

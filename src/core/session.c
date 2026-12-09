@@ -5,6 +5,7 @@
 #include <tlhelp32.h>
 #include <stdatomic.h>
 #include "core.h"
+#include "handover.h"
 #include "sampler.h"
 #include "symbols.h"
 
@@ -18,8 +19,6 @@ typedef struct {
     bool paused;
     Buf text;
 } Report;
-
-enum { REPORT_FRESH = 4 };   // with a report's index in middle: sleepy_session_status has not taken it
 
 struct SleepySession {
     Arena arena;                     // holds this struct
@@ -35,16 +34,13 @@ struct SleepySession {
     void *notify_ctx;
 
     HANDLE worker;
-    atomic_bool cancel, stop, paused, skip;
+    atomic_bool cancel, stop, paused, skip;   // commands: the caller's
 
-    // The status: now is the worker's, and publish hands a copy of it to sleepy_session_status.
-    // Each report is the worker's (back), sleepy_session_status's (front) or on its way (middle).
-    // publish fills back and exchanges it for middle; sleepy_session_status exchanges front for
-    // middle when middle is fresh. middle is the only word both touch, and the latest counts.
+    // The status: now is the worker's, and publish hands a copy of it to sleepy_session_status,
+    // latest wins (handover.h).
     Report now;
     Report reports[3];
-    int back, front;
-    volatile LONG middle;
+    Handover handover;
     _Atomic SleepyState outcome;     // the final state, stored before it is published; STARTING before
     Path result;
     bool opened;
@@ -58,7 +54,7 @@ struct SleepySession {
 
 static void publish(SleepySession *s)
 {
-    Report *r = &s->reports[s->back];
+    Report *r = &s->reports[s->handover.back];
     r->state = s->now.state;
     r->pid = s->now.pid;
     r->samples = s->now.samples;
@@ -68,7 +64,7 @@ static void publish(SleepySession *s)
     r->paused = s->now.paused;
     buf_clear(&r->text);
     buf_put(&r->text, buf_str(&s->now.text));
-    s->back = InterlockedExchange(&s->middle, s->back | REPORT_FRESH) & 3;
+    (void)handover_put(&s->handover);   // the caller is woken by notify, at its own rate
 }
 
 static void changed(SleepySession *s)
@@ -400,8 +396,7 @@ static SleepyErr new_session(SleepyNotifyFn notify, void *ctx, int delay_s, int 
     s->limit_s = limit_s;
     s->now.state = SLEEPY_STARTING;
     s->now.permille = -1;
-    s->middle = 1;
-    s->back = 2;
+    handover_init(&s->handover);
     s->outcome = SLEEPY_STARTING;
     s->notified_samples = -1;
     array_init(&s->tids, &s->arena);
@@ -480,9 +475,8 @@ SleepyErr sleepy_session_attach(const SleepyAttachOptions *options, SleepyNotify
 
 void sleepy_session_status(SleepySession *s, SleepyStatus *out)
 {
-    if (s->middle & REPORT_FRESH)   // only this exchange clears it
-        s->front = InterlockedExchange(&s->middle, s->front) & 3;
-    const Report *r = &s->reports[s->front];
+    (void)handover_take(&s->handover);
+    const Report *r = &s->reports[s->handover.front];
     *out = (SleepyStatus){
         .state = r->state,
         .pid = r->pid,

@@ -11,6 +11,7 @@
 #include "options.h"
 #include "cmdline.h"
 #include "menu.h"
+#include "handover.h"
 
 volatile int g_picker_refreshes, g_sessions_done, g_session_state = -1;
 
@@ -46,16 +47,12 @@ typedef struct {
     wchar_t message_mem[160];
 } Report;
 
-enum { REPORT_FRESH = 4 };   // with a report's index in Work.middle: the dialog has not taken it
-
 // The picker's worker, one job at a time. Who owns what:
 // - job: handed to the worker when it starts; only read while it runs.
 // - next: the dialog's command, a job asked for while one runs, started when that one is done
 //   (the last asked counts); kind WORK_NONE: none.
-// - reports: each is the worker's (back), the dialog's (front) or on its way (middle). The worker
-//   fills back and exchanges it for middle, and posts WM_APP_WORK_PROGRESS if the dialog had
-//   taken middle; one it had not is replaced, so the latest counts. The dialog exchanges front
-//   for middle when the message comes. middle is the only word both touch.
+// - reports: progress, latest wins (handover.h). The worker posts WM_APP_WORK_PROGRESS when the
+//   dialog had taken the last one, and the dialog takes the newest when it comes.
 // - stage: the worker's, the last stage text, which every report repeats.
 // - err, error: the worker's until WM_APP_WORK_DONE, the dialog's once it has joined the thread.
 typedef struct {
@@ -64,8 +61,7 @@ typedef struct {
     SleepyPicker *picker;
     HWND to;
     Report reports[3];
-    int back, front;
-    volatile LONG middle;
+    Handover handover;
     Buf stage;
     SleepyErr err;
     Buf error;                  // sleepy_last_error() of the worker's thread
@@ -266,14 +262,12 @@ static bool work_progress(void *ctx, SleepyStr message, int done, int total)
         buf_clear(&w->stage);
         buf_put(&w->stage, message);   // a long stage text is shown cut off
     }
-    Report *r = &w->reports[w->back];
+    Report *r = &w->reports[w->handover.back];
     buf_clear(&r->message);
     buf_put(&r->message, buf_str(&w->stage));
     r->done = done;
     r->total = total;
-    LONG was = InterlockedExchange(&w->middle, w->back | REPORT_FRESH);
-    w->back = was & 3;
-    if (!(was & REPORT_FRESH))
+    if (handover_put(&w->handover))
         PostMessageW(w->to, WM_APP_WORK_PROGRESS, 0, 0);
     return true;
 }
@@ -402,9 +396,7 @@ static Err start_work(Work *w, HANDLE *thread, const Job *job)
     w->job = *job;
     w->next.kind = WORK_NONE;
     w->err = SLEEPY_OK;
-    w->front = 0;
-    w->middle = 1;
-    w->back = 2;
+    handover_init(&w->handover);
     buf_clear(&w->error);
     buf_clear(&w->stage);
     *thread = CreateThread(NULL, 0, work_thread, w, 0, NULL);
@@ -605,8 +597,8 @@ static Err picker(Arena *arena, Request *rq)
             continue;
         }
         if (m && m->msg == WM_APP_WORK_PROGRESS) {
-            work.front = InterlockedExchange(&work.middle, work.front) & 3;
-            const Report *r = &work.reports[work.front];
+            (void)handover_take(&work.handover);
+            const Report *r = &work.reports[work.handover.front];
             buf_clear(&status);
             buf_put(&status, buf_str(&r->message));
             permille = r->total > 0 ? (int)((long long)r->done * 1000 / r->total) : -1;

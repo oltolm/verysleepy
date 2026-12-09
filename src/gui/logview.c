@@ -1,6 +1,6 @@
-// The Log page. The core logs from any thread: it copies each line into the filling batch, and the
-// first line of a batch wakes the UI thread. The UI thread takes that batch, leaving the other one
-// filling, appends its lines and empties it. The lock is held only to copy a line in and to swap.
+// The Log page. The core logs from any thread, every item (handover.h): it copies each line into
+// the filling batch, and the first line of a batch wakes the UI thread. The UI thread takes that
+// batch, leaving the other one filling, appends its lines and empties it.
 #include "logview.h"
 #include "cmdline.h"
 #include "views.h"

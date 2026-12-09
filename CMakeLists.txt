@@ -47,7 +47,7 @@ target_include_directories(miniz PUBLIC thirdparty/miniz)
 target_compile_options(miniz PRIVATE -w)
 
 # What the GUI and the core build on (src/base, C23).
-add_library(sleepybase STATIC src/base/base.c)
+add_library(sleepybase STATIC src/base/base.c src/base/handover.c)
 set_target_properties(sleepybase PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_compile_options(sleepybase PRIVATE -Wall -Wextra -fsanitize=bounds -fsanitize-undefined-trap-on-error)
 target_include_directories(sleepybase PUBLIC src/base src/core)
