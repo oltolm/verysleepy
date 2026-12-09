@@ -434,7 +434,12 @@ static void sample_loop(Sampler *s)
     prev = start;
     bool minidump_saved = false;
     while (!atomic_load(&s->stop)) {
-        if (atomic_load(&s->paused)) {
+        bool paused = atomic_load(&s->paused);
+        if (paused != s->now.paused) {
+            s->now.paused = paused;
+            publish(s);
+        }
+        if (paused) {
             Sleep(100);
             QueryPerformanceCounter(&prev);
             continue;

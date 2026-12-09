@@ -242,7 +242,7 @@ typedef struct SleepyStatus {
 	double elapsed_s;         // sampled time (a pause does not count)
 	int threads_running;
 	int time_limit_s;         // as given; -1: none
-	bool paused;
+	bool paused;              // sampling is paused, not only asked to be
 	int progress_permille;    // saving: 0..1000; otherwise -1
 	SleepyStr text;           // what it is doing, or the failure; may be empty
 } SleepyStatus;

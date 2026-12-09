@@ -182,8 +182,14 @@ int main(void)
 
 	// Pause, resume, stop.
 	sleepy_session_pause(session, true);
-	sleepy_session_status(session, &status);
-	CHECK(status.paused);
+	deadline = GetTickCount64() + 10000;
+	for (;;) {
+		sleepy_session_status(session, &status);
+		if (status.paused)
+			break;
+		CHECK(GetTickCount64() < deadline);
+		Sleep(20);
+	}
 	sleepy_session_pause(session, false);
 	sleepy_session_stop(session);
 	deadline = GetTickCount64() + 60000;

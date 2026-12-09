@@ -19,6 +19,7 @@ typedef struct SamplerStatus {
     double elapsed_s;
     int threads_running;
     bool done, failed;
+    bool paused;               // sampling is paused, not only asked to be
     SleepyStr stage;           // of writing the capture; static text
     int permille;              // of the stage; -1: unknown
 } SamplerStatus;

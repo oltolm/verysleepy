@@ -15,6 +15,7 @@ typedef struct {
     unsigned pid;
     int samples, threads_running, permille;
     double elapsed;
+    bool paused;
     Buf text;
 } Report;
 
@@ -64,6 +65,7 @@ static void publish(SleepySession *s)
     r->threads_running = s->now.threads_running;
     r->permille = s->now.permille;
     r->elapsed = s->now.elapsed;
+    r->paused = s->now.paused;
     buf_clear(&r->text);
     buf_put(&r->text, buf_str(&s->now.text));
     s->back = InterlockedExchange(&s->middle, s->back | REPORT_FRESH) & 3;
@@ -292,8 +294,12 @@ static SleepyErr sample(SleepySession *s, SleepyState *final)
         s->now.samples = st.samples;
         s->now.elapsed = st.elapsed_s;
         s->now.threads_running = st.threads_running;
+        bool paused_changed = s->now.paused != st.paused;
+        s->now.paused = st.paused;
         publish(s);
-        if (st.samples != s->notified_samples && GetTickCount64() - s->last_notify >= 250) {
+        if (paused_changed) {
+            changed(s);
+        } else if (st.samples != s->notified_samples && GetTickCount64() - s->last_notify >= 250) {
             s->notified_samples = st.samples;
             changed(s);
         }
@@ -304,6 +310,7 @@ static SleepyErr sample(SleepySession *s, SleepyState *final)
             break;
     }
     sampler_stop(s->sampler);
+    s->now.paused = false;   // published with the next state
     if (atomic_load(&s->cancel)) {
         *final = SLEEPY_CANCELLED;
         return SLEEPY_OK;
@@ -483,7 +490,7 @@ void sleepy_session_status(SleepySession *s, SleepyStatus *out)
         .elapsed_s = r->elapsed,
         .threads_running = r->threads_running,
         .time_limit_s = s->limit_s,
-        .paused = atomic_load(&s->paused),
+        .paused = r->paused,
         .progress_permille = r->permille,
         .text = buf_str(&r->text),
     };
