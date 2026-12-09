@@ -16,12 +16,23 @@
 //             return OK;                    (the fiber was cancelled)
 //     }
 //
-// Controls persist between frames, keyed by id. A call creates its control the first time,
-// changes it only where the declaration differs from what was applied last, and returns the
-// user's input from the event that ended the previous frame (one event per frame). Controls a
-// frame does not declare are hidden. The layer answers the synchronous messages itself (list
-// rows, colours, type-ahead, sizing) through a list's callbacks, and drops the notifications its
-// own changes cause, so the application never sees them.
+// Controls persist between frames, keyed by id; a call creates its control the first time, and
+// controls a frame does not declare are hidden. What a control shows comes in one of three ways:
+//
+// - Declared: each frame says it again (text, a check box's state, a list's rows). The layer
+//   changes the control only where the declaration differs from what it applied last, never
+//   because the control differs from it. Settings marked "fixed when made" count only the first
+//   time.
+// - The user's: what the user changes in a control stays as the user left it until a frame
+//   returns it as that frame's event (one per frame), or the app asks (ui_list_selected). A value
+//   both sides change (a check box, a slider, an edit) is written back to the app's variable in
+//   that frame, and is the app's declaration from then on; a change still queued is never undone.
+// - Commands: what the app did, or wants done once (ui_focus, ui_list_reselect), is noted and
+//   applied by the next frame, which the command asks for. Timers start and stop at once.
+//
+// The layer answers the synchronous messages itself (list rows, colours, type-ahead, sizing)
+// through a list's callbacks, and drops the notifications its own changes cause, so the
+// application never sees them.
 #pragma once
 #include "fiber.h"
 
@@ -96,7 +107,7 @@ void ui_tip(UiPane *p, Str text);
 void ui_icon(UiPane *p, int icon, bool only);
 // The button declared next is the pane's default, drawn so while no other button has the focus.
 void ui_default(UiPane *p);
-// Gives the control the keyboard focus (now, if it exists).
+// Gives the control the keyboard focus at the end of the next frame, if that frame declares it.
 void ui_focus(UiPane *p, UiId id);
 
 // ---- Controls ------------------------------------------------------------------------------
@@ -106,10 +117,12 @@ bool ui_button(UiPane *p, UiId id, Str text);               // true: clicked
 bool ui_check(UiPane *p, UiId id, Str text, bool *on);      // true: the user toggled it; *on is the new state
 // A radio button; the caller keeps the group's choice. true: the user chose this one (it was not on).
 bool ui_radio(UiPane *p, UiId id, Str text, bool on);
-// A horizontal slider over lo..hi (fixed at creation). true: the user moved it; *value is the new position.
+// A horizontal slider over lo..hi. true: the user moved it; *value is the new position. lo, hi
+// and name are fixed when made.
 bool ui_slider(UiPane *p, UiId id, int *value, int lo, int hi, Str name);
 // One line of text. The control shows *text and holds at most text->cap - 1 characters. true:
-// the user changed it, and *text is what it holds now. name: for screen readers; cue: shown while empty.
+// the user changed it, and *text is what it holds now. name: for screen readers; cue: shown while
+// empty. text->cap, name and cue are fixed when made.
 bool ui_edit(UiPane *p, UiId id, Buf *text, Str name, Str cue);
 
 // width in DIPs, 0 for the last column: it fills the list; right: numbers
@@ -122,10 +135,10 @@ typedef struct { int tone; bool highlight; bool bold; } UiRowStyle;
 // cell and style while painting. Both are called from common(): they must not wait, and ctx
 // must stay valid while the list exists.
 typedef struct {
-    Str name;                                      // for screen readers
+    Str name;                                      // for screen readers; fixed when made
     int ncolumns;
     const UiColumn *columns COUNTED_BY(ncolumns);  // compared by address: keep them in static tables
-    bool multi;                                    // several rows can be selected (fixed at creation)
+    bool multi;                                    // several rows can be selected; fixed when made
     int rows;
     // The native list selects on the user's input itself, and an owner-data list cannot be stopped
     // (it sends no LVN_ITEMCHANGING). So it keeps the user's selection and scroll, and applies the
@@ -154,7 +167,7 @@ typedef struct {
 
 UiListEvent ui_list(UiPane *p, UiId id, const UiList *spec);
 bool ui_list_selected(UiPane *p, UiId id, int row);
-// The app moved the selection: the list's next ui_list applies its select (or selected) and reveal.
+// The app moved the selection: the next frame's ui_list applies its select (or selected) and reveal.
 void ui_list_reselect(UiPane *p, UiId id);
 
 // A progress bar: permille 0..1000, or -1 for one that moves without a known end.
@@ -165,5 +178,6 @@ void ui_timer_start(UiPane *p, UiId id, int ms);
 void ui_timer_stop(UiPane *p, UiId id);
 bool ui_timer(UiPane *p, UiId id);
 
-// The control's window, for the tests; NULL before its first frame.
+// The control's window, for the tests and for native messages the layer does not offer (an
+// edit's selection, autocompletion); NULL before its first frame.
 HWND ui_hwnd(UiPane *p, UiId id);

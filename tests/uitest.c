@@ -202,6 +202,20 @@ static void test_input(void)
     ui_redraw(pane);
     pump(20);
     check(Button_GetCheck(ui_hwnd(pane, id_check)) == BST_UNCHECKED, STR(L"the state unchecks the box"));
+
+    int clicks = seen.clicks;
+    SendMessageW(ui_hwnd(pane, id_button), BM_CLICK, 0, 0);
+    SendMessageW(ui_hwnd(pane, id_check), BM_CLICK, 0, 0);
+    pump(20);
+    check(seen.clicks == clicks + 1 && checked && Button_GetCheck(ui_hwnd(pane, id_check)) == BST_CHECKED,
+          STR(L"a toggle queued behind another event is not undone by that event's frame"));
+    checked = false;
+    ui_redraw(pane);
+    pump(20);
+
+    ui_focus(pane, id_edit);
+    pump(20);
+    check(GetFocus() == ui_hwnd(pane, id_edit), STR(L"ui_focus focuses the control at the next frame's end"));
 }
 
 static void test_list(void)
@@ -222,7 +236,6 @@ static void test_list(void)
     check(ListView_GetNextItem(list, -1, LVNI_SELECTED) == 7, STR(L"the list keeps the user's selection"));
 
     ui_list_reselect(pane, id_list);
-    ui_redraw(pane);
     pump(20);
     check(ListView_GetNextItem(list, -1, LVNI_SELECTED) == 3 && seen.selected == 7,
           STR(L"a reselect applies the selection, without an event"));

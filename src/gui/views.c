@@ -292,10 +292,8 @@ static int row_of_fn(int v, unsigned long long fn)
 static void show_lists(unsigned what)
 {
     for (int v = 0; v < NVIEWS; v++)
-        if (what & R(v)) {
+        if (what & R(v))
             ui_list_reselect(panes[lists[v].pane], ids[v]);
-            ui_redraw(panes[lists[v].pane]);
-        }
 }
 
 // The source position: the Source page shows the function's file, and the status bar names it.

@@ -191,7 +191,6 @@ Err options_dialog(HWND owner)
             array_remove(&paths, sel);
             sel = sel < paths.count ? sel : paths.count - 1;
             ui_list_reselect(p, id_paths);
-            ui_redraw(p);
         }
         if ((up && sel > 0) || (down && sel >= 0 && sel < paths.count - 1)) {
             int other = up ? sel - 1 : sel + 1;
@@ -200,7 +199,6 @@ Err options_dialog(HWND owner)
             paths.items[other] = t;
             sel = other;
             ui_list_reselect(p, id_paths);
-            ui_redraw(p);
         }
 
         Msg *m = NULL;

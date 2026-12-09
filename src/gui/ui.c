@@ -36,7 +36,7 @@ typedef struct {
     const UiColumn *columns COUNTED_BY(ncolumns);
     int rows;
     bool reselect;                  // ui_list_reselect asked for the selection to be applied
-    int value;                     // progress: the permille applied, -1 marquee
+    int value;                      // applied: progress permille (-1 marquee), check 0/1, slider position
     int sort_col;
     bool sort_asc;
     void (*cell)(void *ctx, int row, int col, Buf *out);
@@ -82,6 +82,7 @@ struct UiPane {
     int next_icon;              // ui_icon's, for the next button
     bool next_icon_only;
     UiId default_id;            // the pane's default button; 0: none
+    UiId focus;                 // ui_focus's, for the end of the next frame; 0: none
     HWND tip;                   // the tooltip control, made for the first tip
 };
 
@@ -609,6 +610,15 @@ void ui_end(UiPane *p)
     p->event = (Event){ 0 };   // read by this frame only, even if the next comes without ui_next
     place(p);
     p->created = false;
+    if (p->focus) {
+        Widget *w = find(p, p->focus);
+        if (w && w->hwnd && w->frame == p->frame_no) {
+            p->applying++;
+            SetFocus(w->hwnd);
+            p->applying--;
+        }
+        p->focus = 0;
+    }
     // As a dialog's: the focused button is drawn as the default, else the pane's default.
     HWND focus = GetFocus();
     bool on_button = false;
@@ -711,9 +721,8 @@ void ui_default(UiPane *p)
 
 void ui_focus(UiPane *p, UiId id)
 {
-    Widget *w = find(p, id);
-    if (w && w->hwnd)
-        SetFocus(w->hwnd);
+    p->focus = id;
+    ui_redraw(p);
 }
 
 HWND ui_hwnd(UiPane *p, UiId id)
@@ -787,14 +796,14 @@ bool ui_check(UiPane *p, UiId id, Str text, bool *on)
         return false;
     apply_text(p, w, text);
     bool clicked = p->event.kind == EV_CLICK && p->event.id == id;
-    bool shown = Button_GetCheck(w->hwnd) == BST_CHECKED;
     if (clicked) {
-        *on = shown;
-    } else if (shown != *on) {
+        *on = Button_GetCheck(w->hwnd) == BST_CHECKED;
+    } else if (fresh || w->value != *on) {
         p->applying++;
         Button_SetCheck(w->hwnd, *on ? BST_CHECKED : BST_UNCHECKED);
         p->applying--;
     }
+    w->value = *on;
     return clicked;
 }
 
@@ -808,10 +817,12 @@ bool ui_radio(UiPane *p, UiId id, Str text, bool on)
     bool clicked = p->event.kind == EV_CLICK && p->event.id == id;
     if (clicked && !on)
         ui_redraw(p);   // the group's others were declared with the old choice
-    if ((Button_GetCheck(w->hwnd) == BST_CHECKED) != (on || clicked)) {
+    bool want = on || clicked;
+    if (fresh || w->value != want) {
         p->applying++;
-        Button_SetCheck(w->hwnd, on || clicked ? BST_CHECKED : BST_UNCHECKED);
+        Button_SetCheck(w->hwnd, want ? BST_CHECKED : BST_UNCHECKED);
         p->applying--;
+        w->value = want;
     }
     return clicked && !on;
 }
@@ -830,15 +841,17 @@ bool ui_slider(UiPane *p, UiId id, int *value, int lo, int hi, Str name)
         p->applying--;
         ui_acc_name(w->hwnd, name);
     }
-    int pos = (int)SendMessageW(w->hwnd, TBM_GETPOS, 0, 0);
-    if (p->event.kind == EV_CHANGE && p->event.id == id && pos != *value) {
-        *value = pos;
-        return true;
+    if (p->event.kind == EV_CHANGE && p->event.id == id) {
+        int pos = (int)SendMessageW(w->hwnd, TBM_GETPOS, 0, 0);
+        bool moved = pos != *value;
+        *value = w->value = pos;
+        return moved;
     }
-    if (pos != *value) {
+    if (fresh || w->value != *value) {
         p->applying++;
         SendMessageW(w->hwnd, TBM_SETPOS, TRUE, *value);
         p->applying--;
+        w->value = *value;
     }
     return false;
 }
@@ -991,6 +1004,7 @@ void ui_list_reselect(UiPane *p, UiId id)
     Widget *w = find(p, id);
     if (w && w->kind == W_LIST)
         w->reselect = true;   // none yet: the list applies its selection when it is made
+    ui_redraw(p);
 }
 
 void ui_progress(UiPane *p, UiId id, int permille)
