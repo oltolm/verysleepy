@@ -39,25 +39,37 @@ typedef struct {
     unsigned tids[LOCATE_MAX];
 } Job;
 
+// A progress report, handed whole from the worker to the dialog.
+typedef struct {
+    int done, total;
+    Buf message;
+    wchar_t message_mem[160];
+} Report;
+
+enum { REPORT_FRESH = 4 };   // with a report's index in Work.middle: the dialog has not taken it
+
 // The picker's worker, one job at a time. Who owns what:
 // - job: handed to the worker when it starts; only read while it runs.
 // - next: the dialog's command, a job asked for while one runs, started when that one is done
 //   (the last asked counts); kind WORK_NONE: none.
-// - message, done, total: the worker's; the dialog reads them under lock when its
-//   WM_APP_WORK_PROGRESS comes, and clears posted, which lets the worker post again.
+// - reports: each is the worker's (back), the dialog's (front) or on its way (middle). The worker
+//   fills back and exchanges it for middle, and posts WM_APP_WORK_PROGRESS if the dialog had
+//   taken middle; one it had not is replaced, so the latest counts. The dialog exchanges front
+//   for middle when the message comes. middle is the only word both touch.
+// - stage: the worker's, the last stage text, which every report repeats.
 // - err, error: the worker's until WM_APP_WORK_DONE, the dialog's once it has joined the thread.
 typedef struct {
     Job job;
     Job next;
     SleepyPicker *picker;
     HWND to;
+    Report reports[3];
+    int back, front;
+    volatile LONG middle;
+    Buf stage;
     SleepyErr err;
     Buf error;                  // sleepy_last_error() of the worker's thread
-    CRITICAL_SECTION lock;      // message, done, total
-    Buf message;
-    int done, total;
-    volatile LONG posted;
-    wchar_t error_mem[512], message_mem[160];
+    wchar_t error_mem[512], stage_mem[160];
 } Work;
 
 typedef struct {
@@ -77,7 +89,6 @@ typedef struct {
 } Picker;
 
 static inline void defer_picker_free(SleepyPicker **p) { if (*p) sleepy_picker_free(*p); }
-static inline void defer_work(Work *w) { DeleteCriticalSection(&w->lock); }
 static inline void defer_dialog(Dialog *d) { if (d->hwnd) dialog_close(d); }
 static inline void defer_join(HANDLE *h)
 {
@@ -251,15 +262,18 @@ static void thread_cell(void *ctx, int row, int col, Buf *out)
 static bool work_progress(void *ctx, SleepyStr message, int done, int total)
 {
     Work *w = ctx;
-    EnterCriticalSection(&w->lock);
     if (message.len) {
-        buf_clear(&w->message);
-        buf_put(&w->message, message);   // a long stage text is shown cut off
+        buf_clear(&w->stage);
+        buf_put(&w->stage, message);   // a long stage text is shown cut off
     }
-    w->done = done;
-    w->total = total;
-    LeaveCriticalSection(&w->lock);
-    if (!InterlockedExchange(&w->posted, 1))
+    Report *r = &w->reports[w->back];
+    buf_clear(&r->message);
+    buf_put(&r->message, buf_str(&w->stage));
+    r->done = done;
+    r->total = total;
+    LONG was = InterlockedExchange(&w->middle, w->back | REPORT_FRESH);
+    w->back = was & 3;
+    if (!(was & REPORT_FRESH))
         PostMessageW(w->to, WM_APP_WORK_PROGRESS, 0, 0);
     return true;
 }
@@ -388,10 +402,11 @@ static Err start_work(Work *w, HANDLE *thread, const Job *job)
     w->job = *job;
     w->next.kind = WORK_NONE;
     w->err = SLEEPY_OK;
-    w->posted = 0;
-    w->done = w->total = 0;
+    w->front = 0;
+    w->middle = 1;
+    w->back = 2;
     buf_clear(&w->error);
-    buf_clear(&w->message);
+    buf_clear(&w->stage);
     *thread = CreateThread(NULL, 0, work_thread, w, 0, NULL);
     return *thread ? OK : ERR_WIN32;
 }
@@ -417,10 +432,11 @@ static Err picker(Arena *arena, Request *rq)
     Err e = dialog_open(g_main, STR(L"" APPNAME L" - Profile"), 900, 520, true, &d);
     if (e != OK)
         return e;
-    Work work DEFER(defer_work) = { .picker = sp, .to = d.hwnd };
-    InitializeCriticalSection(&work.lock);
+    Work work = { .picker = sp, .to = d.hwnd };
     work.error = (Buf){ 0, false, COUNTOF(work.error_mem), work.error_mem };
-    work.message = (Buf){ 0, false, COUNTOF(work.message_mem), work.message_mem };
+    work.stage = (Buf){ 0, false, COUNTOF(work.stage_mem), work.stage_mem };
+    for (int i = 0; i < 3; i++)
+        work.reports[i].message = (Buf){ 0, false, COUNTOF(work.reports[i].message_mem), work.reports[i].message_mem };
     HANDLE thread DEFER(defer_join) = NULL;
 
     const UiId id_plabel = ui_id(STR(L"processes label")), id_tlabel = ui_id(STR(L"threads label")),
@@ -589,12 +605,11 @@ static Err picker(Arena *arena, Request *rq)
             continue;
         }
         if (m && m->msg == WM_APP_WORK_PROGRESS) {
-            EnterCriticalSection(&work.lock);
+            work.front = InterlockedExchange(&work.middle, work.front) & 3;
+            const Report *r = &work.reports[work.front];
             buf_clear(&status);
-            buf_put(&status, buf_str(&work.message));
-            permille = work.total > 0 ? (int)((long long)work.done * 1000 / work.total) : -1;
-            InterlockedExchange(&work.posted, 0);
-            LeaveCriticalSection(&work.lock);
+            buf_put(&status, buf_str(&r->message));
+            permille = r->total > 0 ? (int)((long long)r->done * 1000 / r->total) : -1;
             continue;
         }
         if (m && m->msg == WM_APP_WORK_DONE) {
