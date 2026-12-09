@@ -10,7 +10,7 @@ Very Sleepy is a sampling CPU profiler for Windows. Its GUI is native Win32, wri
 
 * Profile an existing process, selected threads, or a program launched from Very Sleepy
 * Resolve Microsoft PDB symbols through DbgHelp and the Microsoft Symbol Server
-* Resolve MinGW DWARF symbols with the bundled, current [Dr. MinGW/MgwHelp fork](https://github.com/oltolm/drmingw), including substantially improved symbol and line information
+* Resolve MinGW DWARF symbols with MgwHelp, a DbgHelp replacement derived from Dr. MinGW and maintained in this repository, with substantially improved symbol and line information
 * Export profiles as CSV, Callgrind, [speedscope](https://www.speedscope.app/) JSON, or folded stacks for flame graph viewers such as [flameshow](https://github.com/laixintao/flameshow) and [flamelens](https://github.com/YS-L/flamelens)
 * Choose a light, dark, or system appearance; the modern palettes also apply to source and call-stack views
 * Arrange the result views in docks, dragging tabs between them; window and list layouts are kept
