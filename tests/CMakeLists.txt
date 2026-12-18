@@ -47,6 +47,15 @@ add_test(NAME run_main_thread COMMAND ${CAPTURE_TEST} --mode run --arg /mt
 add_test(NAME run_target_exits COMMAND ${SLEEPY_TEST} --target $<TARGET_FILE:spinsleep> --target-args exit
   --mode run --out run_target_exits.sleepy --exit any --timeout 20)
 
+# /flamegraph with /o writes folded stacks for flamegraph.pl instead of the profile file.
+add_test(NAME run_flamegraph COMMAND ${CAPTURE_TEST} --mode run --arg /flamegraph
+  --out run_flamegraph.txt --folded spin --folded half)
+
+# /i with /o and /flamegraph converts a saved profile to folded stacks without capturing.
+add_test(NAME convert_flamegraph COMMAND ${SLEEPY_TEST} --mode none
+  --convert ${CMAKE_CURRENT_SOURCE_DIR}/golden/capture.sleepy
+  --arg /flamegraph --out convert_flamegraph.txt --folded spin --folded half --timeout 60)
+
 # 32-bit targets, when a 32-bit MinGW compiler is installed (MSYS2: mingw-w64-i686-gcc).
 # Look beside the 64-bit compiler's MSYS2 environment (<root>/ucrt64/bin -> <root>/mingw32/bin).
 get_filename_component(msys_root "${CMAKE_CXX_COMPILER}" DIRECTORY)

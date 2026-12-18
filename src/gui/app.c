@@ -344,14 +344,33 @@ int main(void)
         return pe == OK ? 0 : 255;
     }
     if (g_cmdline.load.len && g_cmdline.save.len) {
-        // /i and /o: a copy, and no window.
+        // /i and /o: a copy, or with /flamegraph an export of folded stacks for flamegraph.pl,
+        // and no window.
         Path from, to;
-        if (path_set(&from, g_cmdline.load) == OK && path_set(&to, g_cmdline.save) == OK &&
-            CopyFileW(path_cstr(&from), path_cstr(&to), FALSE))
+        bool done = false;
+        if (path_set(&from, g_cmdline.load) == OK && path_set(&to, g_cmdline.save) == OK) {
+            if (!g_cmdline.flamegraph) {
+                done = CopyFileW(path_cstr(&from), path_cstr(&to), FALSE);
+            } else {
+                SleepyCapture *cap = NULL;
+                // OS frames collapse, as the default settings have it; there are no settings yet.
+                if (sleepy_capture_open(path_str(&from), true, NULL, NULL, &cap) == SLEEPY_OK) {
+                    done = sleepy_capture_export_flamegraph(cap, path_str(&to)) == SLEEPY_OK;
+                    sleepy_capture_close(cap);
+                }
+            }
+        }
+        if (done)
             return 0;
-        BUF(text, 2 * PATH_CAP + 64);
-        buf_printf(&text, "Saving profile data: could not copy %.*ls to %.*ls (error %lu).",
-                   STR_ARG(g_cmdline.load), STR_ARG(g_cmdline.save), GetLastError());
+        BUF(text, 2 * PATH_CAP + 2048 + 64);   // an error can be that long
+        if (g_cmdline.flamegraph) {
+            Str err = sleepy_last_error();
+            buf_printf(&text, "Exporting folded stacks from %.*ls: %.*ls",
+                       STR_ARG(g_cmdline.load), STR_ARG(err.len ? err : STR(L"the profile could not be read")));
+        } else {
+            buf_printf(&text, "Saving profile data: could not copy %.*ls to %.*ls (error %lu).",
+                       STR_ARG(g_cmdline.load), STR_ARG(g_cmdline.save), GetLastError());
+        }
         if (!g_cmdline.quiet && console)
             out_buf(&text);
         else if (!g_cmdline.quiet)

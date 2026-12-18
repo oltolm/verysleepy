@@ -4,7 +4,7 @@
 //             [--arg SLEEPY_ARG]... [--exit CODE|any] [--timeout SECONDS]
 //             [--share THREAD=MIN..MAX]... [--ratio THREAD/THREAD=MIN..MAX]...
 //             [--frame THREAD=FUNCTION]... [--chain THREAD=INNER/OUTER]...
-//             [--module FUNCTION=MODULE]... [--only THREAD,...]
+//             [--module FUNCTION=MODULE]... [--only THREAD,...] [--folded FUNCTION]...
 //
 // --share: the thread's sampled time as a share of the capture duration.
 // --ratio: one thread's sampled time divided by another's; unlike --share it doesn't
@@ -14,6 +14,10 @@
 //          the walk gets out of INNER.
 // --module: FUNCTION appears in the capture, always under MODULE.
 // --only:  the named threads are exactly the ones with samples.
+// --folded: the --out file holds folded stacks for flamegraph.pl instead of a capture:
+//           every line is "frame;...;frame count" in ms, and FUNCTION appears in a stack.
+// --convert: sleepy opens /i:FILE instead of capturing /r or /a; with --mode none this
+//            tests the /i + /o + /flamegraph conversion of a saved profile.
 // --timeout: how long sleepy may run before it and its target are killed (default 60).
 #include <miniz.h>
 #include <windows.h>
@@ -78,7 +82,7 @@ int main()
 	int argc;
 	wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 
-	std::wstring sleepy, target, targetArgs, out, mode = L"run";
+	std::wstring sleepy, target, targetArgs, out, mode = L"run", convert;
 	std::vector<std::wstring> sleepyArgs;
 	int expectedExit = 0;
 	bool anyExit = false; // --exit any: only check that sleepy finishes
@@ -89,6 +93,7 @@ int main()
 	std::vector<Chain> chains;
 	std::map<std::string, std::string> moduleOf;
 	std::set<std::string> only;
+	std::vector<std::string> foldedNames;
 	bool checkOnly = false;
 
 	for (int i = 1; i + 1 < argc; i += 2)
@@ -97,6 +102,7 @@ int main()
 		std::string v = narrow(val);
 		if (opt == L"--sleepy") sleepy = val;
 		else if (opt == L"--target") target = val;
+		else if (opt == L"--convert") convert = val;
 		else if (opt == L"--target-args") targetArgs = L" " + val;
 		else if (opt == L"--out") out = val;
 		else if (opt == L"--mode") mode = val;
@@ -153,6 +159,8 @@ int main()
 			while (std::getline(names, name, ','))
 				only.insert(name);
 		}
+		else if (opt == L"--folded")
+			foldedNames.push_back(v);
 		else
 		{
 			std::fprintf(stderr, "unknown option %ls\n", opt.c_str());
@@ -166,7 +174,9 @@ int main()
 
 	PROCESS_INFORMATION targetProcess = {};
 	std::wstring cmd = L"\"" + sleepy + L"\"";
-	if (mode == L"run")
+	if (!convert.empty())
+		cmd += L" \"/i:" + convert + L"\"";
+	else if (mode == L"run")
 		cmd += L" \"/r:" + target + targetArgs + L"\"";
 	else if (mode == L"attach")
 	{
@@ -226,6 +236,66 @@ int main()
 		return fail("unexpected exit code");
 	if (expectedExit != 0)
 		return 0;
+
+	if (!foldedNames.empty())
+	{
+		// The --out file is folded stacks for flamegraph.pl: "frame;...;frame count", in ms.
+		FILE *file = _wfopen(out.c_str(), L"rb");
+		if (!file)
+			return fail("no folded stacks written");
+		std::string text;
+		char buf[4096];
+		size_t got;
+		while ((got = std::fread(buf, 1, sizeof buf, file)) > 0)
+			text.append(buf, got);
+		fclose(file);
+		std::set<std::string> seen;
+		long long total = 0;
+		int failures = 0;
+		for (const std::string &line : lines(text))
+		{
+			size_t sp = line.rfind(' ');
+			if (sp == std::string::npos)
+			{
+				std::fprintf(stderr, "FAIL: folded line without a count: %s\n", line.c_str());
+				++failures;
+				continue;
+			}
+			char *end = nullptr;
+			long long count = std::strtoll(line.c_str() + sp + 1, &end, 10);
+			if (*end != '\0' || count <= 0)
+			{
+				std::fprintf(stderr, "FAIL: folded line is not \"stack count\": %s\n", line.c_str());
+				++failures;
+				continue;
+			}
+			total += count;
+			std::string stack = line.substr(0, sp);
+			for (size_t start = 0;;)
+			{
+				size_t semi = stack.find(';', start);
+				seen.insert(stack.substr(start, semi == std::string::npos ? std::string::npos : semi - start));
+				if (semi == std::string::npos)
+					break;
+				start = semi + 1;
+			}
+		}
+		if (total <= 0)
+		{
+			std::fprintf(stderr, "FAIL: the folded stacks hold no samples\n");
+			++failures;
+		}
+		for (const std::string &name : foldedNames)
+			if (!seen.count(name))
+			{
+				std::fprintf(stderr, "FAIL: no folded stack contains %s\n", name.c_str());
+				++failures;
+			}
+		if (failures)
+			return 1;
+		std::printf("folded stacks: %lld ms in %zu distinct frames\n", total, seen.size());
+		return 0;
+	}
 
 	// Read the capture.
 	std::map<std::string, std::string> entries;

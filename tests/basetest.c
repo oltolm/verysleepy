@@ -270,12 +270,16 @@ static void test_cmdline(void)
           str_ends(c.load, STR(L"\\capture.sleepy")) && c.autorun && c.mode == 1 && c.verbose && !c.save.len,
           STR(L"cmdline: a file and the new GUI's switches"));
     check(cmdline_parse(ARGS(L"/r:x", L"/?"), &a, &c, &error) == OK && c.help, STR(L"cmdline: /? asks for help"));
+    check(cmdline_parse(ARGS(L"/i:x", L"/o:y", L"/flamegraph"), &a, &c, &error) == OK &&
+          c.flamegraph && str_ends(c.load, STR(L"\\x")) && str_ends(c.save, STR(L"\\y")),
+          STR(L"cmdline: /flamegraph with /o"));
     const struct { int argc; wchar_t **argv; Str says; } bad[] = {
         { ARGS(L"/t:0"), STR_INIT(L"at least 1 second") },
         { ARGS(L"/a:1", L"/thread:1234,"), STR_INIT(L"Malformed thread ID") },
         { ARGS(L"/r:x", L"/thread:1"), STR_INIT(L"needs /a") },
         { ARGS(L"/r:x", L"/a:1"), STR_INIT(L"cannot be used together") },
         { ARGS(L"/r:x", L"/i:y"), STR_INIT(L"cannot be used together") },
+        { ARGS(L"/flamegraph"), STR_INIT(L"needs /o") },
         { ARGS(L"/x"), STR_INIT(L"Unknown option") },
         { ARGS(L"/o"), STR_INIT(L"requires a value") },
         { ARGS(L"/d:abc"), STR_INIT(L"not a correct numeric value") },
@@ -295,7 +299,8 @@ static void test_cmdline(void)
     BUF(usage, 8192);
     cmdline_usage(&usage);
     check(!usage.over && str_find(buf_str(&usage), STR(L"  /thread:<tid,...>")) >= 0 &&
-          str_find(buf_str(&usage), STR(L"/usesymserver[-]")) >= 0 && str_find(buf_str(&usage), STR(L"/auto")) < 0,
+          str_find(buf_str(&usage), STR(L"/usesymserver[-]")) >= 0 && str_find(buf_str(&usage), STR(L"/flamegraph")) >= 0 &&
+          str_find(buf_str(&usage), STR(L"/auto")) < 0,
           STR(L"cmdline: the usage lists wx's options, not the test switches"));
     arena_release(&a);
 }

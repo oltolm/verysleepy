@@ -903,8 +903,19 @@ Err profile_fiber(void *arg)
             }
             again = !s && !from_cmdline;
             if (s && g_cmdline.save.len) {
-                // /o: saved, and the program ends without showing it.
-                if (sleepy_session_save_result(s, g_cmdline.save) != SLEEPY_OK) {
+                // /o: saved, and the program ends without showing it; /flamegraph writes folded
+                // stacks for flamegraph.pl instead of the profile file.
+                SleepyErr se = SLEEPY_OK;
+                if (g_cmdline.flamegraph) {
+                    SleepyCapture *cap = NULL;
+                    se = sleepy_session_open_result(s, g_settings.collapse_os != 0, NULL, NULL, &cap);
+                    if (se == SLEEPY_OK)
+                        se = sleepy_capture_export_flamegraph(cap, g_cmdline.save);
+                    sleepy_capture_close(cap);
+                } else {
+                    se = sleepy_session_save_result(s, g_cmdline.save);
+                }
+                if (se != SLEEPY_OK) {
                     g_exit_code = 1;
                     log_line(sleepy_last_error());
                     if (!rq.console)

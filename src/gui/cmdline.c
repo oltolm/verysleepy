@@ -6,8 +6,8 @@ Cmdline g_cmdline;
 
 enum { K_SWITCH, K_TEXT, K_NUMBER, K_NEGATABLE };   // K_NEGATABLE: a trailing '-' turns it off
 enum { O_H, O_QMARK, O_R, O_A, O_I, O_O, O_D, O_T, O_Q, O_WINE, O_MINGW, O_MT, O_MBT, O_THREAD, O_MINIDUMP,
-       O_SAMPLERATE, O_CPUONLY, O_SYMSEARCHPATH, O_SYMCACHEDIR, O_USESYMSERVER, O_SYMSERVER, O_LIGHT, O_DARK,
-       O_AUTO, O_VIEWS_ONLY, O_PROFILE_ONLY, O_SOURCE_ONLY, O_V, O_TEST_SETTINGS, O_COUNT };
+       O_SAMPLERATE, O_CPUONLY, O_FLAMEGRAPH, O_SYMSEARCHPATH, O_SYMCACHEDIR, O_USESYMSERVER, O_SYMSERVER, O_LIGHT,
+       O_DARK, O_AUTO, O_VIEWS_ONLY, O_PROFILE_ONLY, O_SOURCE_ONLY, O_V, O_TEST_SETTINGS, O_COUNT };
 
 #define T(x) STR_INIT(L"" x)
 // wx's texts. No help: not listed by /h.
@@ -33,6 +33,8 @@ static const struct { Str name; int kind; Str value; Str help; } options[O_COUNT
     [O_SAMPLERATE] = { T("samplerate"), K_NUMBER, T("<n>"), T("set the sample rate speed") },
     [O_CPUONLY] = { T("cpuonly"), K_SWITCH, T(""),
                     T("Counts only CPU time: weights each sample by how long the thread ran.") },
+    [O_FLAMEGRAPH] = { T("flamegraph"), K_SWITCH, T(""),
+                       T("With /o, writes folded stacks for flamegraph.pl instead of a profile file.") },
     [O_SYMSEARCHPATH] = { T("symsearchpath"), K_TEXT, T("<path>"), T("Specify the symbol search path.") },
     [O_SYMCACHEDIR] = { T("symcachedir"), K_TEXT, T("<dir>"), T("Specify the directory to use for the symbol cache.") },
     [O_USESYMSERVER] = { T("usesymserver"), K_NEGATABLE, T(""), T("Use a symbol server.") },
@@ -123,6 +125,10 @@ Err cmdline_parse(int argc, wchar_t **argv, Arena *arena, Cmdline *out, Buf *err
     }
     if (given[O_THREAD] && !given[O_A]) {
         buf_put(error, STR(L"/thread needs /a to say which process the threads belong to."));
+        return ERR_FORMAT;
+    }
+    if (given[O_FLAMEGRAPH] && !given[O_O]) {
+        buf_put(error, STR(L"/flamegraph needs /o to say where to write the folded stacks."));
         return ERR_FORMAT;
     }
     if (given[O_D] && (numbers[O_D] < 0 || numbers[O_D] > 0x7fffffff / 1000)) {
@@ -225,6 +231,7 @@ Err cmdline_parse(int argc, wchar_t **argv, Arena *arena, Cmdline *out, Buf *err
         ov->throttle = numbers[O_SAMPLERATE] < 1 ? 1 : numbers[O_SAMPLERATE] > 100 ? 100 : numbers[O_SAMPLERATE];
     }
     out->cpu_only = given[O_CPUONLY];
+    out->flamegraph = given[O_FLAMEGRAPH];
     out->attach_mode = given[O_MBT] ? SLEEPY_ATTACH_BUSIEST_THREAD
                      : given[O_MT] ? SLEEPY_ATTACH_MAIN_THREAD : SLEEPY_ATTACH_ALL_THREADS;
     out->mode = given[O_DARK] ? 1 : given[O_LIGHT] ? 0 : -1;

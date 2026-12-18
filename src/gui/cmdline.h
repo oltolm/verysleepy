@@ -24,6 +24,7 @@ typedef struct {
     unsigned *threads COUNTED_BY(nthreads);   // /thread, with /a
     bool quiet, help;
     bool cpu_only;                    // /cpuonly
+    bool flamegraph;                  // /flamegraph: /o writes folded stacks for flamegraph.pl
     int attach_mode;                  // SleepyAttachMode: /mt, /mbt
     Overrides over;
     // The new GUI's own.
