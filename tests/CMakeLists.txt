@@ -56,6 +56,11 @@ add_test(NAME convert_flamegraph COMMAND ${SLEEPY_TEST} --mode none
   --convert ${CMAKE_CURRENT_SOURCE_DIR}/golden/capture.sleepy
   --arg /flamegraph --out convert_flamegraph.txt --folded spin --folded half --timeout 60)
 
+# The same with /i and /o naming one file: refused, and the profile is left alone.
+add_test(NAME convert_flamegraph_same_file COMMAND ${SLEEPY_TEST} --mode same-file
+  --convert ${CMAKE_CURRENT_SOURCE_DIR}/golden/capture.sleepy
+  --arg /flamegraph --out convert_flamegraph_same_file.sleepy --exit 1 --timeout 60)
+
 # 32-bit targets, when a 32-bit MinGW compiler is installed (MSYS2: mingw-w64-i686-gcc).
 # Look beside the 64-bit compiler's MSYS2 environment (<root>/ucrt64/bin -> <root>/mingw32/bin).
 get_filename_component(msys_root "${CMAKE_CXX_COMPILER}" DIRECTORY)

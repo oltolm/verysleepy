@@ -347,14 +347,27 @@ int main(void)
         // /i and /o: a copy, or with /flamegraph an export of folded stacks for flamegraph.pl,
         // and no window.
         Path from, to;
-        bool done = false;
+        bool done = false, same = false;
         if (path_set(&from, g_cmdline.load) == OK && path_set(&to, g_cmdline.save) == OK) {
             if (!g_cmdline.flamegraph) {
                 done = CopyFileW(path_cstr(&from), path_cstr(&to), FALSE);
             } else {
+                {
+                    // The export must not replace the profile it reads; CopyFileW refuses that by itself.
+                    const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+                    HANDLE in DEFER(defer_close_handle) =
+                        CreateFileW(path_cstr(&from), 0, share, NULL, OPEN_EXISTING, 0, NULL);
+                    HANDLE out DEFER(defer_close_handle) =
+                        CreateFileW(path_cstr(&to), 0, share, NULL, OPEN_EXISTING, 0, NULL);
+                    BY_HANDLE_FILE_INFORMATION a, b;
+                    same = in != INVALID_HANDLE_VALUE && out != INVALID_HANDLE_VALUE &&
+                           GetFileInformationByHandle(in, &a) && GetFileInformationByHandle(out, &b) &&
+                           a.dwVolumeSerialNumber == b.dwVolumeSerialNumber &&
+                           a.nFileIndexHigh == b.nFileIndexHigh && a.nFileIndexLow == b.nFileIndexLow;
+                }
                 SleepyCapture *cap = NULL;
                 // OS frames collapse, as the default settings have it; there are no settings yet.
-                if (sleepy_capture_open(path_str(&from), true, NULL, NULL, &cap) == SLEEPY_OK) {
+                if (!same && sleepy_capture_open(path_str(&from), true, NULL, NULL, &cap) == SLEEPY_OK) {
                     done = sleepy_capture_export_flamegraph(cap, path_str(&to)) == SLEEPY_OK;
                     sleepy_capture_close(cap);
                 }
@@ -364,7 +377,7 @@ int main(void)
             return 0;
         BUF(text, 2 * PATH_CAP + 2048 + 64);   // an error can be that long
         if (g_cmdline.flamegraph) {
-            Str err = sleepy_last_error();
+            Str err = same ? STR(L"/i and /o are the same file") : sleepy_last_error();
             buf_printf(&text, "Exporting folded stacks from %.*ls: %.*ls",
                        STR_ARG(g_cmdline.load), STR_ARG(err.len ? err : STR(L"the profile could not be read")));
         } else {

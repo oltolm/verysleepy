@@ -18,6 +18,8 @@
 //           every line is "frame;...;frame count" in ms, and FUNCTION appears in a stack.
 // --convert: sleepy opens /i:FILE instead of capturing /r or /a; with --mode none this
 //            tests the /i + /o + /flamegraph conversion of a saved profile.
+//            With --mode same-file, --out is a copy of FILE and /i a hard link to that copy,
+//            which must come through unchanged.
 // --timeout: how long sleepy may run before it and its target are killed (default 60).
 #include <miniz.h>
 #include <windows.h>
@@ -69,6 +71,20 @@ static std::string readQuoted(const std::string &line, size_t &pos)
 	}
 	++pos;
 	return out;
+}
+
+static std::string readFile(const std::wstring &path)
+{
+	std::string text;
+	FILE *file = _wfopen(path.c_str(), L"rb");
+	if (!file)
+		return text;
+	char buf[4096];
+	size_t got;
+	while ((got = std::fread(buf, 1, sizeof buf, file)) > 0)
+		text.append(buf, got);
+	fclose(file);
+	return text;
 }
 
 static int fail(const char *message)
@@ -174,7 +190,15 @@ int main()
 
 	PROCESS_INFORMATION targetProcess = {};
 	std::wstring cmd = L"\"" + sleepy + L"\"";
-	if (!convert.empty())
+	const std::wstring link = out + L".link";
+	if (mode == L"same-file")
+	{
+		DeleteFileW(link.c_str());
+		if (!CopyFileW(convert.c_str(), out.c_str(), TRUE) || !CreateHardLinkW(link.c_str(), out.c_str(), NULL))
+			return fail("could not set up the input");
+		cmd += L" \"/i:" + link + L"\"";
+	}
+	else if (!convert.empty())
 		cmd += L" \"/i:" + convert + L"\"";
 	else if (mode == L"run")
 		cmd += L" \"/r:" + target + targetArgs + L"\"";
@@ -234,21 +258,21 @@ int main()
 		return 0;
 	if ((int)exitCode != expectedExit)
 		return fail("unexpected exit code");
+	if (mode == L"same-file")
+	{
+		std::string before = readFile(convert);
+		if (before.empty() || readFile(out) != before)
+			return fail("the input was changed");
+	}
 	if (expectedExit != 0)
 		return 0;
 
 	if (!foldedNames.empty())
 	{
 		// The --out file is folded stacks for flamegraph.pl: "frame;...;frame count", in ms.
-		FILE *file = _wfopen(out.c_str(), L"rb");
-		if (!file)
+		std::string text = readFile(out);
+		if (text.empty())
 			return fail("no folded stacks written");
-		std::string text;
-		char buf[4096];
-		size_t got;
-		while ((got = std::fread(buf, 1, sizeof buf, file)) > 0)
-			text.append(buf, got);
-		fclose(file);
 		std::set<std::string> seen;
 		long long total = 0;
 		int failures = 0;
